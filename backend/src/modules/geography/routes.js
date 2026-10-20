@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { z } from 'zod';
+import {
+  uuid,
+  stateSchema,
+  lgaSchema,
+  bulkLgaSchema,
+  facilitySchema
+} from './schema.js';
 
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
@@ -13,33 +19,6 @@ const router = Router();
 
 router.use(requireAuth);
 
-const uuid = z.string().uuid();
-
-const stateSchema = z.object({
-  code: z.string().trim().min(2).max(8),
-  name: z.string().trim().min(2).max(120)
-});
-
-const lgaSchema = z.object({
-  state_id: uuid,
-  name: z.string().trim().min(2).max(120)
-});
-
-const bulkLgaSchema = z.object({
-  state_id: uuid,
-  lgas: z.array(
-    z.object({
-      name: z.string().trim().min(2).max(120)
-    }).strict()
-  ).min(1).max(100)
-}).strict();
-
-const facilitySchema = z.object({
-  lga_id: uuid,
-  name: z.string().trim().min(2).max(220),
-  code: z.string().max(80).optional(),
-  facility_type: z.string().max(100).optional()
-});
 
 // ============================================
 // STATES
