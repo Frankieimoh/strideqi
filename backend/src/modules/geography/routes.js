@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import {
   uuid,
-  stateSchema,
   lgaSchema,
   bulkLgaSchema,
   facilitySchema
 } from './schema.js';
+
+import { getStates, postState } from './controller.js';
 
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
@@ -24,42 +25,10 @@ router.use(requireAuth);
 // STATES
 // ============================================
 
-// GET ALL STATES
-router.get(
-  '/states',
-  asyncRoute(async (req, res) => {
-    const result = await pool.query(
-      'SELECT * FROM states ORDER BY name'
-    );
+router.get('/states', asyncRoute(getStates));
 
-    return res.json(result.rows);
-  })
-);
+router.post('/states', asyncRoute(postState));
 
-// CREATE STATE
-router.post(
-  '/states',
-  asyncRoute(async (req, res) => {
-    if (!(await isNationalAdmin(req.user.id))) {
-      return res.sendStatus(403);
-    }
-
-    const parsed = stateSchema.safeParse(req.body);
-
-    if (!parsed.success) {
-      return res.status(400).json(parsed.error.flatten());
-    }
-
-    const result = await pool.query(
-      `INSERT INTO states (code, name)
-       VALUES ($1, $2)
-       RETURNING *`,
-      [parsed.data.code, parsed.data.name]
-    );
-
-    return res.status(201).json(result.rows[0]);
-  })
-);
 
 // ============================================
 // LGAS
