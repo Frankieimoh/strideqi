@@ -1,15 +1,20 @@
 import { Router } from 'express';
+
 import {
-  uuid,
-  lgaSchema,
   bulkLgaSchema,
   facilitySchema
 } from './schema.js';
 
-import { getStates, postState } from './controller.js';
+import {
+  getStates,
+  postState,
+  getLgas,
+  postLga
+} from './controller.js';
 
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
+
 import {
   asyncRoute,
   isNationalAdmin,
@@ -20,7 +25,6 @@ const router = Router();
 
 router.use(requireAuth);
 
-
 // ============================================
 // STATES
 // ============================================
@@ -29,68 +33,18 @@ router.get('/states', asyncRoute(getStates));
 
 router.post('/states', asyncRoute(postState));
 
-
 // ============================================
 // LGAS
 // ============================================
 
-// GET LGAS BY STATE
-router.get(
-  '/lgas',
-  asyncRoute(async (req, res) => {
-    const parsed = uuid.safeParse(req.query.state_id);
+router.get('/lgas', asyncRoute(getLgas));
 
-    if (!parsed.success) {
-      return res.status(400).json({
-        error: 'state_id UUID required'
-      });
-    }
-
-    const result = await pool.query(
-      `SELECT *
-       FROM lgas
-       WHERE state_id = $1
-       ORDER BY name`,
-      [parsed.data]
-    );
-
-    return res.json(result.rows);
-  })
-);
-
-// CREATE SINGLE LGA
-router.post(
-  '/lgas',
-  asyncRoute(async (req, res) => {
-    if (!(await isNationalAdmin(req.user.id))) {
-      return res.sendStatus(403);
-    }
-
-    const parsed = lgaSchema.safeParse(req.body);
-
-    if (!parsed.success) {
-      return res.status(400).json(parsed.error.flatten());
-    }
-
-    const result = await pool.query(
-      `INSERT INTO lgas (state_id, name)
-       VALUES ($1, $2)
-       RETURNING *`,
-      [
-        parsed.data.state_id,
-        parsed.data.name
-      ]
-    );
-
-    return res.status(201).json(result.rows[0]);
-  })
-);
+router.post('/lgas', asyncRoute(postLga));
 
 // ============================================
 // BULK LGA IMPORT
 // ============================================
 
-// POST /api/geography/lgas/bulk
 router.post(
   '/lgas/bulk',
   asyncRoute(async (req, res) => {
