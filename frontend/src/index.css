@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+:root {
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  color: #123f3a;
+  background: #f2f8f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: #f2f8f6;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: #c8ede2;
+  color: #123f3a;
+}
+
+:focus-visible {
+  outline: 3px solid #5ac6b1;
+  outline-offset: 2px;
+}
+
+/* ECEWS Bridge CQI healthcare design tokens */
+:root {
+  --bridge-forest: #123f3a;
+  --bridge-teal: #087f73;
+  --bridge-teal-hover: #066b61;
+  --bridge-mint: #d9f3e8;
+  --bridge-background: #f2f8f6;
+  --bridge-border: #dce9e4;
+  --bridge-muted: #65857e;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: #edf5f1;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #b7d3c9;
+  border-radius: 20px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #88b5a6;
+}
+
+/* Healthcare-themed browser autofill */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #123f3a;
+  -webkit-box-shadow: 0 0 0 1000px #f8fcfa inset;
+  box-shadow: 0 0 0 1000px #f8fcfa inset;
+  caret-color: #123f3a;
+  transition: background-color 9999s ease-out;
+}

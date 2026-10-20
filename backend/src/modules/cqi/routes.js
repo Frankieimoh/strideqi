@@ -1,0 +1,1103 @@
+
+import { Router } from 'express';
+import { z } from 'zod';
+import { pool } from '../../config/db.js';
+import { requireAuth } from '../../middleware/auth.js';
+import {
+  asyncRoute,
+  canAccessFacility,
+  isNationalAdmin
+} from '../shared/scope.js';
+import { smartReview } from './smart.js';
+
+const router = Router();
+router.use(requireAuth);
+
+const uuid = z.string().uuid();
+
+const dateField = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const d = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) &&
+      d.toISOString().slice(0, 10) === value;
+  }, 'Enter a valid calendar date');
+
+const objective = z.object({
+  statement: z.string().trim().min(1),
+  baseline: z.number().finite().nullable().optional(),
+  target: z.number().finite().nullable().optional(),
+  unit: z.string().max(60).nullable().optional(),
+  target_date: dateField.nullable().optional(),
+  feasibility_evidence: z.string().nullable().optional(),
+  relevance_rationale: z.string().nullable().optional()
+});
+
+const actionStatuses = [
+  'pending',
+  'in_progress',
+  'completed',
+  'blocked',
+  'cancelled'
+];
+
+const actionSchema = z.object({
+  title: z.string().trim().min(3).max(250),
+  description: z.string().nullable().optional(),
+  objective_id: uuid.nullable().optional(),
+  assigned_to: uuid.nullable().optional(),
+  due_date: dateField.nullable().optional(),
+  status: z.enum(actionStatuses).default('pending')
+});
+
+const progressSchema = z.object({
+  progress_percent: z.number().int().min(0).max(100),
+  notes: z.string().max(5000).nullable().optional(),
+  status: z.enum(actionStatuses).optional()
+});
+
+function handleDuplicate(err, res) {
+  if (
+    err.code === '23505' &&
+    err.constraint === 'uq_cqi_objectives_plan_statement'
+  ) {
+    res.status(409).json({
+      error: 'This SMART objective already exists in the selected CQI plan.'
+    });
+    return true;
+  }
+  return false;
+}
+
+function handleActionDatabaseError(err, res) {
+  if (err.code === '23503') {
+    res.status(400).json({
+      error: 'The selected objective, assigned user, or related record does not exist.'
+    });
+    return true;
+  }
+
+  if (err.code === '23514') {
+    res.status(400).json({
+      error: 'A value violates an action plan database rule.'
+    });
+    return true;
+  }
+
+  return false;
+}
+
+// =====================================================
+// SHARED HELPERS
+// =====================================================
+
+async function getPlan(planId, client = pool, lock = false) {
+  const result = await client.query(
+    `SELECT *
+     FROM cqi_plans
+     WHERE id = $1
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [planId]
+  );
+
+  return result.rows[0] || null;
+}
+
+async function checkPlanAccess(req, res, plan, write = false) {
+  if (!plan) {
+    res.sendStatus(404);
+    return false;
+  }
+
+  const allowed = await canAccessFacility(
+    req.user.id,
+    plan.facility_id,
+    write ? { write: true } : {}
+  );
+
+  if (!allowed) {
+    res.sendStatus(403);
+    return false;
+  }
+
+  if (write && plan.approval_status !== 'draft') {
+    res.status(409).json({
+      error: 'This CQI plan is no longer in draft status.'
+    });
+    return false;
+  }
+
+  return true;
+}
+
+async function objectiveBelongsToPlan(
+  objectiveId,
+  planId,
+  client = pool
+) {
+  if (!objectiveId) return true;
+
+  const result = await client.query(
+    `SELECT 1
+     FROM cqi_objectives
+     WHERE id = $1 AND plan_id = $2`,
+    [objectiveId, planId]
+  );
+
+  return result.rowCount > 0;
+}
+
+async function getAction(actionId, client = pool) {
+  const result = await client.query(
+    `SELECT
+       a.*,
+       p.facility_id,
+       p.approval_status
+     FROM action_plans a
+     JOIN cqi_plans p ON p.id = a.plan_id
+     WHERE a.id = $1`,
+    [actionId]
+  );
+
+  return result.rows[0] || null;
+}
+
+async function getActionUpdates(actionId) {
+  const result = await pool.query(
+    `SELECT
+       id,
+       action_plan_id,
+       updated_by,
+       progress_percent,
+       notes,
+       created_at
+     FROM action_updates
+     WHERE action_plan_id = $1
+     ORDER BY created_at DESC, id DESC`,
+    [actionId]
+  );
+
+  return result.rows;
+}
+
+// =====================================================
+// SMART REVIEW
+// =====================================================
+
+router.post('/smart-review', asyncRoute(async (req, res) => {
+  const p = objective.safeParse(req.body);
+
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  return res.json(smartReview(p.data));
+}));
+
+// =====================================================
+// CQI TEMPLATES
+// =====================================================
+
+router.get('/templates', asyncRoute(async (req, res) => {
+  const r = await pool.query(`
+    SELECT
+      t.id,
+      t.title,
+      t.program_id,
+      v.id AS version_id,
+      v.version_no,
+      v.content
+    FROM cqi_templates t
+    JOIN LATERAL (
+      SELECT *
+      FROM cqi_template_versions v
+      WHERE v.template_id = t.id
+        AND v.published_at IS NOT NULL
+      ORDER BY v.version_no DESC
+      LIMIT 1
+    ) v ON true
+    WHERE t.is_active = true
+    ORDER BY t.title
+  `);
+
+  return res.json(r.rows);
+}));
+
+router.post('/templates', asyncRoute(async (req, res) => {
+  if (!await isNationalAdmin(req.user.id)) {
+    return res.sendStatus(403);
+  }
+
+  const p = z.object({
+    title: z.string().min(3).max(220),
+    program_id: uuid.nullable().optional(),
+    content: z.record(z.unknown())
+  }).safeParse(req.body);
+
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  const c = await pool.connect();
+
+  try {
+    await c.query('BEGIN');
+
+    const t = await c.query(
+      `INSERT INTO cqi_templates
+       (title, program_id, created_by)
+       VALUES ($1, $2, $3)
+       RETURNING *`,
+      [
+        p.data.title,
+        p.data.program_id ?? null,
+        req.user.id
+      ]
+    );
+
+    const v = await c.query(
+      `INSERT INTO cqi_template_versions
+       (template_id, version_no, content, published_at)
+       VALUES ($1, 1, $2, now())
+       RETURNING *`,
+      [
+        t.rows[0].id,
+        JSON.stringify(p.data.content)
+      ]
+    );
+
+    await c.query('COMMIT');
+
+    return res.status(201).json({
+      template: t.rows[0],
+      version: v.rows[0]
+    });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
+
+// =====================================================
+// CQI PLANS
+// =====================================================
+
+router.get('/plans', asyncRoute(async (req, res) => {
+  const r = await pool.query(`
+    SELECT p.*
+    FROM cqi_plans p
+    ORDER BY p.created_at DESC
+    LIMIT 500
+  `);
+
+  const accessible = [];
+
+  for (const plan of r.rows) {
+    if (
+      await canAccessFacility(
+        req.user.id,
+        plan.facility_id
+      )
+    ) {
+      accessible.push(plan);
+    }
+  }
+
+  return res.json(accessible);
+}));
+
+// =====================================================
+// GET SINGLE CQI PLAN BY ID
+// =====================================================
+
+router.get('/plans/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.status(400).json({
+      error: 'Invalid CQI plan ID'
+    });
+  }
+
+  const plan = await getPlan(req.params.id);
+
+  if (!await checkPlanAccess(req, res, plan)) {
+    return;
+  }
+
+  return res.status(200).json(plan);
+}));
+
+// =====================================================
+// CREATE CQI PLAN
+// =====================================================
+
+router.post('/plans', asyncRoute(async (req, res) => {
+  const p = z.object({
+    facility_id: uuid,
+    program_id: uuid.nullable().optional(),
+    template_version_id: uuid.nullable().optional(),
+    title: z.string().min(3).max(250),
+    description: z.string().nullable().optional()
+  }).safeParse(req.body);
+
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  if (
+    !await canAccessFacility(
+      req.user.id,
+      p.data.facility_id,
+      { write: true }
+    )
+  ) {
+    return res.sendStatus(403);
+  }
+
+  if (p.data.template_version_id) {
+    const t = await pool.query(
+      `SELECT 1
+       FROM cqi_template_versions
+       WHERE id = $1
+         AND published_at IS NOT NULL`,
+      [p.data.template_version_id]
+    );
+
+    if (!t.rowCount) {
+      return res.status(400).json({
+        error: 'Template version is not published'
+      });
+    }
+  }
+
+  const r = await pool.query(
+    `INSERT INTO cqi_plans
+     (
+       facility_id,
+       program_id,
+       template_version_id,
+       title,
+       description,
+       created_by
+     )
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING *`,
+    [
+      p.data.facility_id,
+      p.data.program_id ?? null,
+      p.data.template_version_id ?? null,
+      p.data.title,
+      p.data.description ?? null,
+      req.user.id
+    ]
+  );
+
+  return res.status(201).json(r.rows[0]);
+}));
+
+// =====================================================
+// EDIT CQI PLAN
+// =====================================================
+
+router.put('/plans/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.sendStatus(400);
+  }
+
+  const p = z.object({
+    title: z.string().min(3).max(250),
+    description: z.string().nullable().optional()
+  }).safeParse(req.body);
+
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  const plan = await getPlan(req.params.id);
+
+  if (!await checkPlanAccess(req, res, plan, true)) {
+    return;
+  }
+
+  const r = await pool.query(
+    `UPDATE cqi_plans
+     SET title = $1,
+         description = $2,
+         updated_at = now()
+     WHERE id = $3
+       AND approval_status = 'draft'
+     RETURNING *`,
+    [
+      p.data.title,
+      p.data.description ?? null,
+      plan.id
+    ]
+  );
+
+  if (!r.rowCount) {
+    return res.status(409).json({
+      error: 'The CQI plan is no longer in draft status.'
+    });
+  }
+
+  return res.json(r.rows[0]);
+}));
+
+// =====================================================
+// SAVED SMART OBJECTIVES
+// =====================================================
+
+router.get(
+  '/plans/:id/objectives',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const plan = await getPlan(req.params.id);
+
+    if (!await checkPlanAccess(req, res, plan)) {
+      return;
+    }
+
+    const r = await pool.query(
+      `SELECT
+         id,
+         plan_id,
+         statement,
+         baseline,
+         target,
+         unit,
+         to_char(target_date, 'YYYY-MM-DD')
+           AS target_date,
+         feasibility_evidence,
+         relevance_rationale
+       FROM cqi_objectives
+       WHERE plan_id = $1
+       ORDER BY target_date ASC NULLS LAST, id`,
+      [plan.id]
+    );
+
+    return res.json(r.rows);
+  })
+);
+
+// =====================================================
+// CREATE SMART OBJECTIVE
+// =====================================================
+
+router.post(
+  '/plans/:id/objectives',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const p = objective.safeParse(req.body);
+
+    if (!p.success) {
+      return res.status(400).json(p.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const plan = await getPlan(req.params.id, c, true);
+
+      if (!await checkPlanAccess(req, res, plan, true)) {
+        await c.query('ROLLBACK');
+        return;
+      }
+
+      const o = p.data;
+
+      const r = await c.query(
+        `INSERT INTO cqi_objectives
+         (
+           plan_id,
+           statement,
+           baseline,
+           target,
+           unit,
+           target_date,
+           feasibility_evidence,
+           relevance_rationale
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *,
+           to_char(target_date, 'YYYY-MM-DD')
+             AS target_date`,
+        [
+          plan.id,
+          o.statement,
+          o.baseline ?? null,
+          o.target ?? null,
+          o.unit ?? null,
+          o.target_date ?? null,
+          o.feasibility_evidence ?? null,
+          o.relevance_rationale ?? null
+        ]
+      );
+
+      await c.query('COMMIT');
+
+      return res.status(201).json({
+        objective: r.rows[0],
+        smart_review: smartReview(o)
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+
+      if (handleDuplicate(err, res)) return;
+
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// EDIT SMART OBJECTIVE
+// =====================================================
+
+router.put(
+  '/objectives/:id',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const p = objective.safeParse(req.body);
+
+    if (!p.success) {
+      return res.status(400).json(p.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const found = await c.query(
+        `SELECT plan_id
+         FROM cqi_objectives
+         WHERE id = $1`,
+        [req.params.id]
+      );
+
+      if (!found.rowCount) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      const plan = await getPlan(
+        found.rows[0].plan_id,
+        c,
+        true
+      );
+
+      if (!await checkPlanAccess(req, res, plan, true)) {
+        await c.query('ROLLBACK');
+        return;
+      }
+
+      const o = p.data;
+
+      const r = await c.query(
+        `UPDATE cqi_objectives
+         SET statement = $1,
+             baseline = $2,
+             target = $3,
+             unit = $4,
+             target_date = $5,
+             feasibility_evidence = $6,
+             relevance_rationale = $7
+         WHERE id = $8
+           AND plan_id = $9
+         RETURNING *,
+           to_char(target_date, 'YYYY-MM-DD')
+             AS target_date`,
+        [
+          o.statement,
+          o.baseline ?? null,
+          o.target ?? null,
+          o.unit ?? null,
+          o.target_date ?? null,
+          o.feasibility_evidence ?? null,
+          o.relevance_rationale ?? null,
+          req.params.id,
+          plan.id
+        ]
+      );
+
+      if (!r.rowCount) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      await c.query('COMMIT');
+
+      return res.json({
+        objective: r.rows[0],
+        smart_review: smartReview(o)
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+
+      if (handleDuplicate(err, res)) return;
+
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// ELIGIBLE ACTIVITY ASSIGNEES
+// =====================================================
+
+async function eligibleAssignees(planId, client = pool) {
+  const result = await client.query(`
+    SELECT DISTINCT u.id, u.full_name
+    FROM cqi_plans p
+    JOIN facilities f ON f.id = p.facility_id
+    JOIN lgas l ON l.id = f.lga_id
+    JOIN user_role_assignments ura ON (
+      (ura.scope_type = 'national') OR
+      (ura.scope_type = 'state' AND ura.state_id = l.state_id) OR
+      (ura.scope_type = 'lga' AND ura.lga_id = f.lga_id) OR
+      (ura.scope_type = 'facility' AND ura.facility_id = f.id)
+    )
+    JOIN roles r ON r.id = ura.role_id
+    JOIN users u ON u.id = ura.user_id
+    WHERE p.id = $1 AND u.is_active = true
+      AND (ura.scope_type <> 'national' OR r.code = 'national_admin')
+    ORDER BY u.full_name, u.id
+  `, [planId]);
+
+  return result.rows;
+}
+
+router.get('/plans/:id/assignees', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.sendStatus(400);
+  }
+
+  const plan = await getPlan(req.params.id);
+
+  if (!await checkPlanAccess(req, res, plan)) {
+    return;
+  }
+
+  return res.json(await eligibleAssignees(plan.id));
+}));
+
+async function assigneeIsEligible(assignedTo, planId, client) {
+  if (!assignedTo) return true;
+
+  const users = await eligibleAssignees(planId, client);
+
+  return users.some(user => user.id === assignedTo);
+}
+
+// =====================================================
+// ACTION PLANS: GET ACTIVITIES FOR A CQI PLAN
+// =====================================================
+
+router.get(
+  '/plans/:id/actions',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const plan = await getPlan(req.params.id);
+
+    if (!await checkPlanAccess(req, res, plan)) {
+      return;
+    }
+
+    const r = await pool.query(
+      `SELECT
+         a.id,
+         a.reference_no,
+         a.plan_id,
+         a.objective_id,
+         a.title,
+         a.description,
+         a.assigned_to,
+         to_char(a.due_date, 'YYYY-MM-DD')
+           AS due_date,
+         a.status,
+         a.created_at,
+         o.statement AS objective_statement,
+         latest.progress_percent,
+         latest.notes AS latest_progress_notes,
+         latest.created_at AS last_progress_at
+       FROM action_plans a
+       LEFT JOIN cqi_objectives o
+         ON o.id = a.objective_id
+       LEFT JOIN LATERAL (
+         SELECT
+           u.progress_percent,
+           u.notes,
+           u.created_at
+         FROM action_updates u
+         WHERE u.action_plan_id = a.id
+         ORDER BY u.created_at DESC, u.id DESC
+         LIMIT 1
+       ) latest ON true
+       WHERE a.plan_id = $1
+       ORDER BY
+         a.due_date ASC NULLS LAST,
+         a.created_at DESC`,
+      [plan.id]
+    );
+
+    return res.json(r.rows);
+  })
+);
+
+// =====================================================
+// ACTION PLANS: CREATE ACTIVITY
+// =====================================================
+
+router.post(
+  '/plans/:id/actions',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const p = actionSchema.safeParse(req.body);
+
+    if (!p.success) {
+      return res.status(400).json(p.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const plan = await getPlan(req.params.id, c, true);
+
+      if (!await checkPlanAccess(req, res, plan, true)) {
+        await c.query('ROLLBACK');
+        return;
+      }
+
+      const a = p.data;
+
+      if (
+        !await objectiveBelongsToPlan(
+          a.objective_id,
+          plan.id,
+          c
+        )
+      ) {
+        await c.query('ROLLBACK');
+
+        return res.status(400).json({
+          error:
+            'The selected SMART objective does not belong to this CQI plan.'
+        });
+      }
+
+      if (!await assigneeIsEligible(a.assigned_to, plan.id, c)) {
+        await c.query('ROLLBACK');
+
+        return res.status(400).json({
+          error:
+            'Select an active user assigned to this facility or its supervising area.'
+        });
+      }
+
+      const r = await c.query(
+        `INSERT INTO action_plans
+         (
+           plan_id,
+           objective_id,
+           title,
+           description,
+           assigned_to,
+           due_date,
+           status
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING *,
+           to_char(due_date, 'YYYY-MM-DD')
+             AS due_date`,
+        [
+          plan.id,
+          a.objective_id ?? null,
+          a.title,
+          a.description ?? null,
+          a.assigned_to ?? null,
+          a.due_date ?? null,
+          a.status
+        ]
+      );
+
+      await c.query('COMMIT');
+
+      return res.status(201).json({
+        message: 'Improvement activity created successfully.',
+        action: r.rows[0]
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+
+      if (handleActionDatabaseError(err, res)) return;
+
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// ACTION PLANS: EDIT ACTIVITY
+// =====================================================
+
+router.put(
+  '/actions/:id',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const p = actionSchema.safeParse(req.body);
+
+    if (!p.success) {
+      return res.status(400).json(p.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const existing = await getAction(req.params.id, c);
+
+      if (!existing) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      const plan = await getPlan(
+        existing.plan_id,
+        c,
+        true
+      );
+
+      if (!await checkPlanAccess(req, res, plan, true)) {
+        await c.query('ROLLBACK');
+        return;
+      }
+
+      const a = p.data;
+
+      if (
+        !await objectiveBelongsToPlan(
+          a.objective_id,
+          plan.id,
+          c
+        )
+      ) {
+        await c.query('ROLLBACK');
+
+        return res.status(400).json({
+          error:
+            'The selected SMART objective does not belong to this CQI plan.'
+        });
+      }
+
+      if (!await assigneeIsEligible(a.assigned_to, plan.id, c)) {
+        await c.query('ROLLBACK');
+
+        return res.status(400).json({
+          error:
+            'Select an active user assigned to this facility or its supervising area.'
+        });
+      }
+
+      const r = await c.query(
+        `UPDATE action_plans
+         SET
+           objective_id = $1,
+           title = $2,
+           description = $3,
+           assigned_to = $4,
+           due_date = $5,
+           status = $6
+         WHERE id = $7
+           AND plan_id = $8
+         RETURNING *,
+           to_char(due_date, 'YYYY-MM-DD')
+             AS due_date`,
+        [
+          a.objective_id ?? null,
+          a.title,
+          a.description ?? null,
+          a.assigned_to ?? null,
+          a.due_date ?? null,
+          a.status,
+          req.params.id,
+          plan.id
+        ]
+      );
+
+      if (!r.rowCount) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      await c.query('COMMIT');
+
+      return res.json({
+        message: 'Improvement activity updated successfully.',
+        action: r.rows[0]
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+
+      if (handleActionDatabaseError(err, res)) return;
+
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// ACTION PLANS: VIEW PROGRESS HISTORY
+// =====================================================
+
+router.get(
+  '/actions/:id/updates',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const action = await getAction(req.params.id);
+
+    if (!action) {
+      return res.sendStatus(404);
+    }
+
+    const plan = await getPlan(action.plan_id);
+
+    if (!await checkPlanAccess(req, res, plan)) {
+      return;
+    }
+
+    const updates = await getActionUpdates(action.id);
+
+    return res.json(updates);
+  })
+);
+
+// =====================================================
+// ACTION PLANS: RECORD PROGRESS
+// =====================================================
+
+router.post(
+  '/actions/:id/updates',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) {
+      return res.sendStatus(400);
+    }
+
+    const p = progressSchema.safeParse(req.body);
+
+    if (!p.success) {
+      return res.status(400).json(p.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const existing = await getAction(req.params.id, c);
+
+      if (!existing) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      const plan = await getPlan(
+        existing.plan_id,
+        c,
+        true
+      );
+
+      if (!await checkPlanAccess(req, res, plan, true)) {
+        await c.query('ROLLBACK');
+        return;
+      }
+
+      const u = p.data;
+
+      const r = await c.query(
+        `INSERT INTO action_updates
+         (
+           action_plan_id,
+           updated_by,
+           progress_percent,
+           notes
+         )
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [
+          existing.id,
+          req.user.id,
+          u.progress_percent,
+          u.notes ?? null
+        ]
+      );
+
+      let updatedAction = null;
+
+      if (u.status) {
+        const statusResult = await c.query(
+          `UPDATE action_plans
+           SET status = $1
+           WHERE id = $2
+           RETURNING *`,
+          [u.status, existing.id]
+        );
+
+        updatedAction = statusResult.rows[0];
+      }
+
+      await c.query('COMMIT');
+
+      return res.status(201).json({
+        message: 'Activity progress recorded successfully.',
+        update: r.rows[0],
+        action: updatedAction
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+
+      if (handleActionDatabaseError(err, res)) return;
+
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+export default router;

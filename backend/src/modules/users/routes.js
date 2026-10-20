@@ -1,0 +1,10 @@
+import {Router} from 'express';
+import bcrypt from 'bcryptjs';
+import {z} from 'zod';
+import {pool} from '../../config/db.js';
+import {requireAuth,requireNationalAdmin} from '../../middleware/auth.js';
+const router=Router();router.use(requireAuth,requireNationalAdmin);
+const schema=z.object({fullName:z.string().trim().min(2).max(180),email:z.string().email().max(254),password:z.string().min(12).max(128)});
+router.post('/',async(req,res,next)=>{try{const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'Invalid user details',details:parsed.error.flatten()});const {fullName,email,password}=parsed.data;const hash=await bcrypt.hash(password,12);const result=await pool.query('INSERT INTO users(full_name,email,password_hash) VALUES($1,$2,$3) RETURNING id,full_name,email,is_active,created_at',[fullName,email,hash]);res.status(201).json(result.rows[0]);}catch(e){if(e.code==='23505')return res.status(409).json({error:'Email already registered'});next(e);}});
+router.get('/',async(req,res,next)=>{try{const result=await pool.query('SELECT id,full_name,email,is_active,created_at FROM users ORDER BY created_at DESC LIMIT 100');res.json({users:result.rows});}catch(e){next(e);}});
+export default router;

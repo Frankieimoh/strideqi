@@ -1,0 +1,143 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { pool } from '../../config/db.js';
+import { requireAuth } from '../../middleware/auth.js';
+import { canAccessFacility, rolesFor, asyncRoute } from '../shared/scope.js';
+
+const router = Router();
+router.use(requireAuth);
+const uuid = z.string().uuid();
+const decisionSchema = z.object({
+  action: z.enum(['approve', 'request_revision', 'reject']),
+  comments: z.string().trim().max(5000).optional().default('')
+});
+const ROLE_ORDER = ['lga_supervisor', 'state_coordinator', 'gon_administrator'];
+
+async function accessPlan(client, planId, userId) {
+  const q = await client.query(`SELECT p.*, f.lga_id, l.state_id FROM cqi_plans p
+    JOIN facilities f ON f.id=p.facility_id JOIN lgas l ON l.id=f.lga_id
+    WHERE p.id=$1 FOR UPDATE OF p`, [planId]);
+  if (!q.rowCount) return { error: 404, message: 'Plan not found' };
+  const plan=q.rows[0];
+  const roles = await rolesFor(userId);
+  const gonNational = roles.some(r=>r.code==='gon_administrator' && r.scope_type==='national');
+  if (!(await canAccessFacility(userId,plan.facility_id)) && !gonNational) return {error:403,message:'No access to this facility'};
+  return {plan};
+}
+function matchesRole(assignment, role, plan) {
+  if (assignment.code!==role) return false;
+  if (role==='gon_administrator') return assignment.scope_type==='national';
+  if (role==='state_coordinator') return assignment.scope_type==='state' && assignment.state_id===plan.state_id;
+  if (role==='lga_supervisor') return assignment.scope_type==='lga' && assignment.lga_id===plan.lga_id;
+  return false;
+}
+async function latestInstance(client, planId) {
+  const q=await client.query(`SELECT i.*, v.plan_id, v.version_no FROM plan_approval_instances i
+    JOIN cqi_plan_versions v ON v.id=i.plan_version_id
+    WHERE v.plan_id=$1 ORDER BY i.started_at DESC,i.id DESC LIMIT 1 FOR UPDATE OF i`,[planId]);
+  return q.rows[0] || null;
+}
+async function recordEvent(client, actor, event, planId, metadata={}) {
+  await client.query(`INSERT INTO audit_logs(actor_id,event_code,entity_type,entity_id,metadata)
+    VALUES($1,$2,'cqi_plan',$3,$4::jsonb)`,[actor,event,planId,JSON.stringify(metadata)]);
+}
+
+router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
+  if(!uuid.safeParse(req.params.id).success) return res.status(400).json({error:'Invalid plan ID'});
+  const c=await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const {plan,error,message}=await accessPlan(c,req.params.id,req.user.id);
+    if(error){await c.query('ROLLBACK');return res.status(error).json({error:message});}
+    const instance=await latestInstance(c,plan.id);
+    let history=[];
+    if(instance){const r=await c.query(`SELECT a.step_order,a.action,a.comments,a.created_at,u.full_name AS actor_name
+      FROM plan_approval_actions a JOIN users u ON u.id=a.actor_id WHERE a.instance_id=$1
+      ORDER BY a.created_at,a.id`,[instance.id]);history=r.rows;}
+    const steps=instance?.workflow_snapshot?.steps || [];
+    const myRoles=await rolesFor(req.user.id);
+    const current=steps.find(s=>s.step_order===instance?.current_step);
+    const canReview=Boolean(instance?.status==='pending' && current && myRoles.some(r=>matchesRole(r,current.role_code,plan)));
+    await c.query('COMMIT');
+    res.json({approval_status:plan.approval_status,instance,steps,history,can_review:canReview});
+  } catch(e){await c.query('ROLLBACK');throw e;} finally{c.release();}
+}));
+
+router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
+  if(!uuid.safeParse(req.params.id).success)return res.status(400).json({error:'Invalid plan ID'});
+  const c=await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const {plan,error,message}=await accessPlan(c,req.params.id,req.user.id);
+    if(error){await c.query('ROLLBACK');return res.status(error).json({error:message});}
+    if(!['draft','revision_required'].includes(plan.approval_status)){
+      await c.query('ROLLBACK');return res.status(409).json({error:'Only draft or returned plans can be submitted'});
+    }
+    const roles=await rolesFor(req.user.id);
+    const submitter=roles.some(r=>r.code==='facility_focal' && r.scope_type==='facility' && r.facility_id===plan.facility_id);
+    if(!submitter){await c.query('ROLLBACK');return res.status(403).json({error:'A facility focal person assigned to this facility must submit the plan'});}
+    const w=await c.query(`SELECT w.id FROM approval_workflows w
+      WHERE w.is_active=true AND (w.state_id=$1 OR w.state_id IS NULL)
+      AND (w.program_id=$2 OR w.program_id IS NULL)
+      ORDER BY (w.state_id IS NOT NULL) DESC,(w.program_id IS NOT NULL) DESC,w.created_at DESC LIMIT 1`,[plan.state_id,plan.program_id]);
+    if(!w.rowCount){await c.query('ROLLBACK');return res.status(409).json({error:'No active approval workflow configured'});}
+    const st=await c.query(`SELECT s.step_order,r.code AS role_code,r.name AS role_name,s.due_days
+      FROM approval_workflow_steps s JOIN roles r ON r.id=s.reviewer_role_id
+      WHERE s.workflow_id=$1 ORDER BY s.step_order`,[w.rows[0].id]);
+    if(st.rows.length!==3 || st.rows.some((s,i)=>s.role_code!==ROLE_ORDER[i]||s.step_order!==i+1)){
+      await c.query('ROLLBACK');return res.status(409).json({error:'Approval workflow steps are not configured correctly'});
+    }
+    const objectives=await c.query(`SELECT id,statement,baseline,target,unit,target_date,feasibility_evidence,relevance_rationale
+      FROM cqi_objectives WHERE plan_id=$1 ORDER BY id`,[plan.id]);
+    if(!objectives.rowCount){await c.query('ROLLBACK');return res.status(400).json({error:'Add at least one SMART objective before submission'});}
+    const actions=await c.query(`SELECT id,objective_id,title,description,assigned_to,due_date,status
+      FROM action_plans WHERE plan_id=$1 ORDER BY created_at,id`,[plan.id]);
+    const version=await c.query(`SELECT COALESCE(MAX(version_no),0)+1 AS n FROM cqi_plan_versions WHERE plan_id=$1`,[plan.id]);
+    const snapshot={plan:{id:plan.id,facility_id:plan.facility_id,title:plan.title,description:plan.description,program_id:plan.program_id},objectives:objectives.rows,actions:actions.rows};
+    const v=await c.query(`INSERT INTO cqi_plan_versions(plan_id,version_no,snapshot,submitted_by)
+      VALUES($1,$2,$3::jsonb,$4) RETURNING id,version_no`,[plan.id,version.rows[0].n,JSON.stringify(snapshot),req.user.id]);
+    await c.query(`INSERT INTO plan_approval_instances(plan_version_id,workflow_id,workflow_snapshot,current_step)
+      VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,w.rows[0].id,JSON.stringify({steps:st.rows})]);
+    await c.query(`UPDATE cqi_plans SET approval_status='submitted',updated_at=now() WHERE id=$1`,[plan.id]);
+    await recordEvent(c,req.user.id,'cqi.plan.submitted',plan.id,{version:v.rows[0].version_no});
+    await c.query('COMMIT');res.status(201).json({message:'Plan submitted for LGA review',version:v.rows[0].version_no});
+  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}));
+
+router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
+  if(!uuid.safeParse(req.params.id).success)return res.status(400).json({error:'Invalid plan ID'});
+  const parsed=decisionSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'Invalid decision',details:parsed.error.flatten()});
+  const {action,comments}=parsed.data;
+  if(action!=='approve'&&!comments)return res.status(400).json({error:'Comments are required when returning or rejecting a plan'});
+  const c=await pool.connect();
+  try{
+    await c.query('BEGIN');
+    const {plan,error,message}=await accessPlan(c,req.params.id,req.user.id);
+    if(error){await c.query('ROLLBACK');return res.status(error).json({error:message});}
+    const instance=await latestInstance(c,plan.id);
+    if(!instance||instance.status!=='pending'){
+      await c.query('ROLLBACK');return res.status(409).json({error:'There is no pending approval for this plan'});
+    }
+    const steps=instance.workflow_snapshot?.steps||[];
+    const current=steps.find(s=>s.step_order===instance.current_step);
+    const roles=await rolesFor(req.user.id);
+    if(!current||!roles.some(r=>matchesRole(r,current.role_code,plan))){
+      await c.query('ROLLBACK');return res.status(403).json({error:'This approval step is not assigned to your role and geographic scope'});
+    }
+    await c.query(`INSERT INTO plan_approval_actions(instance_id,step_order,actor_id,action,comments)
+      VALUES($1,$2,$3,$4,$5)`,[instance.id,instance.current_step,req.user.id,action,comments||null]);
+    let newStatus='under_review',newStep=instance.current_step,instanceStatus='pending';
+    if(action==='request_revision'){newStatus='revision_required';instanceStatus='revision_required';}
+    else if(action==='reject'){newStatus='rejected';instanceStatus='rejected';}
+    else if(instance.current_step===steps.length){newStatus='approved';instanceStatus='approved';}
+    else{newStep++;}
+    await c.query(`UPDATE plan_approval_instances SET current_step=$2,status=$3,
+      closed_at=CASE WHEN $3='pending' THEN NULL ELSE now() END WHERE id=$1`,[instance.id,newStep,instanceStatus]);
+    await c.query(`UPDATE cqi_plans SET approval_status=$2,updated_at=now() WHERE id=$1`,[plan.id,newStatus]);
+    await recordEvent(c,req.user.id,'cqi.approval.'+action,plan.id,{step:instance.current_step,role:current.role_code,comments});
+    await c.query('COMMIT');res.json({message:'Decision recorded',approval_status:newStatus,current_step:newStep});
+  }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+}));
+
+export default router;

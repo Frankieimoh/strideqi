@@ -1,0 +1,467 @@
+import { useState } from 'react';
+
+import {
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  HeartPulse,
+  LoaderCircle,
+  LockKeyhole,
+  Mail,
+  ShieldCheck
+} from 'lucide-react';
+
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  'http://localhost:4000/api';
+
+export default function Login({ onLogin, onCreateAccount }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+
+    if (loading) return;
+
+    setError('');
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+          password
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error(
+            'Invalid email address or password. Please try again.'
+          );
+        }
+
+        if (response.status === 403) {
+          throw new Error(
+            'Your account is not yet approved for access. Please contact your administrator.'
+          );
+        }
+
+        if (response.status === 429) {
+          throw new Error(
+            'Too many login attempts. Please wait a few minutes before trying again.'
+          );
+        }
+
+        throw new Error(
+          data.error || 'Unable to sign in. Please try again.'
+        );
+      }
+
+      if (!data.accessToken || !data.user) {
+        throw new Error(
+          'The server returned an incomplete login response.'
+        );
+      }
+
+      // Preserve the complete authenticated session,
+      // including verified roles and geographic scope.
+      onLogin(data);
+
+    } catch (err) {
+      setError(
+        err instanceof TypeError
+          ? 'Unable to connect to the server. Please check that the backend is running.'
+          : err.message || 'An unexpected error occurred.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#e0f5ee] via-[#f4fbf8] to-[#d8f0e9] p-3 text-[#123f3a] sm:p-6 lg:p-8">
+
+      {/* ===================================== */}
+      {/* DECORATIVE HEALTHCARE BACKGROUND */}
+      {/* ===================================== */}
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+      >
+
+        {/* Upper-left soft gradient */}
+        <div className="absolute -left-32 -top-40 h-[440px] w-[440px] rounded-full bg-[#bce9db]/40 blur-3xl" />
+
+        {/* Lower-right soft gradient */}
+        <div className="absolute -bottom-48 -right-36 h-[540px] w-[540px] rounded-full bg-[#a7dfd1]/35 blur-3xl" />
+
+        {/* Upper-right circular patterns */}
+        <div className="absolute -right-28 -top-36 h-[420px] w-[420px] rounded-full border border-[#8bcfbd]/30" />
+
+        <div className="absolute -right-20 -top-28 h-[360px] w-[360px] rounded-full border border-[#8bcfbd]/25" />
+
+        {/* Lower-left circular patterns */}
+        <div className="absolute -bottom-48 -left-36 h-[480px] w-[480px] rounded-full border border-[#8bcfbd]/30" />
+
+        <div className="absolute -bottom-40 -left-28 h-[420px] w-[420px] rounded-full border border-[#8bcfbd]/25" />
+
+        {/* Faint healthcare crosses */}
+        <span className="absolute left-[7%] top-[12%] text-7xl font-bold text-[#8bcfbd]/20">
+          +
+        </span>
+
+        <span className="absolute right-[7%] top-[17%] text-8xl font-bold text-[#8bcfbd]/20">
+          +
+        </span>
+
+        <span className="absolute bottom-[12%] right-[8%] text-8xl font-bold text-[#8bcfbd]/20">
+          +
+        </span>
+
+        {/* Left decorative dots */}
+        <div
+          className="absolute left-[3%] top-[36%] h-32 w-32 opacity-30"
+          style={{
+            backgroundImage:
+              'radial-gradient(#77c7b4 1.5px, transparent 1.5px)',
+            backgroundSize: '22px 22px'
+          }}
+        />
+
+        {/* Right decorative dots */}
+        <div
+          className="absolute bottom-[26%] right-[3%] h-32 w-32 opacity-30"
+          style={{
+            backgroundImage:
+              'radial-gradient(#77c7b4 1.5px, transparent 1.5px)',
+            backgroundSize: '22px 22px'
+          }}
+        />
+
+      </div>
+
+      {/* ===================================== */}
+      {/* MAIN LOGIN CONTAINER */}
+      {/* ===================================== */}
+
+      <div className="relative z-10 grid w-full max-w-[1180px] overflow-hidden rounded-[28px] border-2 border-[#a5cbbf] bg-white shadow-[0_24px_70px_rgba(18,63,58,0.12)] lg:min-h-[700px] lg:grid-cols-2">
+
+        {/* ===================================== */}
+        {/* LEFT: HEALTHCARE BRANDING PANEL */}
+        {/* ===================================== */}
+
+        <section className="relative flex flex-col overflow-hidden bg-gradient-to-br from-[#123f3a] via-[#15584f] to-[#087f73] px-7 py-9 text-white sm:px-10 lg:px-12 lg:py-12">
+
+          {/* Decorative shapes inside branding panel */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full border border-white/10"
+          />
+
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-32 -left-24 h-80 w-80 rounded-full bg-white/5"
+          />
+
+          <div className="relative z-10 flex h-full flex-col">
+
+            {/* Application branding */}
+            <div className="flex items-center gap-3">
+
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10">
+                <HeartPulse size={27} />
+              </div>
+
+              <div>
+                <p className="text-lg font-bold tracking-tight">
+                  ECEWS Bridge CQI
+                </p>
+
+                <p className="text-xs text-[#c4e5dc]">
+                  Healthcare Quality Improvement
+                </p>
+              </div>
+
+            </div>
+
+            {/* Main branding message */}
+            <div className="mt-12 lg:mt-24">
+
+              <p className="mb-4 text-xs font-bold uppercase tracking-[0.2em] text-[#a7e7d3]">
+                Continuous Quality Improvement
+              </p>
+
+              <h1 className="max-w-md text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
+                Better care through continuous improvement.
+              </h1>
+
+              <p className="mt-5 max-w-md text-sm leading-7 text-[#d5eae5]">
+                Continuous Quality Improvement Management System
+              </p>
+
+              {/* Healthcare heartbeat illustration */}
+              <div className="my-9 max-w-md">
+                <svg
+                  viewBox="0 0 420 90"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="h-auto w-full"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M0 45 H86 L108 45 L127 12 L151 80 L173 34 L190 45 H263 L280 45 L299 20 L320 72 L340 45 H420"
+                    stroke="#8EE0C7"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </div>
+
+              {/* CQI capabilities */}
+              <div className="space-y-5">
+
+                {[
+                  'Facility CQI planning and monitoring',
+                  'SMART objectives and progress tracking',
+                  'Structured review and approval workflows'
+                ].map((feature) => (
+                  <div
+                    key={feature}
+                    className="flex items-start gap-3"
+                  >
+                    <CheckCircle2
+                      size={19}
+                      className="mt-0.5 shrink-0 text-[#8ee0c7]"
+                    />
+
+                    <p className="text-sm leading-6 text-[#e1f4ee]">
+                      {feature}
+                    </p>
+                  </div>
+                ))}
+
+              </div>
+
+            </div>
+
+            {/* Copyright text */}
+            <footer className="mt-auto pt-12">
+              <p className="text-xs font-medium text-[#b6dcd2]">
+                @CQI Project 2026. v1.0.0
+              </p>
+            </footer>
+
+          </div>
+        </section>
+
+        {/* ===================================== */}
+        {/* RIGHT: LOGIN PANEL */}
+        {/* ===================================== */}
+
+        <section className="flex items-center justify-center bg-white px-6 py-10 sm:px-10 lg:px-14 lg:py-14">
+
+          <div className="w-full max-w-[410px]">
+
+            {/* Approved welcome content */}
+            <div className="mb-8">
+
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full bg-[#eaf7f1] px-3 py-2 text-xs font-semibold text-[#087f73]">
+                <ShieldCheck size={16} />
+                Secure user access
+              </div>
+
+              <h2 className="text-3xl font-bold tracking-tight text-[#123f3a]">
+                Welcome back
+              </h2>
+
+              <p className="mt-3 text-sm leading-7 text-[#65857e]">
+                Sign in to manage and monitor healthcare
+                quality improvement activities.
+              </p>
+
+            </div>
+
+            {/* Login form */}
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-6"
+            >
+
+              {/* Email field */}
+              <div>
+                <label
+                  htmlFor="email"
+                  className="mb-2 block text-sm font-semibold text-[#123f3a]"
+                >
+                  Email Address
+                </label>
+
+                <div className="flex items-center gap-3 rounded-xl border-2 border-[#8dbbae] bg-[#f8fcfa] px-4 transition-colors focus-within:border-[#087f73] focus-within:ring-2 focus-within:ring-[#087f73]/20">
+
+                  <Mail
+                    size={19}
+                    className="shrink-0 text-[#65857e]"
+                  />
+
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      setError('');
+                    }}
+                    placeholder="Enter your email address"
+                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#91a9a2]"
+                  />
+
+                </div>
+              </div>
+
+              {/* Password field */}
+              <div>
+                <label
+                  htmlFor="password"
+                  className="mb-2 block text-sm font-semibold text-[#123f3a]"
+                >
+                  Password
+                </label>
+
+                <div className="flex items-center gap-3 rounded-xl border-2 border-[#8dbbae] bg-[#f8fcfa] px-4 transition-colors focus-within:border-[#087f73] focus-within:ring-2 focus-within:ring-[#087f73]/20">
+
+                  <LockKeyhole
+                    size={19}
+                    className="shrink-0 text-[#65857e]"
+                  />
+
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setError('');
+                    }}
+                    placeholder="Enter your password"
+                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#91a9a2]"
+                  />
+
+                  {/* Password visibility toggle */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowPassword((value) => !value)
+                    }
+                    aria-label={
+                      showPassword
+                        ? 'Hide password'
+                        : 'Show password'
+                    }
+                    aria-pressed={showPassword}
+                    className="shrink-0 rounded-lg p-1 text-[#65857e] hover:bg-[#eaf5f0] hover:text-[#087f73]"
+                  >
+                    {showPassword ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
+                  </button>
+
+                </div>
+              </div>
+
+              {/* Authentication error */}
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700"
+                >
+                  {error}
+                </div>
+              )}
+
+              {/* Sign-in button */}
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#087f73] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#066b61] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087f73] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <LoaderCircle
+                      size={19}
+                      className="animate-spin"
+                    />
+                    Signing in...
+                  </>
+                ) : (
+                  <>
+                    Sign In
+                    <ArrowRight size={18} />
+                  </>
+                )}
+              </button>
+
+            </form>
+
+            {/* CREATE ACCOUNT LINK */}
+            <div className="mt-6 text-center">
+              <p className="text-sm text-[#65857e]">
+                Don't have an account?{' '}
+                <button
+                  type="button"
+                  onClick={onCreateAccount}
+                  className="font-semibold text-[#087f73] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#087f73]"
+                >
+                  Create Account
+                </button>
+              </p>
+            </div>
+
+            {/* Security information */}
+            <div className="mt-9 border-t border-[#dce9e4] pt-6">
+
+              <div className="flex items-start gap-3">
+
+                <ShieldCheck
+                  size={18}
+                  className="mt-0.5 shrink-0 text-[#087f73]"
+                />
+
+                <p className="text-xs leading-6 text-[#65857e]">
+                  Access is restricted to approved users.
+                  Your permissions are determined by your
+                  assigned role and geographic scope.
+                </p>
+
+              </div>
+
+            </div>
+
+          </div>
+        </section>
+
+      </div>
+    </div>
+  );
+}
