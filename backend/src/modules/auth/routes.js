@@ -3,18 +3,11 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
-import { z } from 'zod';
+import { loginSchema, uuid, registrationSchema } from './schema.js';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 
 const router = Router();
-
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1)
-});
-
-const uuid = z.string().uuid();
 
 // Retrieve role assignments from the database.
 // These assignments are granted by administrators,
@@ -190,15 +183,6 @@ router.get('/me', requireAuth, async (req, res, next) => {
 
 // PUBLIC REGISTRATION
 // Requested geography is NOT an access grant.
-const registrationSchema = z.object({
-  fullName: z.string().trim().min(2).max(180),
-  email: z.string().trim().email().max(254),
-  password: z.string().min(12).max(128),
-  stateId: uuid,
-  lgaId: uuid.nullish(),
-  facilityId: uuid.nullish()
-}).strict();
-
 router.get('/registration/states', async (_req, res, next) => {
   try {
     const result = await pool.query(
