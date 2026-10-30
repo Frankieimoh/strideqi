@@ -142,3 +142,101 @@ export const importLgas = async ({ state_id, lgas }) => {
     client.release();
   }
 };
+
+
+ // ============================================
+ // FACILITIES
+ // ============================================
+
+export const listFacilities = async (roles) => {
+  const isAdmin = roles.some(
+    role =>
+      role.code === 'national_admin' &&
+      role.scope_type === 'national'
+  );
+
+  let sql = `
+    SELECT
+      f.*,
+      l.name AS lga_name,
+      l.state_id
+    FROM facilities f
+    JOIN lgas l ON l.id = f.lga_id
+    WHERE
+  `;
+
+  let params = [];
+
+  if (isAdmin) {
+    sql += 'true';
+  } else {
+    const stateIds = roles
+      .filter(role => role.scope_type === 'state')
+      .map(role => role.state_id);
+
+    const lgaIds = roles
+      .filter(role => role.scope_type === 'lga')
+      .map(role => role.lga_id);
+
+    const facilityIds = roles
+      .filter(role => role.scope_type === 'facility')
+      .map(role => role.facility_id);
+
+    sql += `
+      (
+        l.state_id = ANY($1::uuid[])
+        OR f.lga_id = ANY($2::uuid[])
+        OR f.id = ANY($3::uuid[])
+      )
+    `;
+
+    params = [
+      stateIds,
+      lgaIds,
+      facilityIds
+    ];
+  }
+
+  sql += ' ORDER BY f.name LIMIT 500';
+
+  const result = await pool.query(sql, params);
+
+  return result.rows;
+};
+
+export const getFacilityStateId = async (lgaId) => {
+  const result = await pool.query(
+    `SELECT state_id
+     FROM lgas
+     WHERE id = $1`,
+    [lgaId]
+  );
+
+  return result.rows[0]?.state_id ?? null;
+};
+
+export const createFacility = async ({
+  lga_id,
+  name,
+  code,
+  facility_type
+}) => {
+  const result = await pool.query(
+    `INSERT INTO facilities (
+      lga_id,
+      name,
+      code,
+      facility_type
+    )
+    VALUES ($1, $2, $3, $4)
+    RETURNING *`,
+    [
+      lga_id,
+      name,
+      code ?? null,
+      facility_type ?? null
+    ]
+  );
+
+  return result.rows[0];
+};

@@ -1,9 +1,9 @@
-
 import {
   uuid,
   stateSchema,
   lgaSchema,
-  bulkLgaSchema
+  bulkLgaSchema,
+  facilitySchema
 } from './schema.js';
 
 import {
@@ -11,10 +11,17 @@ import {
   createState,
   listLgas,
   createLga,
-  importLgas
+  importLgas,
+  listFacilities,
+  getFacilityStateId,
+  createFacility
 } from './service.js';
 
-import { isNationalAdmin } from '../shared/scope.js';
+import {
+  isNationalAdmin,
+  rolesFor
+} from '../shared/scope.js';
+
 
 // STATES
 
@@ -97,4 +104,57 @@ export const postBulkLgas = async (req, res) => {
   }
 
   return res.status(200).json(result);
+};
+
+
+ // ============================================
+ // FACILITIES
+ // ============================================
+
+export const getFacilities = async (req, res) => {
+  const roles = await rolesFor(req.user.id);
+
+  const facilities = await listFacilities(roles);
+
+  return res.json(facilities);
+};
+
+export const postFacility = async (req, res) => {
+  const parsed = facilitySchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    return res.status(400).json(
+      parsed.error.flatten()
+    );
+  }
+
+  const stateId = await getFacilityStateId(
+    parsed.data.lga_id
+  );
+
+  if (stateId === null) {
+    return res.sendStatus(404);
+  }
+
+  const roles = await rolesFor(req.user.id);
+
+  const permitted = roles.some(role =>
+    (
+      role.code === 'national_admin' &&
+      role.scope_type === 'national'
+    ) ||
+    (
+      role.code === 'state_coordinator' &&
+      role.scope_type === 'state' &&
+      role.state_id === stateId
+    )
+  );
+
+  if (!permitted) {
+    return res.sendStatus(403);
+  }
+
+  const facility = await createFacility(parsed.data);
+
+  return res.status(201).json(facility);
 };
