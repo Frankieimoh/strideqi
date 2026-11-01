@@ -1,6 +1,72 @@
 import { pool } from '../../config/db.js';
 
 /**
+ * Retrieve account status and active state for a target user.
+ *
+ * @param {string} userId - UUID of the target user.
+ * @param {import('pg').Pool|import('pg').PoolClient} [client=pool]
+ * @returns {Promise<{id: string, is_active: boolean, account_status: string}|null>}
+ */
+export async function getTargetUser(userId, client = pool) {
+  const result = await client.query(
+    `SELECT id, is_active, account_status
+     FROM users
+     WHERE id = $1`,
+    [userId]
+  );
+
+  return result.rows[0] || null;
+}
+
+/**
+ * Validate that a referenced geographic entity exists, is active, and conforms
+ * to the geographic hierarchy (matching admin module resolution rules).
+ *
+ * @param {string} scopeType - 'national' | 'state' | 'lga' | 'facility'
+ * @param {object} d - Object containing state_id, lga_id, and/or facility_id
+ * @param {import('pg').Pool|import('pg').PoolClient} [client=pool]
+ * @returns {Promise<{valid: boolean, stateId: string|null}>}
+ */
+export async function resolveAssignmentGeography(scopeType, d, client = pool) {
+  if (scopeType === 'national') {
+    return { valid: true, stateId: null };
+  }
+
+  let result;
+
+  if (scopeType === 'state') {
+    result = await client.query(
+      `SELECT id AS state_id
+       FROM states
+       WHERE id = $1 AND is_active = true`,
+      [d.state_id]
+    );
+  } else if (scopeType === 'lga') {
+    result = await client.query(
+      `SELECT l.state_id
+       FROM lgas l
+       JOIN states s ON s.id = l.state_id
+       WHERE l.id = $1 AND s.is_active = true`,
+      [d.lga_id]
+    );
+  } else {
+    result = await client.query(
+      `SELECT l.state_id
+       FROM facilities f
+       JOIN lgas l ON l.id = f.lga_id
+       JOIN states s ON s.id = l.state_id
+       WHERE f.id = $1
+         AND f.is_active = true
+         AND s.is_active = true`,
+      [d.facility_id]
+    );
+  }
+
+  const stateId = result?.rows[0]?.state_id || null;
+  return { valid: Boolean(stateId), stateId };
+}
+
+/**
  * Insert a role assignment record for a user.
  * Looks up the role_id from the roles table by role_code.
  *
@@ -11,10 +77,11 @@ import { pool } from '../../config/db.js';
  * @param {string|null} [d.state_id] - State UUID if applicable.
  * @param {string|null} [d.lga_id] - LGA UUID if applicable.
  * @param {string|null} [d.facility_id] - Facility UUID if applicable.
+ * @param {import('pg').Pool|import('pg').PoolClient} [client=pool]
  * @returns {Promise<object|null>} The created assignment row, or null if role_code was not found.
  */
-export async function createAssignment(d) {
-  const result = await pool.query(
+export async function createAssignment(d, client = pool) {
+  const result = await client.query(
     `INSERT INTO user_role_assignments(user_id,role_id,scope_type,state_id,lga_id,facility_id) SELECT $1,id,$3,$4,$5,$6 FROM roles WHERE code=$2 RETURNING *`,
     [
       d.user_id,
@@ -28,4 +95,3 @@ export async function createAssignment(d) {
 
   return result.rows[0] || null;
 }
-

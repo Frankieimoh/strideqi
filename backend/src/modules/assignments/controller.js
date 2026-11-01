@@ -1,10 +1,16 @@
 import { isNationalAdmin } from '../shared/scope.js';
 import { assignmentSchema, isValidRoleScope } from './schema.js';
-import { createAssignment } from './service.js';
+import {
+  getTargetUser,
+  resolveAssignmentGeography,
+  createAssignment
+} from './service.js';
 
 /**
  * Handle creation of a new user role assignment.
  * Requires National Administrator privileges.
+ * Verifies that the target user is active and approved, and that referenced
+ * geographic entities exist and are active.
  *
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -39,6 +45,28 @@ export async function createAssignmentHandler(req, res) {
     return res.status(400).json({
       error: 'Exactly one matching scope ID required, or none for national'
     });
+  }
+
+  const user = await getTargetUser(d.user_id);
+  if (!user) {
+    return res.status(404).json({
+      error: 'User not found'
+    });
+  }
+
+  if (user.account_status !== 'approved' || !user.is_active) {
+    return res.status(409).json({
+      error: 'User is not active and approved'
+    });
+  }
+
+  if (d.scope_type !== 'national') {
+    const geo = await resolveAssignmentGeography(d.scope_type, d);
+    if (!geo.valid) {
+      return res.status(400).json({
+        error: 'Invalid geographic assignment'
+      });
+    }
   }
 
   const assignment = await createAssignment(d);
