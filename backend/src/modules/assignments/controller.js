@@ -1,0 +1,44 @@
+import { isNationalAdmin } from '../shared/scope.js';
+import { assignmentSchema } from './schema.js';
+import { createAssignment } from './service.js';
+
+/**
+ * Handle creation of a new user role assignment.
+ * Requires National Administrator privileges.
+ *
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ */
+export async function createAssignmentHandler(req, res) {
+  if (!(await isNationalAdmin(req.user.id))) {
+    return res.sendStatus(403);
+  }
+
+  const p = assignmentSchema.safeParse(req.body);
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  const d = p.data;
+  const expected = {
+    national: null,
+    state: 'state_id',
+    lga: 'lga_id',
+    facility: 'facility_id'
+  }[d.scope_type];
+
+  const ids = ['state_id', 'lga_id', 'facility_id'].filter((k) => d[k]);
+  if (expected ? ids.length !== 1 || ids[0] !== expected : ids.length) {
+    return res.status(400).json({
+      error: 'Exactly one matching scope ID required, or none for national'
+    });
+  }
+
+  const assignment = await createAssignment(d);
+  if (!assignment) {
+    return res.sendStatus(400);
+  }
+
+  return res.status(201).json(assignment);
+}
+
