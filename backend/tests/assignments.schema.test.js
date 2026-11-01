@@ -1,12 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { assignmentSchema } from '../src/modules/assignments/schema.js';
+import {
+  assignmentSchema,
+  ROLE_SCOPE_MAP,
+  isValidRoleScope
+} from '../src/modules/assignments/schema.js';
 
 const VALID_USER_ID = '11111111-1111-4111-8111-111111111111';
 const VALID_STATE_ID = '22222222-2222-4222-8222-222222222222';
 const VALID_LGA_ID = '33333333-3333-4333-8333-333333333333';
 const VALID_FACILITY_ID = '44444444-4444-4444-8444-444444444444';
+
+// ── ROLE_SCOPE_MAP & isValidRoleScope ─────────────────────────────────────────
+
+test('ROLE_SCOPE_MAP: defines correct expected scopes for all roles', () => {
+  assert.equal(ROLE_SCOPE_MAP.national_admin, 'national');
+  assert.equal(ROLE_SCOPE_MAP.state_coordinator, 'state');
+  assert.equal(ROLE_SCOPE_MAP.lga_supervisor, 'lga');
+  assert.equal(ROLE_SCOPE_MAP.facility_focal, 'facility');
+  assert.equal(ROLE_SCOPE_MAP.me_officer, null);
+});
+
+test('isValidRoleScope: accepts valid role-to-scope combinations', () => {
+  assert.equal(isValidRoleScope('national_admin', 'national'), true);
+  assert.equal(isValidRoleScope('state_coordinator', 'state'), true);
+  assert.equal(isValidRoleScope('lga_supervisor', 'lga'), true);
+  assert.equal(isValidRoleScope('facility_focal', 'facility'), true);
+});
+
+test('isValidRoleScope: me_officer is permitted at any valid geographic scope', () => {
+  assert.equal(isValidRoleScope('me_officer', 'national'), true);
+  assert.equal(isValidRoleScope('me_officer', 'state'), true);
+  assert.equal(isValidRoleScope('me_officer', 'lga'), true);
+  assert.equal(isValidRoleScope('me_officer', 'facility'), true);
+});
+
+test('isValidRoleScope: rejects inconsistent national_admin combinations', () => {
+  assert.equal(isValidRoleScope('national_admin', 'state'), false);
+  assert.equal(isValidRoleScope('national_admin', 'lga'), false);
+  assert.equal(isValidRoleScope('national_admin', 'facility'), false);
+});
+
+test('isValidRoleScope: rejects inconsistent state_coordinator combinations', () => {
+  assert.equal(isValidRoleScope('state_coordinator', 'national'), false);
+  assert.equal(isValidRoleScope('state_coordinator', 'lga'), false);
+  assert.equal(isValidRoleScope('state_coordinator', 'facility'), false);
+});
+
+test('isValidRoleScope: rejects inconsistent lga_supervisor combinations', () => {
+  assert.equal(isValidRoleScope('lga_supervisor', 'national'), false);
+  assert.equal(isValidRoleScope('lga_supervisor', 'state'), false);
+  assert.equal(isValidRoleScope('lga_supervisor', 'facility'), false);
+});
+
+test('isValidRoleScope: rejects inconsistent facility_focal combinations', () => {
+  assert.equal(isValidRoleScope('facility_focal', 'national'), false);
+  assert.equal(isValidRoleScope('facility_focal', 'state'), false);
+  assert.equal(isValidRoleScope('facility_focal', 'lga'), false);
+});
 
 // ── Valid payloads ────────────────────────────────────────────────────────────
 
@@ -121,4 +173,3 @@ test('rejects payload missing scope_type', () => {
   });
   assert.equal(result.success, false);
 });
-

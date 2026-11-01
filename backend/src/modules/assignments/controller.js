@@ -1,5 +1,5 @@
 import { isNationalAdmin } from '../shared/scope.js';
-import { assignmentSchema } from './schema.js';
+import { assignmentSchema, isValidRoleScope } from './schema.js';
 import { createAssignment } from './service.js';
 
 /**
@@ -20,6 +20,13 @@ export async function createAssignmentHandler(req, res) {
   }
 
   const d = p.data;
+
+  if (!isValidRoleScope(d.role_code, d.scope_type)) {
+    return res.status(400).json({
+      error: 'Role requires a different scope'
+    });
+  }
+
   const expected = {
     national: null,
     state: 'state_id',
@@ -41,4 +48,3 @@ export async function createAssignmentHandler(req, res) {
 
   return res.status(201).json(assignment);
 }
-
