@@ -414,6 +414,136 @@ test('createAssignmentHandler: returns 400 when referenced facility does not exi
   mock.restoreAll();
 });
 
+// ── Duplicate Assignment Handling ─────────────────────────────────────────────
+
+test('createAssignmentHandler: returns 409 when unique constraint uq_user_role_scope is violated', async () => {
+  const duplicateError = new Error('duplicate key value violates unique constraint "uq_user_role_scope"');
+  duplicateError.code = '23505';
+  duplicateError.constraint = 'uq_user_role_scope';
+
+  mock.method(pool, 'query', async (sql) => {
+    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
+      return {
+        rowCount: 1,
+        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
+      };
+    }
+    if (sql.includes('FROM users')) {
+      return {
+        rowCount: 1,
+        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
+      };
+    }
+    if (sql.includes('INSERT INTO user_role_assignments')) {
+      throw duplicateError;
+    }
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = {
+    user: { id: ADMIN_USER_ID },
+    body: {
+      user_id: TARGET_USER_ID,
+      role_code: 'national_admin',
+      scope_type: 'national'
+    }
+  };
+  const res = createMockRes();
+
+  await createAssignmentHandler(req, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.deepEqual(res.body, { error: 'Role assignment already exists' });
+  mock.restoreAll();
+});
+
+test('createAssignmentHandler: rethrows unexpected unique constraint violation on different constraint', async () => {
+  const unrelatedUniqueError = new Error('duplicate key value violates unique constraint "users_email_lower_unique"');
+  unrelatedUniqueError.code = '23505';
+  unrelatedUniqueError.constraint = 'users_email_lower_unique';
+
+  mock.method(pool, 'query', async (sql) => {
+    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
+      return {
+        rowCount: 1,
+        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
+      };
+    }
+    if (sql.includes('FROM users')) {
+      return {
+        rowCount: 1,
+        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
+      };
+    }
+    if (sql.includes('INSERT INTO user_role_assignments')) {
+      throw unrelatedUniqueError;
+    }
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = {
+    user: { id: ADMIN_USER_ID },
+    body: {
+      user_id: TARGET_USER_ID,
+      role_code: 'national_admin',
+      scope_type: 'national'
+    }
+  };
+  const res = createMockRes();
+
+  await assert.rejects(
+    async () => {
+      await createAssignmentHandler(req, res);
+    },
+    (err) => err === unrelatedUniqueError
+  );
+
+  mock.restoreAll();
+});
+
+test('createAssignmentHandler: rethrows unexpected database error during assignment insertion', async () => {
+  const dbError = new Error('Connection terminated unexpectedly');
+  dbError.code = 'ECONNRESET';
+
+  mock.method(pool, 'query', async (sql) => {
+    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
+      return {
+        rowCount: 1,
+        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
+      };
+    }
+    if (sql.includes('FROM users')) {
+      return {
+        rowCount: 1,
+        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
+      };
+    }
+    if (sql.includes('INSERT INTO user_role_assignments')) {
+      throw dbError;
+    }
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+
+  const req = {
+    user: { id: ADMIN_USER_ID },
+    body: {
+      user_id: TARGET_USER_ID,
+      role_code: 'national_admin',
+      scope_type: 'national'
+    }
+  };
+  const res = createMockRes();
+
+  await assert.rejects(
+    async () => {
+      await createAssignmentHandler(req, res);
+    },
+    (err) => err === dbError
+  );
+
+  mock.restoreAll();
+});
+
 // ── Successful Creation ───────────────────────────────────────────────────────
 
 test('createAssignmentHandler: creates national assignment for active, approved user without geographic lookup', async () => {

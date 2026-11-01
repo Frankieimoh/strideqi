@@ -9,8 +9,9 @@ import {
 /**
  * Handle creation of a new user role assignment.
  * Requires National Administrator privileges.
- * Verifies that the target user is active and approved, and that referenced
- * geographic entities exist and are active.
+ * Verifies that the target user is active and approved, that referenced
+ * geographic entities exist and are active, and handles duplicate assignment
+ * conflict errors gracefully.
  *
  * @param {import('express').Request} req
  * @param {import('express').Response} res
@@ -69,10 +70,20 @@ export async function createAssignmentHandler(req, res) {
     }
   }
 
-  const assignment = await createAssignment(d);
-  if (!assignment) {
-    return res.sendStatus(400);
-  }
+  try {
+    const assignment = await createAssignment(d);
+    if (!assignment) {
+      return res.sendStatus(400);
+    }
 
-  return res.status(201).json(assignment);
+    return res.status(201).json(assignment);
+  } catch (err) {
+    if (err.code === '23505' && err.constraint === 'uq_user_role_scope') {
+      return res.status(409).json({
+        error: 'Role assignment already exists'
+      });
+    }
+
+    throw err;
+  }
 }
