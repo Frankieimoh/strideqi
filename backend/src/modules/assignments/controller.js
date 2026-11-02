@@ -3,7 +3,7 @@ import { assignmentSchema, isValidRoleScope } from './schema.js';
 import {
   getTargetUser,
   resolveAssignmentGeography,
-  createAssignment
+  createAssignmentWithAudit
 } from './service.js';
 
 /**
@@ -71,7 +71,7 @@ export async function createAssignmentHandler(req, res) {
   }
 
   try {
-    const assignment = await createAssignment(d);
+    const assignment = await createAssignmentWithAudit(d, req.user.id);
     if (!assignment) {
       return res.sendStatus(400);
     }

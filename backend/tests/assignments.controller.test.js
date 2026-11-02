@@ -1,16 +1,21 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://dummy:dummy@localhost:5432/dummy';
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL ||
+  'postgres://dummy:dummy@localhost:5432/dummy';
 
 const { pool } = await import('../src/config/db.js');
-const { createAssignmentHandler } = await import('../src/modules/assignments/controller.js');
+const { createAssignmentHandler } =
+  await import('../src/modules/assignments/controller.js');
 
 const ADMIN_USER_ID = '11111111-1111-4111-8111-111111111111';
 const TARGET_USER_ID = '22222222-2222-4222-8222-222222222222';
 const STATE_ID = '33333333-3333-4333-8333-333333333333';
 const LGA_ID = '44444444-4444-4444-8444-444444444444';
 const FACILITY_ID = '55555555-5555-4555-8555-555555555555';
+const ASSIGNMENT_ID = '66666666-6666-4666-8666-666666666666';
+const ROLE_ID = '77777777-7777-4777-8777-777777777777';
 
 function createMockRes() {
   return {
@@ -31,665 +36,526 @@ function createMockRes() {
   };
 }
 
-function mockNationalAdmin(isNational) {
+function makeRequest(body) {
+  return {
+    user: { id: ADMIN_USER_ID },
+    body
+  };
+}
+
+function makeAssignmentRow(scopeType, scopeId = null) {
+  return {
+    id: ASSIGNMENT_ID,
+    user_id: TARGET_USER_ID,
+    role_id: ROLE_ID,
+    scope_type: scopeType,
+    state_id: scopeType === 'state' ? scopeId : null,
+    lga_id: scopeType === 'lga' ? scopeId : null,
+    facility_id: scopeType === 'facility' ? scopeId : null
+  };
+}
+
+/**
+ * Mock authorization, user lookup and geographic validation.
+ * Transactional inserts are handled separately through pool.connect().
+ */
+function setupDatabase({
+  isNational = true,
+  userExists = true,
+  isActive = true,
+  accountStatus = 'approved',
+  geographyValid = true,
+  assignmentRow = null,
+  insertError = null,
+  auditError = null,
+  missingRole = false
+} = {}) {
+  const calls = [];
+  let released = false;
+
   mock.method(pool, 'query', async (sql) => {
     if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
       return isNational
-        ? { rowCount: 1, rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }] }
+        ? {
+            rowCount: 1,
+            rows: [{
+              code: 'national_admin',
+              scope_type: 'national',
+              state_id: null,
+              lga_id: null,
+              facility_id: null
+            }]
+          }
         : { rowCount: 0, rows: [] };
     }
-    throw new Error(`Unexpected query in auth mock: ${sql}`);
+
+    if (sql.includes('FROM users')) {
+      return userExists
+        ? {
+            rowCount: 1,
+            rows: [{
+              id: TARGET_USER_ID,
+              is_active: isActive,
+              account_status: accountStatus
+            }]
+          }
+        : { rowCount: 0, rows: [] };
+    }
+
+    if (
+      sql.includes('FROM states') ||
+      sql.includes('FROM lgas') ||
+      sql.includes('FROM facilities')
+    ) {
+      return geographyValid
+        ? { rowCount: 1, rows: [{ state_id: STATE_ID }] }
+        : { rowCount: 0, rows: [] };
+    }
+
+    throw new Error(`Unexpected pool query: ${sql}`);
   });
+
+  mock.method(pool, 'connect', async () => ({
+    async query(sql, params) {
+      calls.push({ sql, params });
+
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) {
+        return { rows: [] };
+      }
+
+      if (sql.includes('INSERT INTO user_role_assignments')) {
+        if (insertError) {
+          throw insertError;
+        }
+
+        return {
+          rowCount: missingRole ? 0 : 1,
+          rows: missingRole ? [] : [assignmentRow]
+        };
+      }
+
+      if (sql.includes('INSERT INTO audit_logs')) {
+        if (auditError) {
+          throw auditError;
+        }
+
+        return { rowCount: 1, rows: [] };
+      }
+
+      throw new Error(`Unexpected transaction query: ${sql}`);
+    },
+
+    release() {
+      released = true;
+    }
+  }));
+
+  return {
+    calls,
+    isReleased: () => released
+  };
 }
 
-// ── Authorization ─────────────────────────────────────────────────────────────
-
-test('createAssignmentHandler: returns 403 when caller is not a national admin', async () => {
-  mockNationalAdmin(false);
-
-  const req = { user: { id: ADMIN_USER_ID }, body: {} };
+async function runHandler(body) {
   const res = createMockRes();
+  await createAssignmentHandler(makeRequest(body), res);
+  return res;
+}
 
-  await createAssignmentHandler(req, res);
+async function withMocks(options, callback) {
+  const db = setupDatabase(options);
 
-  assert.equal(res.statusCode, 403);
-  mock.restoreAll();
+  try {
+    await callback(db);
+  } finally {
+    mock.restoreAll();
+  }
+}
+
+// Authorization
+
+test('returns 403 when caller is not a national admin', async () => {
+  await withMocks({ isNational: false }, async (db) => {
+    const res = await runHandler({});
+
+    assert.equal(res.statusCode, 403);
+    assert.equal(db.calls.length, 0);
+  });
 });
 
-// ── Role-Scope Consistency ────────────────────────────────────────────────────
+// Role-scope consistency
 
-test('createAssignmentHandler: rejects facility_focal with national scope', async () => {
-  mockNationalAdmin(true);
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rejects facility_focal with national scope', async () => {
+  await withMocks({}, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'facility_focal',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Role requires a different scope' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Role requires a different scope'
+    });
+  });
 });
 
-test('createAssignmentHandler: rejects national_admin with facility scope', async () => {
-  mockNationalAdmin(true);
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rejects national_admin with facility scope', async () => {
+  await withMocks({}, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'facility',
       facility_id: FACILITY_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Role requires a different scope' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Role requires a different scope'
+    });
+  });
 });
 
-test('createAssignmentHandler: rejects state_coordinator with lga scope', async () => {
-  mockNationalAdmin(true);
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rejects state_coordinator with lga scope', async () => {
+  await withMocks({}, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'state_coordinator',
       scope_type: 'lga',
       lga_id: LGA_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Role requires a different scope' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Role requires a different scope'
+    });
+  });
 });
 
-test('createAssignmentHandler: rejects lga_supervisor with state scope', async () => {
-  mockNationalAdmin(true);
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rejects lga_supervisor with state scope', async () => {
+  await withMocks({}, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'lga_supervisor',
       scope_type: 'state',
       state_id: STATE_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Role requires a different scope' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Role requires a different scope'
+    });
+  });
 });
 
-// ── Geographic ID Matching ────────────────────────────────────────────────────
+// Geographic ID matching
 
-test('createAssignmentHandler: rejects state scope without state_id', async () => {
-  mockNationalAdmin(true);
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rejects state scope without state_id', async () => {
+  await withMocks({}, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'state_coordinator',
       scope_type: 'state'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Exactly one matching scope ID required, or none for national' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error:
+        'Exactly one matching scope ID required, or none for national'
+    });
+  });
 });
 
-// ── Target User Validation ───────────────────────────────────────────────────
+// Target user validation
 
-test('createAssignmentHandler: returns 404 when target user is not found', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return { rowCount: 0, rows: [] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 404 when target user is not found', async () => {
+  await withMocks({ userExists: false }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 404);
-  assert.deepEqual(res.body, { error: 'User not found' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 404);
+    assert.deepEqual(res.body, { error: 'User not found' });
+    assert.equal(db.calls.length, 0);
+  });
 });
 
-test('createAssignmentHandler: returns 409 when target user is inactive', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: false, account_status: 'approved' }]
-      };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 409 when target user is inactive', async () => {
+  await withMocks({ isActive: false }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 409);
-  assert.deepEqual(res.body, { error: 'User is not active and approved' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 409);
+    assert.deepEqual(res.body, {
+      error: 'User is not active and approved'
+    });
+    assert.equal(db.calls.length, 0);
+  });
 });
 
-test('createAssignmentHandler: returns 409 when target user account_status is pending', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'pending' }]
-      };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 409 when target user account_status is pending', async () => {
+  await withMocks({ accountStatus: 'pending' }, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 409);
-  assert.deepEqual(res.body, { error: 'User is not active and approved' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 409);
+    assert.deepEqual(res.body, {
+      error: 'User is not active and approved'
+    });
+  });
 });
 
-test('createAssignmentHandler: returns 409 when target user account_status is rejected', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'rejected' }]
-      };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 409 when target user account_status is rejected', async () => {
+  await withMocks({ accountStatus: 'rejected' }, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 409);
-  assert.deepEqual(res.body, { error: 'User is not active and approved' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 409);
+    assert.deepEqual(res.body, {
+      error: 'User is not active and approved'
+    });
+  });
 });
 
-// ── Geographic Validation ─────────────────────────────────────────────────────
+// Geographic validation
 
-test('createAssignmentHandler: returns 400 when referenced state does not exist or is inactive', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('FROM states')) {
-      return { rowCount: 0, rows: [] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 400 when referenced state is invalid', async () => {
+  await withMocks({ geographyValid: false }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'state_coordinator',
       scope_type: 'state',
       state_id: STATE_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Invalid geographic assignment' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Invalid geographic assignment'
+    });
+    assert.equal(db.calls.length, 0);
+  });
 });
 
-test('createAssignmentHandler: returns 400 when referenced LGA does not exist or parent state is inactive', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('FROM lgas')) {
-      return { rowCount: 0, rows: [] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 400 when referenced LGA is invalid', async () => {
+  await withMocks({ geographyValid: false }, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'lga_supervisor',
       scope_type: 'lga',
       lga_id: LGA_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Invalid geographic assignment' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Invalid geographic assignment'
+    });
+  });
 });
 
-test('createAssignmentHandler: returns 400 when referenced facility does not exist or parent is inactive', async () => {
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('FROM facilities')) {
-      return { rowCount: 0, rows: [] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('returns 400 when referenced facility is invalid', async () => {
+  await withMocks({ geographyValid: false }, async () => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'facility_focal',
       scope_type: 'facility',
       facility_id: FACILITY_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 400);
-  assert.deepEqual(res.body, { error: 'Invalid geographic assignment' });
-  mock.restoreAll();
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, {
+      error: 'Invalid geographic assignment'
+    });
+  });
 });
 
-// ── Duplicate Assignment Handling ─────────────────────────────────────────────
+// Duplicate assignment handling
 
-test('createAssignmentHandler: returns 409 when unique constraint uq_user_role_scope is violated', async () => {
-  const duplicateError = new Error('duplicate key value violates unique constraint "uq_user_role_scope"');
-  duplicateError.code = '23505';
-  duplicateError.constraint = 'uq_user_role_scope';
+test('returns 409 when uq_user_role_scope is violated', async () => {
+  const error = new Error('Duplicate assignment');
+  error.code = '23505';
+  error.constraint = 'uq_user_role_scope';
 
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      throw duplicateError;
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+  await withMocks({ insertError: error }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
+    assert.equal(res.statusCode, 409);
+    assert.deepEqual(res.body, {
+      error: 'Role assignment already exists'
+    });
 
-  assert.equal(res.statusCode, 409);
-  assert.deepEqual(res.body, { error: 'Role assignment already exists' });
-  mock.restoreAll();
+    assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(db.isReleased(), true);
+  });
 });
 
-test('createAssignmentHandler: rethrows unexpected unique constraint violation on different constraint', async () => {
-  const unrelatedUniqueError = new Error('duplicate key value violates unique constraint "users_email_lower_unique"');
-  unrelatedUniqueError.code = '23505';
-  unrelatedUniqueError.constraint = 'users_email_lower_unique';
+test('rethrows unexpected unique constraint violation', async () => {
+  const error = new Error('Unexpected unique constraint');
+  error.code = '23505';
+  error.constraint = 'users_email_lower_unique';
 
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      throw unrelatedUniqueError;
-    }
-    throw new Error(`Unexpected query: ${sql}`);
+  await withMocks({ insertError: error }, async (db) => {
+    await assert.rejects(
+      runHandler({
+        user_id: TARGET_USER_ID,
+        role_code: 'national_admin',
+        scope_type: 'national'
+      }),
+      (err) => err === error
+    );
+
+    assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(db.isReleased(), true);
   });
+});
 
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+test('rethrows unexpected database error', async () => {
+  const error = new Error('Connection terminated unexpectedly');
+  error.code = 'ECONNRESET';
+
+  await withMocks({ insertError: error }, async (db) => {
+    await assert.rejects(
+      runHandler({
+        user_id: TARGET_USER_ID,
+        role_code: 'national_admin',
+        scope_type: 'national'
+      }),
+      (err) => err === error
+    );
+
+    assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(db.isReleased(), true);
+  });
+});
+
+// Successful creation
+
+test('creates national assignment and audit log', async () => {
+  const row = makeAssignmentRow('national');
+
+  await withMocks({ assignmentRow: row }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'national_admin',
       scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await assert.rejects(
-    async () => {
-      await createAssignmentHandler(req, res);
-    },
-    (err) => err === unrelatedUniqueError
-  );
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(res.body, row);
 
-  mock.restoreAll();
+    assert.equal(db.calls[0].sql, 'BEGIN');
+    assert.match(
+      db.calls[1].sql,
+      /INSERT INTO user_role_assignments/
+    );
+    assert.match(db.calls[2].sql, /INSERT INTO audit_logs/);
+    assert.equal(db.calls[3].sql, 'COMMIT');
+
+    assert.equal(db.calls[2].params[0], ADMIN_USER_ID);
+    assert.equal(db.calls[2].params[1], ASSIGNMENT_ID);
+    assert.equal(db.isReleased(), true);
+  });
 });
 
-test('createAssignmentHandler: rethrows unexpected database error during assignment insertion', async () => {
-  const dbError = new Error('Connection terminated unexpectedly');
-  dbError.code = 'ECONNRESET';
+test('creates valid facility assignment and audit log', async () => {
+  const row = makeAssignmentRow('facility', FACILITY_ID);
 
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      throw dbError;
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
-      user_id: TARGET_USER_ID,
-      role_code: 'national_admin',
-      scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
-
-  await assert.rejects(
-    async () => {
-      await createAssignmentHandler(req, res);
-    },
-    (err) => err === dbError
-  );
-
-  mock.restoreAll();
-});
-
-// ── Successful Creation ───────────────────────────────────────────────────────
-
-test('createAssignmentHandler: creates national assignment for active, approved user without geographic lookup', async () => {
-  const insertedRow = {
-    id: '66666666-6666-4666-8666-666666666666',
-    user_id: TARGET_USER_ID,
-    role_id: '77777777-7777-4777-8777-777777777777',
-    scope_type: 'national'
-  };
-
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      return { rowCount: 1, rows: [insertedRow] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
-      user_id: TARGET_USER_ID,
-      role_code: 'national_admin',
-      scope_type: 'national'
-    }
-  };
-  const res = createMockRes();
-
-  await createAssignmentHandler(req, res);
-
-  assert.equal(res.statusCode, 201);
-  assert.deepEqual(res.body, insertedRow);
-  mock.restoreAll();
-});
-
-test('createAssignmentHandler: creates valid facility assignment when user and facility are active', async () => {
-  const insertedRow = {
-    id: '66666666-6666-4666-8666-666666666666',
-    user_id: TARGET_USER_ID,
-    role_id: '77777777-7777-4777-8777-777777777777',
-    scope_type: 'facility',
-    facility_id: FACILITY_ID
-  };
-
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('FROM facilities')) {
-      return {
-        rowCount: 1,
-        rows: [{ state_id: STATE_ID }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      return { rowCount: 1, rows: [insertedRow] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+  await withMocks({ assignmentRow: row }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'facility_focal',
       scope_type: 'facility',
       facility_id: FACILITY_ID
-    }
-  };
-  const res = createMockRes();
+    });
 
-  await createAssignmentHandler(req, res);
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(res.body, row);
 
-  assert.equal(res.statusCode, 201);
-  assert.deepEqual(res.body, insertedRow);
-  mock.restoreAll();
+    assert.match(db.calls[2].sql, /INSERT INTO audit_logs/);
+    assert.equal(db.calls[3].sql, 'COMMIT');
+
+    const metadata = JSON.parse(db.calls[2].params[2]);
+    assert.equal(metadata.facilityId, FACILITY_ID);
+    assert.equal(db.isReleased(), true);
+  });
 });
 
-test('createAssignmentHandler: accepts me_officer at active state scope and creates assignment', async () => {
-  const insertedRow = {
-    id: '66666666-6666-4666-8666-666666666666',
-    user_id: TARGET_USER_ID,
-    role_id: '77777777-7777-4777-8777-777777777777',
-    scope_type: 'state',
-    state_id: STATE_ID
-  };
+test('creates me_officer assignment at active state scope', async () => {
+  const row = makeAssignmentRow('state', STATE_ID);
 
-  mock.method(pool, 'query', async (sql) => {
-    if (sql.includes('FROM user_role_assignments a JOIN roles r')) {
-      return {
-        rowCount: 1,
-        rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-      };
-    }
-    if (sql.includes('FROM users')) {
-      return {
-        rowCount: 1,
-        rows: [{ id: TARGET_USER_ID, is_active: true, account_status: 'approved' }]
-      };
-    }
-    if (sql.includes('FROM states')) {
-      return {
-        rowCount: 1,
-        rows: [{ state_id: STATE_ID }]
-      };
-    }
-    if (sql.includes('INSERT INTO user_role_assignments')) {
-      return { rowCount: 1, rows: [insertedRow] };
-    }
-    throw new Error(`Unexpected query: ${sql}`);
-  });
-
-  const req = {
-    user: { id: ADMIN_USER_ID },
-    body: {
+  await withMocks({ assignmentRow: row }, async (db) => {
+    const res = await runHandler({
       user_id: TARGET_USER_ID,
       role_code: 'me_officer',
       scope_type: 'state',
       state_id: STATE_ID
+    });
+
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(res.body, row);
+
+    assert.match(db.calls[2].sql, /INSERT INTO audit_logs/);
+    assert.equal(db.calls[3].sql, 'COMMIT');
+    assert.equal(db.isReleased(), true);
+  });
+});
+
+// Audit failure handling
+
+test('rolls back assignment when audit logging fails', async () => {
+  const row = makeAssignmentRow('national');
+  const auditError = new Error('Audit log insertion failed');
+
+  await withMocks(
+    { assignmentRow: row, auditError },
+    async (db) => {
+      await assert.rejects(
+        runHandler({
+          user_id: TARGET_USER_ID,
+          role_code: 'national_admin',
+          scope_type: 'national'
+        }),
+        (err) => err === auditError
+      );
+
+      assert.equal(db.calls[0].sql, 'BEGIN');
+      assert.match(
+        db.calls[1].sql,
+        /INSERT INTO user_role_assignments/
+      );
+      assert.match(db.calls[2].sql, /INSERT INTO audit_logs/);
+      assert.equal(db.calls[3].sql, 'ROLLBACK');
+      assert.equal(db.isReleased(), true);
     }
-  };
-  const res = createMockRes();
+  );
+});
 
-  await createAssignmentHandler(req, res);
+// Missing role handling
 
-  assert.equal(res.statusCode, 201);
-  assert.deepEqual(res.body, insertedRow);
-  mock.restoreAll();
+test('returns 400 and rolls back when role does not exist', async () => {
+  await withMocks({ missingRole: true }, async (db) => {
+    const res = await runHandler({
+      user_id: TARGET_USER_ID,
+      role_code: 'national_admin',
+      scope_type: 'national'
+    });
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(db.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(db.isReleased(), true);
+  });
 });

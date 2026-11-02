@@ -95,3 +95,63 @@ export async function createAssignment(d, client = pool) {
 
   return result.rows[0] || null;
 }
+
+
+/**
+ * Create a role assignment and its audit record atomically.
+ *
+ * @param {object} d - Validated assignment data.
+ * @param {string} actorId - Authenticated administrator ID.
+ * @returns {Promise<object|null>}
+ */
+export async function createAssignmentWithAudit(d, actorId) {
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const assignment = await createAssignment(d, client);
+
+    if (!assignment) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    const metadata = {
+      userId: d.user_id,
+      assignmentId: assignment.id,
+      roleCode: d.role_code,
+      scopeType: d.scope_type,
+      stateId: d.state_id ?? null,
+      lgaId: d.lga_id ?? null,
+      facilityId: d.facility_id ?? null
+    };
+
+    await client.query(
+      `INSERT INTO audit_logs
+        (actor_id, event_code, entity_type, entity_id, metadata)
+       VALUES
+        ($1, 'user_role_created', 'user_role_assignment',
+         $2, $3::jsonb)`,
+      [
+        actorId,
+        assignment.id,
+        JSON.stringify(metadata)
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    return assignment;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      // Preserve the original database error.
+    }
+
+    throw err;
+  } finally {
+    client.release();
+  }
+}
