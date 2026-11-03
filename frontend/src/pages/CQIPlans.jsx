@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const BASE = 'http://localhost:4000/api';
 
@@ -81,7 +81,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
   const [busy, setBusy] = useState(false);
 
-  async function api(path, options = {}) {
+  const api = useCallback(async (path, options = {}) => {
 
     const response = await fetch(`${BASE}${path}`, {
 
@@ -128,7 +128,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
     return data;
 
-  }
+  }, [token, onSessionExpired]);
 
   const blankObjective = () => ({ statement: '', baseline: '', target: '', unit: 'Percent', target_date: '', feasibility_evidence: '', relevance_rationale: '' });
 
@@ -160,21 +160,14 @@ export default function CQIPlans({ token, onSessionExpired }) {
   }
 
   useEffect(() => {
-    if (!selectedPlan?.id) {
-      setSavedObjectives([]);
-      setObjectivesError('');
-      return;
-    }
+    if (!selectedPlan?.id) return;
     let active = true;
-    setObjectivesLoading(true);
-    setObjectivesError('');
-    setSavedObjectives([]);
     api(`/cqi/plans/${selectedPlan.id}/objectives`)
       .then((data) => { if (active) setSavedObjectives(Array.isArray(data) ? data : []); })
       .catch((err) => { if (active) setObjectivesError(err.message); })
       .finally(() => { if (active) setObjectivesLoading(false); });
     return () => { active = false; };
-  }, [selectedPlan?.id, token]);
+  }, [selectedPlan?.id, api]);
 
   async function loadPlans() {
 
@@ -280,7 +273,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
   };
 
-}, [token, onSessionExpired]);
+}, [api]);
 
   async function createPlan(event) {
 
@@ -314,6 +307,19 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
       });
 
+      setSavedObjectives([]);
+      setObjectivesError('');
+      setObjectivesLoading(true);
+      setActions([]);
+      setActionsError('');
+      setActionMessage('');
+      setAssignees([]);
+      setAssigneesError('');
+      setActionForm(blankAction());
+      setEditingActionId(null);
+      setProgressActionId(null);
+      setProgressHistory([]);
+      setActionsLoading(true);
       setSelectedPlan(created);
       setObjectiveSaved(false);
       setObjective(blankObjective());
@@ -418,18 +424,8 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
 
   useEffect(() => {
-    setActions([]);
-    setActionsError('');
-    setActionMessage('');
-    setAssignees([]);
-    setAssigneesError('');
-    setActionForm(blankAction());
-    setEditingActionId(null);
-    setProgressActionId(null);
-    setProgressHistory([]);
     if (!selectedPlan?.id) return;
     let active = true;
-    setActionsLoading(true);
     api(`/cqi/plans/${selectedPlan.id}/assignees`)
       .then((data) => { if (active) setAssignees(Array.isArray(data) ? data : []); })
       .catch((err) => { if (active) setAssigneesError(err.message); });
@@ -438,7 +434,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
       .catch((err) => { if (active) setActionsError(err.message); })
       .finally(() => { if (active) setActionsLoading(false); });
     return () => { active = false; };
-  }, [selectedPlan?.id, token]);
+  }, [selectedPlan?.id, api]);
 
   async function refreshActions() {
     if (!selectedPlan?.id) return;
@@ -1204,9 +1200,21 @@ export default function CQIPlans({ token, onSessionExpired }) {
                     type="button"
 
                     onClick={() => {
+                      setSavedObjectives([]);
+                      setObjectivesError('');
+                      setObjectivesLoading(true);
+                      setActions([]);
+                      setActionsError('');
+                      setActionMessage('');
+                      setAssignees([]);
+                      setAssigneesError('');
+                      setActionForm(blankAction());
+                      setEditingActionId(null);
+                      setProgressActionId(null);
+                      setProgressHistory([]);
+                      setActionsLoading(true);
                       setSelectedPlan(plan);
                       startNewObjective();
-                      setObjectivesError('');
                     }}
                     className="rounded-lg bg-blue-50 px-4 py-2 text-sm text-blue-700"
 
