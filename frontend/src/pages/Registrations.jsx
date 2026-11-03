@@ -194,13 +194,16 @@ export default function Registrations({ token, onSessionExpired }) {
   }, [request, status, page, pageSize]);
 
   useEffect(() => {
-    loadRegistrations();
+    async function refreshRegistrations() {
+      await loadRegistrations();
+    }
+
+    refreshRegistrations();
   }, [loadRegistrations]);
 
   // Fetch current roles for approved users.
   useEffect(() => {
     if (status !== 'approved' || !registrations.length) {
-      setAssignmentsByUser({});
       return;
     }
 
@@ -275,15 +278,12 @@ export default function Registrations({ token, onSessionExpired }) {
   // Load LGAs for the selected state.
   useEffect(() => {
     const controller = new AbortController();
-    setLgas([]);
-    setFacilities([]);
 
     if (
       !selected ||
       !form.stateId ||
       !['lga', 'facility'].includes(form.scopeType)
     ) {
-      setLoadingLgas(false);
       return () => controller.abort();
     }
 
@@ -316,14 +316,12 @@ export default function Registrations({ token, onSessionExpired }) {
   // Load facilities for the selected LGA.
   useEffect(() => {
     const controller = new AbortController();
-    setFacilities([]);
 
     if (
       !selected ||
       !form.lgaId ||
       form.scopeType !== 'facility'
     ) {
-      setLoadingFacilities(false);
       return () => controller.abort();
     }
 
@@ -429,6 +427,11 @@ export default function Registrations({ token, onSessionExpired }) {
   }
 
   function changeState(stateId) {
+    setLgas([]);
+    setFacilities([]);
+    setLoadingLgas(false);
+    setLoadingFacilities(false);
+
     setForm(current => ({
       ...current,
       stateId,
@@ -438,6 +441,9 @@ export default function Registrations({ token, onSessionExpired }) {
   }
 
   function changeLga(lgaId) {
+    setFacilities([]);
+    setLoadingFacilities(false);
+
     setForm(current => ({
       ...current,
       lgaId,
@@ -596,6 +602,7 @@ export default function Registrations({ token, onSessionExpired }) {
               value={status}
               onChange={event => {
                 setStatus(event.target.value);
+                setAssignmentsByUser({});
                 setPage(1);
                 closeForm();
               }}
