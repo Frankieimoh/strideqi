@@ -53,8 +53,6 @@ export default function Geography({ token, onSessionExpired }) {
     if (!stateId) return;
 
     const controller = new AbortController();
-    setLgas([]);
-    setLgaId('');
 
     async function loadLgas() {
       try {
@@ -159,7 +157,11 @@ export default function Geography({ token, onSessionExpired }) {
             State
             <select
               value={stateId}
-              onChange={(e) => setStateId(e.target.value)}
+          onChange={(e) => {
+              setStateId(e.target.value);
+              setLgaId('');
+              setLgas([]);
+          }}
               className="mt-2 w-full border border-slate-300 rounded-lg p-3 bg-white"
             >
               {states.map((state) => (
