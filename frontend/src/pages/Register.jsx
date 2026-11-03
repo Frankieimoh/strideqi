@@ -49,20 +49,32 @@ export default function Register({ onBackToLogin }) {
   const labelClass =
     'mb-2 block text-sm font-semibold text-[#123f3a]';
 
-  function updateField(name, value) {
-    setForm((previous) => ({
-      ...previous,
-      [name]: value,
-      ...(name === 'stateId'
-        ? { lgaId: '', facilityId: '' }
-        : {}),
-      ...(name === 'lgaId'
-        ? { facilityId: '' }
-        : {})
-    }));
+ function updateField(name, value) {
+  setForm((previous) => ({
+    ...previous,
+    [name]: value,
+    ...(name === 'stateId'
+      ? { lgaId: '', facilityId: '' }
+      : {}),
+    ...(name === 'lgaId'
+      ? { facilityId: '' }
+      : {})
+  }));
 
-    setError('');
+  if (name === 'stateId') {
+    setLgas([]);
+    setFacilities([]);
+    setLoadingLgas(false);
+    setLoadingFacilities(false);
   }
+
+  if (name === 'lgaId') {
+    setFacilities([]);
+    setLoadingFacilities(false);
+  }
+
+  setError('');
+}
 
   // Load active states.
   useEffect(() => {
@@ -105,11 +117,7 @@ export default function Register({ onBackToLogin }) {
   useEffect(() => {
     const controller = new AbortController();
 
-    setLgas([]);
-    setFacilities([]);
-
     if (!form.stateId) {
-      setLoadingLgas(false);
       return () => controller.abort();
     }
 
@@ -150,10 +158,7 @@ export default function Register({ onBackToLogin }) {
   useEffect(() => {
     const controller = new AbortController();
 
-    setFacilities([]);
-
     if (!form.lgaId) {
-      setLoadingFacilities(false);
       return () => controller.abort();
     }
 
