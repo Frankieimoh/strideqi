@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import {
+import { rolesFor,
   asyncRoute,
   canAccessFacility,
   isNationalAdmin
@@ -121,11 +121,29 @@ async function checkPlanAccess(req, res, plan, write = false) {
     return false;
   }
 
-  if (write && plan.approval_status !== 'draft') {
-    res.status(409).json({
-      error: 'This CQI plan is no longer in draft status.'
-    });
-    return false;
+  if (write) {
+    const roles = await rolesFor(req.user.id);
+
+    const isFacilityFocal = roles.some(
+      role =>
+        role.code === 'facility_focal' &&
+        role.scope_type === 'facility' &&
+        role.facility_id === plan.facility_id
+    );
+
+    if (!isFacilityFocal) {
+      res.status(403).json({
+        error: 'Only an assigned Facility CQI Focal Person can edit this plan.'
+      });
+      return false;
+    }
+
+    if (!['draft', 'revision_required'].includes(plan.approval_status)) {
+      res.status(409).json({
+        error: 'Only draft or returned CQI plans can be edited.'
+      });
+      return false;
+    }
   }
 
   return true;
@@ -427,7 +445,7 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
          description = $2,
          updated_at = now()
      WHERE id = $3
-       AND approval_status = 'draft'
+       AND approval_status IN ('draft', 'revision_required')
      RETURNING *`,
     [
       p.data.title,
@@ -438,7 +456,7 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
 
   if (!r.rowCount) {
     return res.status(409).json({
-      error: 'The CQI plan is no longer in draft status.'
+      error: 'Only draft or returned CQI plans can be edited.'
     });
   }
 
