@@ -408,6 +408,7 @@ export default function App() {
           {page === 'cqi' && (
             <CQIPlans
               token={session.accessToken}
+              roles={roles}
               onSessionExpired={handleLogout}
             />
           )}

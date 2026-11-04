@@ -2,7 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 
 const BASE = 'http://localhost:4000/api';
 
-export default function CQIPlans({ token, onSessionExpired }) {
+export default function CQIPlans({ token, roles = [], onSessionExpired }) {
+  const canEditPlan = (plan) => {
+    if (!plan || !['draft', 'revision_required'].includes(plan.approval_status)) {
+      return false;
+    }
+
+    return roles.some((assignment) => {
+      const roleCode = assignment.roleCode ?? assignment.code ?? assignment.role_code;
+      const scopeType = assignment.scopeType ?? assignment.scope_type;
+      const facilityId = assignment.facilityId ?? assignment.facility_id;
+
+      return roleCode === 'facility_focal'
+        && scopeType === 'facility'
+        && String(facilityId) === String(plan.facility_id);
+    });
+  };
+
 
   const [facilities, setFacilities] = useState([]);
 
@@ -463,7 +479,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
   async function saveAction(event) {
     event.preventDefault();
-    if (!selectedPlan || selectedPlan.approval_status !== 'draft') return;
+    if (!selectedPlan || !canEditPlan(selectedPlan)) return;
     setActionBusy(true);
     setActionsError('');
     setActionMessage('');
@@ -514,7 +530,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
   async function saveProgress(event) {
     event.preventDefault();
-    if (!progressActionId || selectedPlan?.approval_status !== 'draft') return;
+    if (!progressActionId || !canEditPlan(selectedPlan)) return;
     setActionBusy(true);
     setActionsError('');
     setActionMessage('');
@@ -740,7 +756,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="font-semibold text-slate-900">Saved SMART Objectives ({savedObjectives.length})</h4>
-              {selectedPlan.approval_status === 'draft' && (
+              {canEditPlan(selectedPlan) && (
                 <button type="button" onClick={startNewObjective} className="rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700">
                   + New Objective
                 </button>
@@ -758,7 +774,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
                     <p className="font-semibold text-slate-900">Objective {index + 1}</p>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{item.statement}</p>
                   </div>
-                  {selectedPlan.approval_status === 'draft' && (
+                  {canEditPlan(selectedPlan) && (
                     <button type="button" onClick={() => startEditingObjective(item)} className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700">
                       Edit Objective
                     </button>
@@ -774,7 +790,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
               </div>
             ))}
           </div>
-          {selectedPlan.approval_status === 'draft' && <>
+          {canEditPlan(selectedPlan) && <>
           <label className="block text-sm font-medium">
 
             Objective Statement
@@ -887,7 +903,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
               type="button"
 
-              disabled={busy || objectiveSaved || selectedPlan.approval_status !== 'draft' || !objective.statement.trim()}
+              disabled={busy || objectiveSaved || !canEditPlan(selectedPlan) || !objective.statement.trim()}
 
               onClick={() => handleObjective('save')}
 
@@ -1008,7 +1024,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
           {actionsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError}</p>}
           {actionMessage && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{actionMessage}</p>}
 
-          {selectedPlan.approval_status === 'draft' && (
+          {canEditPlan(selectedPlan) && (
             <form onSubmit={saveAction} className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <h4 className="font-semibold">{editingActionId ? 'Edit Action Plan' : 'Create Action Plan'}</h4>
               <label className="block text-sm font-medium">Activity Title
@@ -1089,7 +1105,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
                       <span>Status: {prettyStatus(item.status)}</span>
                     </div>
                   </div>
-                  {selectedPlan.approval_status === 'draft' &&
+                  {canEditPlan(selectedPlan) &&
                     <button type="button" onClick={() => editAction(item)}
                       className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">Edit Action</button>}
                 </div>
@@ -1110,7 +1126,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
                 </button>
                 {progressActionId === item.id && (
                   <div className="space-y-3 rounded-lg bg-slate-50 p-4">
-                    {selectedPlan.approval_status === 'draft' && (
+                    {canEditPlan(selectedPlan) && (
                       <form onSubmit={saveProgress} className="space-y-3">
                         <div className="grid gap-3 md:grid-cols-2">
                           <label className="block text-sm font-medium">Progress (%)
@@ -1220,7 +1236,7 @@ export default function CQIPlans({ token, onSessionExpired }) {
 
                   >
 
-                    {plan.approval_status === 'draft' ? 'View / Add Objectives' : 'View Objectives'}
+                    {canEditPlan(plan) ? 'View / Add Objectives' : 'View Objectives'}
 
                   </button>
 
