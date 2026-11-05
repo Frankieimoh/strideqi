@@ -773,20 +773,40 @@ router.get(
          o.statement AS objective_statement,
          latest.progress_percent,
          latest.notes AS latest_progress_notes,
-         latest.created_at AS last_progress_at
+         latest.created_at AS last_progress_at,
+         latest.validation_status AS latest_progress_validation_status,
+         accepted.progress_percent AS validated_progress_percent,
+         pending.progress_percent AS pending_progress_percent
        FROM action_plans a
        LEFT JOIN cqi_objectives o
          ON o.id = a.objective_id
        LEFT JOIN LATERAL (
          SELECT
            u.progress_percent,
-           u.notes,
-           u.created_at
+            u.notes,
+            u.created_at,
+            u.validation_status
          FROM action_updates u
          WHERE u.action_plan_id = a.id
          ORDER BY u.created_at DESC, u.id DESC
          LIMIT 1
        ) latest ON true
+       LEFT JOIN LATERAL (
+         SELECT u.progress_percent
+         FROM action_updates u
+         WHERE u.action_plan_id = a.id
+           AND u.validation_status IN ('validated', 'self_reported')
+         ORDER BY u.created_at DESC, u.id DESC
+         LIMIT 1
+       ) accepted ON true
+       LEFT JOIN LATERAL (
+         SELECT u.progress_percent
+         FROM action_updates u
+         WHERE u.action_plan_id = a.id
+           AND u.validation_status = 'pending'
+         ORDER BY u.created_at DESC, u.id DESC
+         LIMIT 1
+       ) pending ON true
        WHERE a.plan_id = $1
        ORDER BY
          a.due_date ASC NULLS LAST,

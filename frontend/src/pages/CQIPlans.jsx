@@ -613,7 +613,10 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
         }),
       });
 
-      const updatedHistory = await api(`/cqi/actions/${progressActionId}/updates`);
+      const [updatedHistory] = await Promise.all([
+        api(`/cqi/actions/${progressActionId}/updates`),
+        refreshActions(),
+      ]);
       setProgressHistory(Array.isArray(updatedHistory) ? updatedHistory : []);
       setActionMessage(
         decision === 'validated'
@@ -1176,13 +1179,26 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between text-sm">
-                    <span>Progress</span><span>{item.progress_percent ?? 0}%</span>
+                    <span>Validated Progress</span>
+                    <span>{item.validated_progress_percent ?? 0}%</span>
                   </div>
                   <div className="h-2.5 overflow-hidden rounded-full bg-slate-200" role="progressbar"
-                    aria-label={`Progress for ${item.title}`} aria-valuenow={Number(item.progress_percent ?? 0)}
+                    aria-label={`Validated progress for ${item.title}`}
+                    aria-valuenow={Number(item.validated_progress_percent ?? 0)}
                     aria-valuemin={0} aria-valuemax={100}>
                     <div className="h-full rounded-full bg-blue-700"
-                      style={{ width: `${Math.max(0, Math.min(100, Number(item.progress_percent ?? 0)))}%` }} />
+                      style={{ width: `${Math.max(0, Math.min(100, Number(item.validated_progress_percent ?? 0)))}%` }} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                    <span>Latest reported: {item.progress_percent == null ? 'None' : `${item.progress_percent}%`}</span>
+                    {item.pending_progress_percent != null && (
+                      <span className="font-medium text-amber-700">
+                        Pending validation: {item.pending_progress_percent}%
+                      </span>
+                    )}
+                    {item.latest_progress_validation_status && (
+                      <span>Latest report status: {prettyStatus(item.latest_progress_validation_status)}</span>
+                    )}
                   </div>
                 </div>
                 <button type="button" onClick={() => openProgress(item)}
