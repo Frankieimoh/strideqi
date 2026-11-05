@@ -18,6 +18,7 @@ const API_BASE =
 
 const ROLES = [
   { value: 'facility_focal', label: 'Facility CQI Focal Person', scope: 'facility' },
+  { value: 'facility_team_member', label: 'Facility CQI Team Member', scope: 'facility' },
   { value: 'lga_supervisor', label: 'LGA CQI Supervisor', scope: 'lga' },
   { value: 'state_coordinator', label: 'State CQI Coordinator', scope: 'state' },
   { value: 'state_admin', label: 'State Administrator', scope: 'state' },

@@ -684,24 +684,19 @@ async function eligibleAssignees(planId, client = pool) {
   const result = await client.query(`
     SELECT DISTINCT u.id, u.full_name
     FROM cqi_plans p
-    JOIN facilities f ON f.id = p.facility_id
-    JOIN lgas l ON l.id = f.lga_id
-    JOIN user_role_assignments ura ON (
-      (ura.scope_type = 'national') OR
-      (ura.scope_type = 'state' AND ura.state_id = l.state_id) OR
-      (ura.scope_type = 'lga' AND ura.lga_id = f.lga_id) OR
-      (ura.scope_type = 'facility' AND ura.facility_id = f.id)
-    )
+    JOIN user_role_assignments ura
+      ON ura.scope_type = 'facility'
+      AND ura.facility_id = p.facility_id
     JOIN roles r ON r.id = ura.role_id
     JOIN users u ON u.id = ura.user_id
-    WHERE p.id = $1 AND u.is_active = true
-      AND (ura.scope_type <> 'national' OR r.code = 'national_admin')
+    WHERE p.id = $1
+      AND u.is_active = true
+      AND r.code IN ('facility_focal', 'facility_team_member')
     ORDER BY u.full_name, u.id
   `, [planId]);
 
   return result.rows;
 }
-
 router.get('/plans/:id/assignees', asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) {
     return res.sendStatus(400);

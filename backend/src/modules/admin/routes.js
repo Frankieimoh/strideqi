@@ -6,8 +6,8 @@ import {requireAuth} from '../../middleware/auth.js';
 const router=Router();
 router.use(requireAuth);
 const uuid=z.string().uuid();
-const roleScope={national_admin:'national',state_admin:'state',state_coordinator:'state',lga_supervisor:'lga',facility_focal:'facility',me_officer:null,gon_administrator:'national'};
-const decisionSchema=z.object({roleCode:z.enum(['state_admin','state_coordinator','lga_supervisor','facility_focal','me_officer','gon_administrator']),scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
+const roleScope={national_admin:'national',state_admin:'state',state_coordinator:'state',lga_supervisor:'lga',facility_focal:'facility',facility_team_member:'facility',me_officer:null,gon_administrator:'national'};
+const decisionSchema=z.object({roleCode:z.enum(['state_admin','state_coordinator','lga_supervisor','facility_focal','facility_team_member','me_officer','gon_administrator']),scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
 const rejectionSchema=z.object({reason:z.string().trim().min(5).max(2000)}).strict();
 
 async function adminScope(client,userId){
@@ -106,7 +106,7 @@ const editableRoleSchema = z.object({
     'state_admin',
     'state_coordinator',
     'lga_supervisor',
-    'facility_focal',
+    'facility_focal','facility_team_member',
     'me_officer',
     'gon_administrator'
   ]),
@@ -328,6 +328,7 @@ router.put(
       state_coordinator: 'state',
       lga_supervisor: 'lga',
       facility_focal: 'facility',
+      facility_team_member: 'facility',
       gon_administrator: 'national'
     };
 

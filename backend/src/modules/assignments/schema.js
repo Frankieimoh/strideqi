@@ -12,6 +12,7 @@ export const ROLE_SCOPE_MAP = Object.freeze({
   state_coordinator: 'state',
   lga_supervisor: 'lga',
   facility_focal: 'facility',
+  facility_team_member: 'facility',
   me_officer: null
 });
 
@@ -37,6 +38,7 @@ export const assignmentSchema = z.object({
     'state_coordinator',
     'lga_supervisor',
     'facility_focal',
+    'facility_team_member',
     'me_officer'
   ]),
   scope_type: z.enum(['national', 'state', 'lga', 'facility']),
