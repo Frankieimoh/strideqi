@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 const BASE = 'http://localhost:4000/api';
 
-export default function CQIPlans({ token, roles = [], onSessionExpired }) {
+export default function CQIPlans({ token, roles = [], currentUserId, onSessionExpired }) {
   const canEditPlan = (plan) => {
     if (!plan || !['draft', 'revision_required'].includes(plan.approval_status)) {
       return false;
@@ -20,6 +20,31 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
   };
 
 
+  const hasFacilityRole = (roleCode, facilityId) =>
+    roles.some((assignment) => {
+      const code = assignment.roleCode ?? assignment.code ?? assignment.role_code;
+      const scope = assignment.scopeType ?? assignment.scope_type;
+      const assignedFacility = assignment.facilityId ?? assignment.facility_id;
+
+      return code === roleCode
+        && scope === 'facility'
+        && String(assignedFacility) === String(facilityId);
+    });
+
+  const canSubmitProgress = (plan, action) => {
+    if (!plan || !action) return false;
+
+    if (hasFacilityRole('facility_focal', plan.facility_id)) {
+      return true;
+    }
+
+    return Boolean(currentUserId)
+      && hasFacilityRole('facility_team_member', plan.facility_id)
+      && String(action.assigned_to) === String(currentUserId);
+  };
+
+  const canReviewProgress = (plan) =>
+    Boolean(plan) && hasFacilityRole('facility_focal', plan.facility_id);
   const [facilities, setFacilities] = useState([]);
 
   const [lgas, setLgas] = useState([]);
@@ -88,6 +113,7 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
   const [progressForm, setProgressForm] = useState({ progress_percent: '0', notes: '', status: '' });
   const [progressHistory, setProgressHistory] = useState([]);
   const [progressLoading, setProgressLoading] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState({});
   const actionStatuses = ['pending', 'in_progress', 'completed', 'blocked', 'cancelled'];
   const prettyStatus = (value) => String(value || 'pending').replaceAll('_', ' ');
 
@@ -530,7 +556,7 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
 
   async function saveProgress(event) {
     event.preventDefault();
-    if (!progressActionId || !canEditPlan(selectedPlan)) return;
+    if (!progressActionId || !canSubmitProgress(selectedPlan, actions.find((item) => item.id === progressActionId))) return;
     setActionBusy(true);
     setActionsError('');
     setActionMessage('');
@@ -542,7 +568,9 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
       const payload = {
         progress_percent: percent,
         notes: progressForm.notes.trim() || null,
-        ...(progressForm.status ? { status: progressForm.status } : {}),
+        ...(canEditPlan(selectedPlan) && progressForm.status
+          ? { status: progressForm.status }
+          : {}),
       };
       await api(`/cqi/actions/${progressActionId}/updates`, {
         method: 'POST', body: JSON.stringify(payload),
@@ -561,6 +589,43 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
     }
   }
 
+  async function reviewProgress(updateId, decision, reviewNotes = null) {
+    if (!progressActionId || !canReviewProgress(selectedPlan)) return;
+    if (!['validated', 'returned'].includes(decision)) return;
+
+    const notes = typeof reviewNotes === 'string' ? reviewNotes.trim() : null;
+
+    if (decision === 'returned' && !notes) {
+      setActionsError('Please provide feedback before returning a progress update.');
+      return;
+    }
+
+    setActionBusy(true);
+    setActionsError('');
+    setActionMessage('');
+
+    try {
+      await api(`/cqi/actions/${progressActionId}/updates/${updateId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          validation_status: decision,
+          review_notes: notes || null,
+        }),
+      });
+
+      const updatedHistory = await api(`/cqi/actions/${progressActionId}/updates`);
+      setProgressHistory(Array.isArray(updatedHistory) ? updatedHistory : []);
+      setActionMessage(
+        decision === 'validated'
+          ? 'Progress update validated successfully.'
+          : 'Progress update returned with feedback.'
+      );
+    } catch (err) {
+      setActionsError(err.message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
   const fieldClass =
 
     'w-full rounded-lg border border-slate-300 bg-white p-3 outline-none focus:border-blue-600';
@@ -1126,7 +1191,7 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
                 </button>
                 {progressActionId === item.id && (
                   <div className="space-y-3 rounded-lg bg-slate-50 p-4">
-                    {canEditPlan(selectedPlan) && (
+                    {canSubmitProgress(selectedPlan, item) && (
                       <form onSubmit={saveProgress} className="space-y-3">
                         <div className="grid gap-3 md:grid-cols-2">
                           <label className="block text-sm font-medium">Progress (%)
@@ -1135,6 +1200,7 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
                               onChange={(e) => setProgressForm((p) => ({ ...p, progress_percent: e.target.value }))}
                               className={`${fieldClass} mt-2`} />
                           </label>
+                          {canEditPlan(selectedPlan) && (
                           <label className="block text-sm font-medium">Update Status (optional)
                             <select value={progressForm.status}
                               onChange={(e) => setProgressForm((p) => ({ ...p, status: e.target.value }))}
@@ -1143,6 +1209,7 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
                               {actionStatuses.map((status) => <option key={status} value={status}>{prettyStatus(status)}</option>)}
                             </select>
                           </label>
+                          )}
                         </div>
                         <label className="block text-sm font-medium">Progress Notes
                           <textarea rows={2} value={progressForm.notes}
@@ -1166,6 +1233,70 @@ export default function CQIPlans({ token, roles = [], onSessionExpired }) {
                           {update.created_at ? ` · ${new Date(update.created_at).toLocaleString()}` : ''}
                         </p>
                         {update.notes && <p className="mt-1 whitespace-pre-wrap text-slate-600">{update.notes}</p>}
+                        <p className="mt-2 text-xs font-semibold text-slate-700">
+                          Validation: {{
+                            pending: 'Pending Review',
+                            validated: 'Validated',
+                            returned: 'Returned',
+                            self_reported: 'Self Reported',
+                          }[update.validation_status] || 'Not Available'}
+                        </p>
+                        {update.review_notes && (
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">
+                            Review feedback: {update.review_notes}
+                          </p>
+                        )}
+                        {update.reviewed_at && (
+                          <p className="mt-1 text-xs text-slate-500">
+                            Reviewed: {new Date(update.reviewed_at).toLocaleString()}
+                          </p>
+                        )}
+                        {canReviewProgress(selectedPlan)
+                          && update.validation_status === 'pending'
+                          && Boolean(currentUserId)
+                          && String(update.updated_by) !== String(currentUserId) && (
+                            <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                              <label className="block text-sm font-medium">
+                                Review Feedback
+                                <textarea
+                                  rows={2}
+                                  value={reviewFeedback[update.id] || ''}
+                                  onChange={(e) => setReviewFeedback((previous) => ({
+                                    ...previous,
+                                    [update.id]: e.target.value,
+                                  }))}
+                                  placeholder="Required when returning progress for correction"
+                                  className={`${fieldClass} mt-2`}
+                                />
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={actionBusy}
+                                  onClick={() => reviewProgress(
+                                    update.id,
+                                    'validated',
+                                    reviewFeedback[update.id]
+                                  )}
+                                  className="rounded-lg bg-green-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+                                >
+                                  Validate Progress
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionBusy || !reviewFeedback[update.id]?.trim()}
+                                  onClick={() => reviewProgress(
+                                    update.id,
+                                    'returned',
+                                    reviewFeedback[update.id]
+                                  )}
+                                  className="rounded-lg border border-amber-600 px-3 py-2 text-sm text-amber-800 disabled:opacity-50"
+                                >
+                                  Return with Feedback
+                                </button>
+                              </div>
+                            </div>
+                          )}
                       </div>
                     ))}
                   </div>

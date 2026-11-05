@@ -35,6 +35,7 @@ const ROLE_LABELS = {
   state_coordinator: 'State CQI Coordinator',
   lga_supervisor: 'LGA CQI Supervisor',
   facility_focal: 'Facility CQI Focal Person',
+  facility_team_member: 'Facility CQI Team Member',
   me_officer: 'M&E Officer'
 };
 
@@ -409,6 +410,7 @@ export default function App() {
             <CQIPlans
               token={session.accessToken}
               roles={roles}
+              currentUserId={user.id}
               onSessionExpired={handleLogout}
             />
           )}
