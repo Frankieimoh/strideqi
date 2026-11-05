@@ -68,6 +68,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
   });
 
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [actionSection, setActionSection] = useState('report');
 
   const [objective, setObjective] = useState({
 
@@ -1089,10 +1090,36 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
             <p className="text-sm text-slate-500">Link improvement activities to SMART objectives and track implementation.</p>
           </div>
 
+          <div aria-label="Action plan sections" className="grid gap-3 sm:grid-cols-3">
+            {[
+              ['manage', 'Action Management', 'Create and manage activities'],
+              ['report', 'Progress Reporting', 'Submit and view updates'],
+              ['validate', 'Progress Validation', 'Review submitted updates'],
+            ].filter(([key]) => key !== 'validate' || canReviewProgress(selectedPlan))
+              .map(([key, label, description]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={actionSection === key}
+                  onClick={() => {
+                    setActionSection(key);
+                    setProgressActionId(null);
+                  }}
+                  className={`rounded-xl border p-4 text-left transition-colors ${
+                    actionSection === key
+                      ? 'border-blue-700 bg-blue-50 text-blue-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="block text-sm font-semibold">{label}</span>
+                  <span className="mt-1 block text-xs opacity-80">{description}</span>
+                </button>
+              ))}
+          </div>
           {actionsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError}</p>}
           {actionMessage && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{actionMessage}</p>}
 
-          {canEditPlan(selectedPlan) && (
+          {actionSection === "manage" && canEditPlan(selectedPlan) && (
             <form onSubmit={saveAction} className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <h4 className="font-semibold">{editingActionId ? 'Edit Action Plan' : 'Create Action Plan'}</h4>
               <label className="block text-sm font-medium">Activity Title
@@ -1167,13 +1194,18 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                     <p className="mt-2 text-sm text-slate-600">
                       Objective: {savedObjectives.find((obj) => obj.id === item.objective_id)?.statement || 'Not linked'}
                     </p>
+                    {actionSection === 'validate' && item.latest_progress_validation_status === 'pending' && (
+                      <span className="mt-2 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                        Pending Review
+                      </span>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
                       <span>Assigned to: {assignees.find((u) => u.id === item.assigned_to)?.full_name || (item.assigned_to ? 'Assigned user' : 'Not assigned')}</span>
                       <span>Due: {item.due_date ? String(item.due_date).slice(0, 10) : 'Not set'}</span>
                       <span>Status: {prettyStatus(item.status)}</span>
                     </div>
                   </div>
-                  {canEditPlan(selectedPlan) &&
+                  {actionSection === "manage" && canEditPlan(selectedPlan) &&
                     <button type="button" onClick={() => editAction(item)}
                       className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">Edit Action</button>}
                 </div>
@@ -1201,13 +1233,17 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                     )}
                   </div>
                 </div>
-                <button type="button" onClick={() => openProgress(item)}
-                  className="rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700">
-                  {progressActionId === item.id ? 'Close Progress' : 'View / Update Progress'}
-                </button>
+                {(actionSection === 'report' || (actionSection === 'validate' && canReviewProgress(selectedPlan))) && (
+                  <button type="button" onClick={() => openProgress(item)}
+                    className="rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700">
+                    {progressActionId === item.id
+                      ? 'Close Progress'
+                      : actionSection === 'validate' ? 'Review Progress' : 'View / Update Progress'}
+                  </button>
+                )}
                 {progressActionId === item.id && (
                   <div className="space-y-3 rounded-lg bg-slate-50 p-4">
-                    {canSubmitProgress(selectedPlan, item) && (
+                    {actionSection === 'report' && canSubmitProgress(selectedPlan, item) && (
                       <form onSubmit={saveProgress} className="space-y-3">
                         <div className="grid gap-3 md:grid-cols-2">
                           <label className="block text-sm font-medium">Progress (%)
@@ -1267,7 +1303,8 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                             Reviewed: {new Date(update.reviewed_at).toLocaleString()}
                           </p>
                         )}
-                        {canReviewProgress(selectedPlan)
+                        {actionSection === 'validate'
+                          && canReviewProgress(selectedPlan)
                           && update.validation_status === 'pending'
                           && Boolean(currentUserId)
                           && String(update.updated_by) !== String(currentUserId) && (
