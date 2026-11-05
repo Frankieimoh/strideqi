@@ -57,6 +57,22 @@ const progressSchema = z.object({
   status: z.enum(actionStatuses).optional()
 });
 
+const progressReviewSchema = z.object({
+  validation_status: z.enum(['validated', 'returned']),
+  review_notes: z.string().trim().max(5000).nullable().optional()
+}).superRefine((data, ctx) => {
+  if (
+    data.validation_status === 'returned' &&
+    !data.review_notes
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['review_notes'],
+      message: 'Feedback is required when returning progress.'
+    });
+  }
+});
+
 function handleDuplicate(err, res) {
   if (
     err.code === '23505' &&
@@ -190,6 +206,10 @@ async function getActionUpdates(actionId) {
        updated_by,
        progress_percent,
        notes,
+       validation_status,
+       reviewed_by,
+       reviewed_at,
+       review_notes,
        created_at
      FROM action_updates
      WHERE action_plan_id = $1
@@ -1098,16 +1118,18 @@ router.post(
            action_plan_id,
            updated_by,
            progress_percent,
-           notes
+           notes,
+           validation_status
          )
-         VALUES ($1, $2, $3, $4)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING *`,
-        [
-          existing.id,
-          req.user.id,
-          u.progress_percent,
-          u.notes ?? null
-        ]
+         [
+           existing.id,
+           req.user.id,
+           u.progress_percent,
+           u.notes ?? null,
+           isAssignedTeamMember ? 'pending' : 'self_reported'
+         ]
       );
 
       let updatedAction = null;
@@ -1143,4 +1165,124 @@ router.post(
   })
 );
 
+// =====================================================
+// ACTION PLANS: REVIEW TEAM MEMBER PROGRESS
+// =====================================================
+
+router.patch(
+  '/actions/:id/updates/:updateId/review',
+  asyncRoute(async (req, res) => {
+    if (
+      !uuid.safeParse(req.params.id).success ||
+      !uuid.safeParse(req.params.updateId).success
+    ) {
+      return res.sendStatus(400);
+    }
+
+    const parsed = progressReviewSchema.safeParse(req.body);
+
+    if (!parsed.success) {
+      return res.status(400).json(parsed.error.flatten());
+    }
+
+    const c = await pool.connect();
+
+    try {
+      await c.query('BEGIN');
+
+      const action = await getAction(req.params.id, c);
+
+      if (!action) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      const roles = await rolesFor(req.user.id);
+
+      const isFacilityFocal = roles.some(role =>
+        role.code === 'facility_focal' &&
+        role.scope_type === 'facility' &&
+        role.facility_id === action.facility_id
+      );
+
+      if (!isFacilityFocal) {
+        await c.query('ROLLBACK');
+        return res.status(403).json({
+          error: 'Only the Facility CQI Focal Person can review progress.'
+        });
+      }
+
+      const updateResult = await c.query(
+        `SELECT *
+         FROM action_updates
+         WHERE id = $1 AND action_plan_id = $2
+         FOR UPDATE`,
+        [req.params.updateId, action.id]
+      );
+
+      if (!updateResult.rowCount) {
+        await c.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+
+      const update = updateResult.rows[0];
+
+      if (update.updated_by === req.user.id) {
+        await c.query('ROLLBACK');
+        return res.status(403).json({
+          error: 'You cannot review your own progress submission.'
+        });
+      }
+
+      if (update.validation_status !== 'pending') {
+        await c.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Only pending progress submissions can be reviewed.'
+        });
+      }
+
+      const { validation_status, review_notes } = parsed.data;
+
+      const result = await c.query(
+        `UPDATE action_updates
+         SET validation_status = $1,
+             reviewed_by = $2,
+             reviewed_at = NOW(),
+             review_notes = $3
+         WHERE id = $4
+           AND action_plan_id = $5
+           AND validation_status = 'pending'
+         RETURNING *`,
+        [
+          validation_status,
+          req.user.id,
+          review_notes ?? null,
+          update.id,
+          action.id
+        ]
+      );
+
+      if (!result.rowCount) {
+        await c.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'This progress submission has already been reviewed.'
+        });
+      }
+
+      await c.query('COMMIT');
+
+      return res.json({
+        message: validation_status === 'validated'
+          ? 'Progress validated successfully.'
+          : 'Progress returned with feedback.',
+        update: result.rows[0]
+      });
+    } catch (err) {
+      await c.query('ROLLBACK');
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
 export default router;

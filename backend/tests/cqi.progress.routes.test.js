@@ -229,6 +229,31 @@ for (const scenario of scenarios) {
         assert.equal(inserted, scenario.expected === 201);
         assert.equal(changedStatus, scenario.expected === 201 &&
           Boolean(scenario.status));
+
+        const progressInsert = queries.find(({ sql }) =>
+          sql.includes('INSERT INTO action_updates')
+        );
+
+        if (scenario.expected === 201) {
+          assert.ok(progressInsert);
+          assert.match(progressInsert.sql, /validation_status/);
+          assert.match(progressInsert.sql, /VALUES\s*\(\$1,\s*\$2,\s*\$3,\s*\$4,\s*\$5\)/);
+
+          const expectedValidationStatus =
+            scenario.role === 'facility_team_member'
+              ? 'pending'
+              : 'self_reported';
+
+          assert.deepEqual(progressInsert.params, [
+            ids.action,
+            ids.user,
+            50,
+            'Activity progress recorded',
+            expectedValidationStatus
+          ]);
+        } else {
+          assert.equal(progressInsert, undefined);
+        }
       });
 
       assert.equal(released, true);
