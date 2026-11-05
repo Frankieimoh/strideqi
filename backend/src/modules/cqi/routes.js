@@ -166,7 +166,7 @@ async function objectiveBelongsToPlan(
   return result.rowCount > 0;
 }
 
-async function getAction(actionId, client = pool) {
+async function getAction(actionId, client = pool, forUpdate = false) {
   const result = await client.query(
     `SELECT
        a.*,
@@ -174,7 +174,8 @@ async function getAction(actionId, client = pool) {
        p.approval_status
      FROM action_plans a
      JOIN cqi_plans p ON p.id = a.plan_id
-     WHERE a.id = $1`,
+     WHERE a.id = $1
+     ${forUpdate ? 'FOR UPDATE OF a' : ''}`,
     [actionId]
   );
 
@@ -1042,7 +1043,7 @@ router.post(
     try {
       await c.query('BEGIN');
 
-      const existing = await getAction(req.params.id, c);
+      const existing = await getAction(req.params.id, c, true);
 
       if (!existing) {
         await c.query('ROLLBACK');
@@ -1055,12 +1056,41 @@ router.post(
         true
       );
 
-      if (!await checkPlanAccess(req, res, plan, true)) {
-        await c.query('ROLLBACK');
-        return;
-      }
-
       const u = p.data;
+      const roles = await rolesFor(req.user.id);
+
+      const hasFacilityRole = code => roles.some(role =>
+        role.code === code &&
+        role.scope_type === 'facility' &&
+        role.facility_id === plan.facility_id
+      );
+
+      const isTeamMember = hasFacilityRole('facility_team_member');
+      const isFacilityFocal = hasFacilityRole('facility_focal');
+
+      const isAssignedTeamMember =
+        isTeamMember &&
+        !isFacilityFocal &&
+        existing.assigned_to === req.user.id;
+
+      if (isAssignedTeamMember) {
+        if (!await checkPlanAccess(req, res, plan)) {
+          await c.query('ROLLBACK');
+          return;
+        }
+
+        if (u.status !== undefined) {
+          await c.query('ROLLBACK');
+          return res.status(403).json({
+            error: 'Team Members cannot change activity status.'
+          });
+        }
+      } else {
+        if (!await checkPlanAccess(req, res, plan, true)) {
+          await c.query('ROLLBACK');
+          return;
+        }
+      }
 
       const r = await c.query(
         `INSERT INTO action_updates
