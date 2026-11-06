@@ -4,7 +4,6 @@ import {
   CalendarClock,
   ClipboardList,
   Clock3,
-  HeartPulse,
   ListChecks,
   Target,
   TrendingUp,
@@ -40,6 +39,32 @@ export default function Dashboard({
   onSessionExpired
 }) {
   const [metrics, setMetrics] = useState(null);
+  const [participation, setParticipation] = useState([]);
+  const [facilitySearch, setFacilitySearch] = useState('');
+  const [selectedState, setSelectedState] = useState('');
+  const [selectedLga, setSelectedLga] = useState('');
+
+  const geographicSummary = {
+    states: new Set(participation.map((item) => item.state)).size,
+    lgas: new Set(participation.map((item) => `${item.state}:${item.lga}`)).size,
+    facilities: participation.length
+  };
+
+  const states = [...new Set(participation.map(({ state }) => state))].sort();
+  const lgas = [...new Set(
+    participation
+      .filter(({ state }) => !selectedState || state === selectedState)
+      .map(({ lga }) => lga)
+  )].sort();
+
+  const search = facilitySearch.trim().toLowerCase();
+  const filteredParticipation = participation.filter(({ state, lga, facility }) =>
+    (!selectedState || state === selectedState) &&
+    (!selectedLga || lga === selectedLga) &&
+    [state, lga, facility].some((value) =>
+      String(value ?? '').toLowerCase().includes(search)
+    )
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -80,7 +105,11 @@ export default function Dashboard({
       setMetrics(null);
 
       try {
-        const plans = await api('/cqi/plans', controller.signal);
+        const [plans, facilities, states] = await Promise.all([
+          api('/cqi/plans', controller.signal),
+          api('/geography/facilities', controller.signal),
+          api('/geography/states', controller.signal)
+        ]);
 
         if (!Array.isArray(plans)) {
           throw new Error('Unexpected CQI plans response.');
@@ -188,6 +217,29 @@ export default function Dashboard({
           : 0;
 
         if (active) {
+          const stateNames = new Map(states.map(({ id, name }) => [id, name]));
+          const facilityPlans = new Map();
+
+          plans.forEach((plan) => {
+            const key = String(plan.facility_id);
+            const current = facilityPlans.get(key) ?? [];
+            current.push(plan);
+            facilityPlans.set(key, current);
+          });
+
+          setParticipation(
+            facilities
+              .filter((facility) => facilityPlans.has(String(facility.id)))
+              .map((facility) => ({
+                id: facility.id,
+                facility: facility.name,
+                lga: facility.lga_name,
+                state: stateNames.get(facility.state_id) ?? 'Unknown state',
+                plans: facilityPlans.get(String(facility.id)).length
+              }))
+              .sort((a, b) => b.plans - a.plans || a.facility.localeCompare(b.facility))
+          );
+
           setMetrics({
             plans: plans.length,
             objectives: results.reduce(
@@ -221,50 +273,34 @@ export default function Dashboard({
 
   return (
     <div className="space-y-6">
-      {/* WELCOME PANEL */}
-      <div className="rounded-2xl border border-[#dce9e4] bg-white p-6 shadow-sm md:p-8">
-        <div className="flex flex-col justify-between gap-5 md:flex-row md:items-center">
+      {/* DASHBOARD OVERVIEW */}
+      <header className="rounded-2xl border border-[#dce9e4] bg-white px-6 py-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-[#087f73]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#087f73]">
               Healthcare Quality Improvement
             </p>
-
-            <h3 className="text-2xl font-bold text-[#123f3a] md:text-3xl">
+            <h3 className="mt-1 text-xl font-bold text-[#123f3a] md:text-2xl">
               Welcome, {user.fullName || 'User'}
             </h3>
-
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#65857e]">
-              Manage continuous quality improvement activities,
-              review facility information and monitor CQI plans
-              from one central platform.
-            </p>
-          </div>
-
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#d9f3e8]">
-            <HeartPulse size={32} className="text-[#087f73]" />
-          </div>
-        </div>
-      </div>
-
-      {/* USER ACCESS INFORMATION */}
-      <div className="rounded-2xl border border-[#dce9e4] bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-[#eaf5f0] p-3 text-[#087f73]">
-            <UserRound size={20} />
-          </div>
-
-          <div>
-            <h4 className="font-semibold text-[#123f3a]">
-              Your Access
-            </h4>
-
             <p className="mt-1 text-sm text-[#65857e]">
-              {roleLabel} {'\u00B7'} {locationLabel}
+              Monitor CQI plans, facility participation and improvement activities.
             </p>
           </div>
-        </div>
-      </div>
 
+          <div className="flex items-center gap-3 rounded-xl bg-[#f2f8f5] px-4 py-3">
+            <UserRound size={19} className="shrink-0 text-[#087f73]" />
+            <div>
+              <p className="text-xs font-semibold text-[#123f3a]">
+                Your Access
+              </p>
+              <p className="text-xs text-[#65857e]">
+                {roleLabel} {'\u00B7'} {locationLabel}
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
       {/* CQI PERFORMANCE DASHBOARD */}
       <section className="space-y-4">
         <div className="flex items-center gap-3">
@@ -296,7 +332,7 @@ export default function Dashboard({
 
         {!loading && !error && metrics && (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               <MetricCard
                 label="CQI Plans"
                 value={metrics.plans}
@@ -324,13 +360,10 @@ export default function Dashboard({
                 description="Average accepted action progress, including validated and self-reported updates."
                 Icon={TrendingUp}
               />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
               <MetricCard
                 label="Pending Validations"
                 value={metrics.pendingValidations}
-                description="Progress submissions awaiting your review as a Facility CQI Focal Person."
+                description="Progress submissions awaiting your authorized review."
                 Icon={Clock3}
               />
 
@@ -350,6 +383,115 @@ export default function Dashboard({
           </>
         )}
       </section>
+
+      {!loading && !error && metrics && (
+        <section className="grid gap-4 sm:grid-cols-3">
+          {[
+            { label: 'Participating States', value: geographicSummary.states },
+            { label: 'Participating LGAs', value: geographicSummary.lgas },
+            { label: 'Participating Facilities', value: geographicSummary.facilities }
+          ].map(({ label, value }) => (
+            <div
+              key={label}
+              className="rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm"
+            >
+              <p className="text-sm font-medium text-[#65857e]">{label}</p>
+              <p className="mt-2 text-3xl font-bold text-[#123f3a]">{value}</p>
+              <p className="mt-1 text-xs text-[#65857e]">
+                Locations with accessible CQI plans
+              </p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {!loading && !error && metrics && (
+        <section className="rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm md:p-6">
+          <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <h4 className="text-lg font-semibold text-[#123f3a]">
+                Facilities and LGAs with CQI Plans
+              </h4>
+              <p className="mt-1 text-sm text-[#65857e]">
+                {participation.length} participating facilities across your accessible plans.
+              </p>
+            </div>
+
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              <select
+                value={selectedState}
+                onChange={(event) => {
+                  setSelectedState(event.target.value);
+                  setSelectedLga('');
+                }}
+                aria-label="Filter by state"
+                className="min-w-36 flex-1 rounded-xl border border-[#dce9e4] bg-white px-3 py-2.5 text-sm text-[#123f3a] focus:border-[#087f73] sm:flex-none"
+              >
+                <option value="">All States</option>
+                {states.map((state) => (
+                  <option key={state} value={state}>{state}</option>
+                ))}
+              </select>
+
+              <select
+                value={selectedLga}
+                onChange={(event) => setSelectedLga(event.target.value)}
+                aria-label="Filter by LGA"
+                className="min-w-36 flex-1 rounded-xl border border-[#dce9e4] bg-white px-3 py-2.5 text-sm text-[#123f3a] focus:border-[#087f73] sm:flex-none"
+              >
+                <option value="">All LGAs</option>
+                {lgas.map((lga) => (
+                  <option key={lga} value={lga}>{lga}</option>
+                ))}
+              </select>
+
+              <input
+                type="search"
+                value={facilitySearch}
+                onChange={(event) => setFacilitySearch(event.target.value)}
+                placeholder="Search facility"
+                aria-label="Search participating facilities"
+                className="min-w-48 flex-1 rounded-xl border border-[#dce9e4] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#087f73] sm:flex-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="bg-[#f2f8f5] text-[#456a61]">
+                <tr>
+                  {['State', 'LGA', 'Facility', 'CQI Plans'].map((heading) => (
+                    <th key={heading} className="px-4 py-3 font-semibold">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-[#e6efea]">
+                {filteredParticipation.map((item) => (
+                  <tr key={item.id} className="hover:bg-[#f7fbf9]">
+                    <td className="px-4 py-3">{item.state}</td>
+                    <td className="px-4 py-3">{item.lga}</td>
+                    <td className="px-4 py-3 font-medium text-[#123f3a]">
+                      {item.facility}
+                    </td>
+                    <td className="px-4 py-3 font-semibold">{item.plans}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {filteredParticipation.length === 0 && (
+              <p className="py-8 text-center text-sm text-[#65857e]">
+                {participation.length === 0
+                  ? 'No participating facilities found.'
+                  : 'No facilities match your search.'}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
