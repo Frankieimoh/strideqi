@@ -50,6 +50,17 @@ export default function Dashboard({
     facilities: participation.length
   };
 
+  const lgaParticipation = Object.values(
+    participation.reduce((groups, item) => {
+      const key = `${item.state}:${item.lga}`;
+      groups[key] ??= { key, lga: item.lga, state: item.state, count: 0 };
+      groups[key].count += 1;
+      return groups;
+    }, {})
+  ).sort((a, b) => b.count - a.count || a.lga.localeCompare(b.lga));
+
+  const maxLgaCount = Math.max(1, ...lgaParticipation.map(({ count }) => count));
+
   const states = [...new Set(participation.map(({ state }) => state))].sort();
   const lgas = [...new Set(
     participation
@@ -421,6 +432,39 @@ export default function Dashboard({
               </p>
             </div>
           ))}
+        </section>
+      )}
+
+      {!loading && !error && metrics && participation.length > 0 && (
+        <section className="rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm md:p-6">
+          <h4 className="text-lg font-semibold text-[#123f3a]">
+            CQI Participation by LGA
+          </h4>
+          <p className="mt-1 text-sm text-[#65857e]">
+            Number of facilities with CQI plans in each LGA.
+          </p>
+
+          <div className="mt-6 space-y-4">
+            {lgaParticipation.map(({ key, state, lga, count }) => (
+              <div key={key} className="grid grid-cols-[minmax(100px,180px)_1fr_32px] items-center gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[#123f3a]">{lga}</p>
+                  {geographicSummary.states > 1 && (
+                    <p className="truncate text-xs text-[#65857e]">{state}</p>
+                  )}
+                </div>
+                <div className="h-3 overflow-hidden rounded-full bg-[#eaf5f0]">
+                  <div
+                    className="h-full rounded-full bg-[#087f73]"
+                    style={{ width: `${(count / maxLgaCount) * 100}%` }}
+                  />
+                </div>
+                <span className="text-right text-sm font-semibold text-[#123f3a]">
+                  {count}
+                </span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
