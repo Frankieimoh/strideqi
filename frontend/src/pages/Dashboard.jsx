@@ -230,13 +230,32 @@ export default function Dashboard({
           setParticipation(
             facilities
               .filter((facility) => facilityPlans.has(String(facility.id)))
-              .map((facility) => ({
-                id: facility.id,
-                facility: facility.name,
-                lga: facility.lga_name,
-                state: stateNames.get(facility.state_id) ?? 'Unknown state',
-                plans: facilityPlans.get(String(facility.id)).length
-              }))
+              .map((facility) => {
+                const facilityId = String(facility.id);
+                const matchedPlans = facilityPlans.get(facilityId);
+                const statuses = [...new Set(
+                  matchedPlans.map((plan) => plan.approval_status ?? 'unknown')
+                )];
+                const actions = plans.flatMap((plan, index) =>
+                  String(plan.facility_id) === facilityId ? results[index].actions : []
+                );
+                const progress = actions.reduce((sum, action) => {
+                  const value = Number(action.validated_progress_percent ?? 0);
+                  return sum + (Number.isFinite(value)
+                    ? Math.min(100, Math.max(0, value))
+                    : 0);
+                }, 0);
+
+                return {
+                  id: facility.id,
+                  facility: facility.name,
+                  lga: facility.lga_name,
+                  state: stateNames.get(facility.state_id) ?? 'Unknown state',
+                  plans: matchedPlans.length,
+                  status: statuses.length === 1 ? statuses[0] : 'mixed',
+                  progress: actions.length ? Math.round(progress / actions.length) : null
+                };
+              })
               .sort((a, b) => b.plans - a.plans || a.facility.localeCompare(b.facility))
           );
 
@@ -460,7 +479,7 @@ export default function Dashboard({
             <table className="w-full min-w-[650px] text-left text-sm">
               <thead className="bg-[#f2f8f5] text-[#456a61]">
                 <tr>
-                  {['State', 'LGA', 'Facility', 'CQI Plans'].map((heading) => (
+                  {['State', 'LGA', 'Facility', 'CQI Plans', 'Approval Status', 'Accepted Progress'].map((heading) => (
                     <th key={heading} className="px-4 py-3 font-semibold">
                       {heading}
                     </th>
@@ -477,6 +496,14 @@ export default function Dashboard({
                       {item.facility}
                     </td>
                     <td className="px-4 py-3 font-semibold">{item.plans}</td>
+                    <td className="px-4 py-3 capitalize text-[#456a61]">
+                      {item.status === 'mixed'
+                        ? 'Mixed statuses'
+                        : item.status.replaceAll('_', ' ')}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-[#123f3a]">
+                      {item.progress === null ? 'No actions' : `${item.progress}%`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
