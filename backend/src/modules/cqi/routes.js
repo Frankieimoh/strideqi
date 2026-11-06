@@ -329,28 +329,33 @@ router.post('/templates', asyncRoute(async (req, res) => {
 // CQI PLANS
 // =====================================================
 
+// Scope filtering happens in SQL, before the limit, so a user's plans are
+// never pushed out by newer plans elsewhere. The conditions mirror
+// canAccessFacility in shared/scope.js; keep the two in step.
 router.get('/plans', asyncRoute(async (req, res) => {
-  const r = await pool.query(`
-    SELECT p.*
-    FROM cqi_plans p
-    ORDER BY p.created_at DESC
-    LIMIT 500
-  `);
+  const { rows } = await pool.query(
+    `SELECT p.*
+     FROM cqi_plans p
+     JOIN facilities f ON f.id = p.facility_id
+     JOIN lgas l ON l.id = f.lga_id
+     WHERE EXISTS (
+       SELECT 1
+       FROM user_role_assignments a
+       JOIN roles r ON r.id = a.role_id
+       WHERE a.user_id = $1
+         AND (
+           (a.scope_type = 'national' AND r.code = 'national_admin')
+           OR (a.scope_type = 'state' AND a.state_id = l.state_id)
+           OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)
+           OR (a.scope_type = 'facility' AND a.facility_id = p.facility_id)
+         )
+     )
+     ORDER BY p.created_at DESC
+     LIMIT 500`,
+    [req.user.id]
+  );
 
-  const accessible = [];
-
-  for (const plan of r.rows) {
-    if (
-      await canAccessFacility(
-        req.user.id,
-        plan.facility_id
-      )
-    ) {
-      accessible.push(plan);
-    }
-  }
-
-  return res.json(accessible);
+  return res.json(rows);
 }));
 
 // =====================================================
