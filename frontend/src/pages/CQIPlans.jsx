@@ -115,6 +115,10 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
   const [progressHistory, setProgressHistory] = useState([]);
   const [progressLoading, setProgressLoading] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState({});
+  const [validationQueue, setValidationQueue] = useState([]);
+  const [validationQueueLoading, setValidationQueueLoading] = useState(false);
+  const [validationQueueError, setValidationQueueError] = useState('');
+  const [validationFilter, setValidationFilter] = useState('pending');
   const actionStatuses = ['pending', 'in_progress', 'completed', 'blocked', 'cancelled'];
   const prettyStatus = (value) => String(value || 'pending').replaceAll('_', ' ');
 
@@ -467,7 +471,18 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
 
   useEffect(() => {
-    if (!selectedPlan?.id) return;
+    setActions([]);
+    setActionsError('');
+    setAssignees([]);
+    setAssigneesError('');
+
+    if (!selectedPlan?.id) {
+      setActionsLoading(false);
+      return;
+    }
+
+    setActionsLoading(true);
+
     let active = true;
     api(`/cqi/plans/${selectedPlan.id}/assignees`)
       .then((data) => { if (active) setAssignees(Array.isArray(data) ? data : []); })
@@ -478,6 +493,63 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
       .finally(() => { if (active) setActionsLoading(false); });
     return () => { active = false; };
   }, [selectedPlan?.id, api]);
+
+  useEffect(() => {
+    if (
+      actionSection !== 'validate' ||
+      !selectedPlan?.id ||
+      !canReviewProgress(selectedPlan) ||
+      actionsLoading
+    ) {
+      setValidationQueue([]);
+      setValidationQueueLoading(false);
+      setValidationQueueError('');
+      return;
+    }
+
+    let active = true;
+    setValidationQueue([]);
+    setValidationQueueLoading(true);
+    setValidationQueueError('');
+
+    async function loadValidationQueue() {
+      try {
+        const histories = await Promise.all(
+          actions.map(async (action) => {
+            const updates = await api(`/cqi/actions/${action.id}/updates`);
+            if (!Array.isArray(updates)) {
+              throw new Error('Invalid progress history response.');
+            }
+            return updates.map((update) => ({
+              ...update,
+              action_id: action.id,
+              action_reference_no: action.reference_no,
+              action_title: action.title,
+            }));
+          })
+        );
+
+        if (active) {
+          setValidationQueue(histories.flat());
+        }
+      } catch (err) {
+        if (active) {
+          setValidationQueue([]);
+          setValidationQueueError(err.message);
+        }
+      } finally {
+        if (active) {
+          setValidationQueueLoading(false);
+        }
+      }
+    }
+
+    loadValidationQueue();
+
+    return () => {
+      active = false;
+    };
+  }, [actionSection, selectedPlan?.id, actions, actionsLoading, api]);
 
   async function refreshActions() {
     if (!selectedPlan?.id) return;
@@ -1116,6 +1188,130 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                 </button>
               ))}
           </div>
+          {actionSection === 'validate' && canReviewProgress(selectedPlan) && (
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div>
+                <h4 className="font-semibold">Progress Validation Dashboard</h4>
+                <p className="text-sm text-slate-600">
+                  Review submitted progress updates and track validation decisions.
+                </p>
+              </div>
+
+              {validationQueueLoading && (
+                <p role="status" className="text-sm text-slate-600">
+                  Loading progress submissions...
+                </p>
+              )}
+
+              {validationQueueError && (
+                <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  Unable to load validation submissions: {validationQueueError}
+                </p>
+              )}
+
+              {!validationQueueLoading && !validationQueueError && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {[
+                      ['pending', 'Pending Review'],
+                      ['validated', 'Validated'],
+                      ['returned', 'Returned'],
+                    ].map(([status, label]) => (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => setValidationFilter(status)}
+                        aria-pressed={validationFilter === status}
+                        className={`rounded-lg border p-4 text-left ${
+                          validationFilter === status
+                            ? 'border-blue-700 bg-blue-50'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <span className="block text-sm text-slate-600">{label}</span>
+                        <span className="mt-1 block text-2xl font-bold text-slate-900">
+                          {validationQueue.filter(
+                            (update) => update.validation_status === status
+                          ).length}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="text-sm text-slate-600">
+                    Showing {validationFilter.replaceAll('_', ' ')} submissions.
+                  </p>
+
+                  {validationQueue.filter(
+                    (update) => update.validation_status === validationFilter
+                  ).length === 0 && (
+                    <p className="rounded-lg bg-white p-4 text-sm text-slate-500">
+                      No {validationFilter} progress submissions found.
+                    </p>
+                  )}
+
+                  <div className="space-y-3">
+                    {validationQueue
+                      .filter((update) => update.validation_status === validationFilter)
+                      .map((update) => (
+                        <div
+                          key={update.id}
+                          className="rounded-lg border border-slate-200 bg-white p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-slate-900">
+                                {update.action_reference_no || 'Action'}: {update.action_title}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-600">
+                                Reported progress: {update.progress_percent}%
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                Submitted: {update.created_at
+                                  ? new Date(update.created_at).toLocaleString()
+                                  : 'Date unavailable'}
+                              </p>
+                              {update.notes && (
+                                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
+                                  {update.notes}
+                                </p>
+                              )}
+                              {update.review_notes && (
+                                <p className="mt-2 text-sm text-slate-600">
+                                  Review feedback: {update.review_notes}
+                                </p>
+                              )}
+                            </div>
+                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                              {prettyStatus(update.validation_status)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const action = actions.find(
+                                (item) => item.id === update.action_id
+                              );
+                              if (action) {
+                                if (progressActionId !== action.id) {
+                                  openProgress(action);
+                                }
+                              }
+                            }}
+                            className="mt-3 rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700"
+                          >
+                            {progressActionId === update.action_id
+                              ? 'Action Progress Open'
+                              : 'Open Action Progress'}
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {actionsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError}</p>}
           {actionMessage && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{actionMessage}</p>}
 
