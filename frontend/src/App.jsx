@@ -395,6 +395,8 @@ export default function App() {
               user={user}
               roleLabel={roleLabel}
               locationLabel={getLocationLabel(primaryAssignment)}
+              token={session.accessToken}
+              onSessionExpired={handleLogout}
             />
           )}
           {/* GEOGRAPHY PAGE */}
