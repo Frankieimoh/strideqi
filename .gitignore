@@ -12,3 +12,4 @@ coverage/
 *.backup
 
 *.bak
+!backend/src/database/migrations/*.sql
