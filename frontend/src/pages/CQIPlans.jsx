@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 const BASE = 'http://localhost:4000/api';
 
+// Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
+const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
+
 export default function CQIPlans({ token, roles = [], currentUserId, onSessionExpired }) {
   const canEditPlan = (plan) => {
     if (!plan || !['draft', 'revision_required'].includes(plan.approval_status)) {
@@ -33,6 +36,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
   const canSubmitProgress = (plan, action) => {
     if (!plan || !action) return false;
+    if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)) return false;
 
     if (hasFacilityRole('facility_focal', plan.facility_id)) {
       return true;
@@ -42,6 +46,11 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
       && hasFacilityRole('facility_team_member', plan.facility_id)
       && String(action.assigned_to) === String(currentUserId);
   };
+
+  const canUpdateActivityStatus = (plan) =>
+    Boolean(plan)
+    && PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)
+    && hasFacilityRole('facility_focal', plan.facility_id);
 
   const canReviewProgress = (plan) =>
     Boolean(plan) && hasFacilityRole('facility_focal', plan.facility_id);
@@ -641,7 +650,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
       const payload = {
         progress_percent: percent,
         notes: progressForm.notes.trim() || null,
-        ...(canEditPlan(selectedPlan) && progressForm.status
+        ...(canUpdateActivityStatus(selectedPlan) && progressForm.status
           ? { status: progressForm.status }
           : {}),
       };
@@ -1453,7 +1462,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                               onChange={(e) => setProgressForm((p) => ({ ...p, progress_percent: e.target.value }))}
                               className={`${fieldClass} mt-2`} />
                           </label>
-                          {canEditPlan(selectedPlan) && (
+                          {canUpdateActivityStatus(selectedPlan) && (
                           <label className="block text-sm font-medium">Update Status (optional)
                             <select value={progressForm.status}
                               onChange={(e) => setProgressForm((p) => ({ ...p, status: e.target.value }))}

@@ -34,6 +34,11 @@ const objective = z.object({
   relevance_rationale: z.string().nullable().optional()
 });
 
+// Plans on which activity progress may be recorded.
+// Draft and returned plans stay open until the approval screens are built;
+// remove them here once implementation should start only after approval.
+const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
+
 const actionStatuses = [
   'pending',
   'in_progress',
@@ -1113,23 +1118,32 @@ router.post(
         !isFacilityFocal &&
         existing.assigned_to === req.user.id;
 
-      if (isAssignedTeamMember) {
-        if (!await checkPlanAccess(req, res, plan)) {
-          await c.query('ROLLBACK');
-          return;
-        }
+      // Progress reporting is not plan editing, so use the read check here
+      // and decide who may report from the facility role instead.
+      if (!await checkPlanAccess(req, res, plan)) {
+        await c.query('ROLLBACK');
+        return;
+      }
 
-        if (u.status !== undefined) {
-          await c.query('ROLLBACK');
-          return res.status(403).json({
-            error: 'Team Members cannot change activity status.'
-          });
-        }
-      } else {
-        if (!await checkPlanAccess(req, res, plan, true)) {
-          await c.query('ROLLBACK');
-          return;
-        }
+      if (!isFacilityFocal && !isAssignedTeamMember) {
+        await c.query('ROLLBACK');
+        return res.status(403).json({
+          error: 'Only the Facility CQI Focal Person or the assigned Team Member can record progress.'
+        });
+      }
+
+      if (isAssignedTeamMember && u.status !== undefined) {
+        await c.query('ROLLBACK');
+        return res.status(403).json({
+          error: 'Team Members cannot change activity status.'
+        });
+      }
+
+      if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)) {
+        await c.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Progress cannot be recorded while this plan is submitted, under review or rejected.'
+        });
       }
 
       const r = await c.query(

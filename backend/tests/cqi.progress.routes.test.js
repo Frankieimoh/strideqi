@@ -58,6 +58,27 @@ const scenarios = [
     assignedTo: ids.other,
     status: 'completed',
     expected: 201
+  },
+  {
+    name: 'Facility Focal can submit progress on an approved plan',
+    role: 'facility_focal',
+    assignedTo: ids.other,
+    planStatus: 'approved',
+    expected: 201
+  },
+  {
+    name: 'Facility Focal cannot submit progress while the plan is under review',
+    role: 'facility_focal',
+    assignedTo: ids.other,
+    planStatus: 'under_review',
+    expected: 409
+  },
+  {
+    name: 'Team Member cannot submit progress on a rejected plan',
+    role: 'facility_team_member',
+    assignedTo: ids.user,
+    planStatus: 'rejected',
+    expected: 409
   }
 ];
 
@@ -153,7 +174,7 @@ for (const scenario of scenarios) {
             rows: [{
               id: ids.plan,
               facility_id: ids.facility,
-              approval_status: 'draft'
+              approval_status: scenario.planStatus ?? 'draft'
             }]
           };
         }
