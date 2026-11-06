@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  CalendarClock,
   ClipboardList,
+  Clock3,
   HeartPulse,
   ListChecks,
   Target,
@@ -34,6 +36,7 @@ export default function Dashboard({
   roleLabel,
   locationLabel,
   token,
+  roles = [],
   onSessionExpired
 }) {
   const [metrics, setMetrics] = useState(null);
@@ -100,6 +103,76 @@ export default function Dashboard({
 
         const allActions = results.flatMap((result) => result.actions);
 
+        const today = new Date();
+        const todayString = [
+          today.getFullYear(),
+          String(today.getMonth() + 1).padStart(2, '0'),
+          String(today.getDate()).padStart(2, '0')
+        ].join('-');
+
+        const overdueActions = allActions.filter((action) => {
+          const dueDate = action.due_date
+            ? String(action.due_date).slice(0, 10)
+            : null;
+
+          return dueDate
+            && dueDate < todayString
+            && !['completed', 'cancelled'].includes(action.status);
+        }).length;
+
+        const reviewableFacilityIds = new Set(
+          roles
+            .filter((assignment) => {
+              const roleCode =
+                assignment.roleCode ??
+                assignment.code ??
+                assignment.role_code;
+
+              const scopeType =
+                assignment.scopeType ??
+                assignment.scope_type;
+
+              return roleCode === 'facility_focal'
+                && scopeType === 'facility';
+            })
+            .map((assignment) =>
+              String(
+                assignment.facilityId ??
+                assignment.facility_id
+              )
+            )
+        );
+
+        const reviewableActions = plans.flatMap((plan, index) => {
+          if (!reviewableFacilityIds.has(String(plan.facility_id))) {
+            return [];
+          }
+
+          return results[index].actions;
+        });
+
+        const pendingHistories = await Promise.all(
+          reviewableActions.map(async (action) => {
+            const updates = await api(
+              `/cqi/actions/${action.id}/updates`,
+              controller.signal
+            );
+
+            if (!Array.isArray(updates)) {
+              throw new Error('Unexpected progress history response.');
+            }
+
+            return updates;
+          })
+        );
+
+        const pendingValidations = pendingHistories
+          .flat()
+          .filter((update) =>
+            update.validation_status === 'pending'
+            && String(update.updated_by) !== String(user.id)
+          ).length;
+
         const totalProgress = allActions.reduce((sum, action) => {
           const progress = Number(action.validated_progress_percent ?? 0);
 
@@ -122,7 +195,9 @@ export default function Dashboard({
               0
             ),
             actions: allActions.length,
-            averageProgress
+            averageProgress,
+            pendingValidations,
+            overdueActions
           });
         }
       } catch (err) {
@@ -142,7 +217,7 @@ export default function Dashboard({
       active = false;
       controller.abort();
     };
-  }, [api]);
+  }, [api, roles, user.id]);
 
   return (
     <div className="space-y-6">
@@ -248,6 +323,22 @@ export default function Dashboard({
                 value={`${metrics.averageProgress}%`}
                 description="Average accepted action progress, including validated and self-reported updates."
                 Icon={TrendingUp}
+              />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <MetricCard
+                label="Pending Validations"
+                value={metrics.pendingValidations}
+                description="Progress submissions awaiting your review as a Facility CQI Focal Person."
+                Icon={Clock3}
+              />
+
+              <MetricCard
+                label="Overdue Actions"
+                value={metrics.overdueActions}
+                description="Accessible activities past their due date, excluding completed and cancelled actions."
+                Icon={CalendarClock}
               />
             </div>
 

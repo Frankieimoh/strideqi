@@ -85,8 +85,90 @@ function getLocationLabel(assignment) {
 
 export default function App() {
   const [session, setSession] = useState(null);
+  const [sessionChecking, setSessionChecking] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
+  const [verificationAttempt, setVerificationAttempt] = useState(0);
+
+  const SESSION_KEY = 'ecews_bridge_cqi_session';
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreSession() {
+      setSessionError(false);
+
+      try {
+        const stored = sessionStorage.getItem(SESSION_KEY);
+
+        if (!stored) return;
+
+        const savedSession = JSON.parse(stored);
+
+        if (
+          !savedSession?.accessToken ||
+          typeof savedSession.accessToken !== 'string'
+        ) {
+          sessionStorage.removeItem(SESSION_KEY);
+          return;
+        }
+
+        const apiBase =
+          import.meta.env.VITE_API_BASE_URL ||
+          'http://localhost:4000/api';
+
+        const response = await fetch(`${apiBase}/auth/me`, {
+          headers: {
+            Authorization: `Bearer ${savedSession.accessToken}`
+          }
+        });
+
+        if (response.status === 401 || response.status === 403) {
+          sessionStorage.removeItem(SESSION_KEY);
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error('Session verification failed.');
+        }
+
+        const data = await response.json();
+
+        if (!data?.user) {
+          sessionStorage.removeItem(SESSION_KEY);
+          return;
+        }
+
+        if (active) {
+          setSession({
+            ...savedSession,
+            user: data.user
+          });
+        }
+      } catch (error) {
+        console.error('Session restoration failed:', error);
+
+        if (active) {
+          setSessionError(true);
+        }
+      } finally {
+        if (active) setSessionChecking(false);
+      }
+    }
+
+    restoreSession();
+
+    return () => {
+      active = false;
+    };
+  }, [verificationAttempt]);
   const [authPage, setAuthPage] = useState('login');
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(() => {
+    const savedPage = sessionStorage.getItem('ecews_bridge_cqi_page');
+
+    return ['dashboard', 'geography', 'cqi', 'registrations'].includes(savedPage)
+      ? savedPage
+      : 'dashboard';
+  });
 
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(false);
@@ -111,6 +193,8 @@ export default function App() {
   // ============================================
 
   const handleLogout = useCallback(() => {
+    sessionStorage.removeItem('ecews_bridge_cqi_session');
+    sessionStorage.removeItem('ecews_bridge_cqi_page');
     setSession(null);
     setPage('dashboard');
     setAccountOpen(false);
@@ -236,6 +320,40 @@ export default function App() {
   // LOGIN SCREEN
   // ============================================
 
+  if (sessionChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f4fbf8] text-[#123f3a]">
+        <p className="text-sm font-medium">Verifying your session...</p>
+      </div>
+    );
+  }
+
+  if (sessionError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f4fbf8] px-4 text-[#123f3a]">
+        <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-sm">
+          <h1 className="text-lg font-semibold">
+            Unable to verify your session
+          </h1>
+          <p className="mt-3 text-sm text-slate-600">
+            The server could not verify your login. Check your connection
+            and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSessionChecking(true);
+              setVerificationAttempt((attempt) => attempt + 1);
+            }}
+            className="mt-6 rounded-lg bg-[#087f73] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#06695f]"
+          >
+            Retry verification
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!session) {
     if (authPage === 'register') {
       return (
@@ -246,6 +364,12 @@ export default function App() {
     return (
       <Login
         onLogin={(data) => {
+          sessionStorage.setItem(
+            'ecews_bridge_cqi_session',
+            JSON.stringify(data)
+          );
+          sessionStorage.removeItem('ecews_bridge_cqi_page');
+          setPage('dashboard');
           setSession(data);
           setAuthPage('login');
         }}
@@ -322,7 +446,14 @@ export default function App() {
       (item) => item.id === page
     ) || navigation[0];
 
+  const currentPage = activePage.id;
+
   function navigateTo(pageId) {
+    if (!navigation.some((item) => item.id === pageId)) {
+      return;
+    }
+
+    sessionStorage.setItem('ecews_bridge_cqi_page', pageId);
     setPage(pageId);
     setMobileSidebarOpen(false);
     setAccountOpen(false);
@@ -390,17 +521,18 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-[1600px] px-4 py-6 md:px-8 md:py-8">
 
-          {page === 'dashboard' && (
+          {currentPage === 'dashboard' && (
             <Dashboard
               user={user}
               roleLabel={roleLabel}
               locationLabel={getLocationLabel(primaryAssignment)}
               token={session.accessToken}
+              roles={roles}
               onSessionExpired={handleLogout}
             />
           )}
           {/* GEOGRAPHY PAGE */}
-          {page === 'geography' && (
+          {currentPage === 'geography' && (
             <Geography
               token={session.accessToken}
               onSessionExpired={handleLogout}
@@ -408,7 +540,7 @@ export default function App() {
           )}
 
           {/* CQI PLANS PAGE */}
-          {page === 'cqi' && (
+          {currentPage === 'cqi' && (
             <CQIPlans
               token={session.accessToken}
               roles={roles}
@@ -418,7 +550,7 @@ export default function App() {
           )}
 
           {/* USER REGISTRATIONS PAGE */}
-          {page === 'registrations' &&
+          {currentPage === 'registrations' &&
             canReviewRegistrations && (
               <Registrations
                 token={session.accessToken}
