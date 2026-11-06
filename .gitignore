@@ -13,3 +13,4 @@ coverage/
 
 *.bak
 !backend/src/database/migrations/*.sql
+!backend/aks_facilities_import.sql
