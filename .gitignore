@@ -10,3 +10,5 @@ coverage/
 *.sql
 *.dump
 *.backup
+
+*.bak
