@@ -1253,6 +1253,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                   <div className="space-y-3">
                     {validationQueue
                       .filter((update) => update.validation_status === validationFilter)
+                      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
                       .map((update) => (
                         <div
                           key={update.id}
@@ -1296,12 +1297,16 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                                 if (progressActionId !== action.id) {
                                   openProgress(action);
                                 }
+                                window.setTimeout(() => {
+                                  document.getElementById(`progress-action-${action.id}`)
+                                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }, 150);
                               }
                             }}
                             className="mt-3 rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700"
                           >
                             {progressActionId === update.action_id
-                              ? 'Action Progress Open'
+                              ? 'View Opened Action'
                               : 'Open Action Progress'}
                           </button>
                         </div>
@@ -1382,7 +1387,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
             {!actionsLoading && actions.length === 0 && !actionsError &&
               <p className="text-sm text-slate-500">No action plans saved for this CQI plan yet.</p>}
             {actions.map((item, index) => (
-              <div key={item.id} className="space-y-3 rounded-lg border border-slate-200 p-4">
+              <div key={item.id} id={`progress-action-${item.id}`} className="scroll-mt-6 space-y-3 rounded-lg border border-slate-200 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{item.reference_no || `Action ${index + 1}`}: {item.title}</p>
