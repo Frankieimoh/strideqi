@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { canViewPlan, rolesFor, asyncRoute } from '../shared/scope.js';
+import { planChecklist, compareVersions } from '../cqi/checklist.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -36,6 +37,16 @@ async function latestInstance(client, planId) {
     WHERE v.plan_id=$1 ORDER BY i.started_at DESC,i.id DESC LIMIT 1 FOR UPDATE OF i`,[planId]);
   return q.rows[0] || null;
 }
+// Same objective order as GET /cqi/plans/:id/objectives, so "Objective 2" matches the screen.
+async function planContent(client, planId) {
+  const objectives=await client.query(`SELECT id,statement,baseline,target,unit,to_char(target_date,'YYYY-MM-DD') AS target_date,
+      feasibility_evidence,relevance_rationale
+    FROM cqi_objectives WHERE plan_id=$1 ORDER BY target_date ASC NULLS LAST,id`,[planId]);
+  const actions=await client.query(`SELECT id,objective_id,title,description,assigned_to,
+      to_char(due_date,'YYYY-MM-DD') AS due_date,status
+    FROM action_plans WHERE plan_id=$1 ORDER BY created_at,id`,[planId]);
+  return {objectives:objectives.rows,actions:actions.rows};
+}
 async function recordEvent(client, actor, event, planId, metadata={}) {
   await client.query(`INSERT INTO audit_logs(actor_id,event_code,entity_type,entity_id,metadata)
     VALUES($1,$2,'cqi_plan',$3,$4::jsonb)`,[actor,event,planId,JSON.stringify(metadata)]);
@@ -49,16 +60,40 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const {plan,error,message}=await accessPlan(c,req.params.id,req.user.id);
     if(error){await c.query('ROLLBACK');return res.status(error).json({error:message});}
     const instance=await latestInstance(c,plan.id);
-    let history=[];
-    if(instance){const r=await c.query(`SELECT a.step_order,a.action,a.comments,a.created_at,u.full_name AS actor_name
-      FROM plan_approval_actions a JOIN users u ON u.id=a.actor_id WHERE a.instance_id=$1
-      ORDER BY a.created_at,a.id`,[instance.id]);history=r.rows;}
     const steps=instance?.workflow_snapshot?.steps || [];
     const myRoles=await rolesFor(req.user.id);
     const current=steps.find(s=>s.step_order===instance?.current_step);
     const canReview=Boolean(instance?.status==='pending' && current && myRoles.some(r=>matchesRole(r,current.role_code,plan)));
+
+    // Every submission and every decision, across all versions, oldest first.
+    const versions=(await c.query(`SELECT v.id,v.version_no,v.snapshot,v.submitted_at,u.full_name AS submitted_by_name
+      FROM cqi_plan_versions v LEFT JOIN users u ON u.id=v.submitted_by
+      WHERE v.plan_id=$1 ORDER BY v.version_no`,[plan.id])).rows;
+    const actions=(await c.query(`SELECT a.step_order,a.action,a.comments,a.created_at,u.full_name AS actor_name,
+        v.version_no,i.workflow_snapshot
+      FROM plan_approval_actions a JOIN users u ON u.id=a.actor_id
+      JOIN plan_approval_instances i ON i.id=a.instance_id JOIN cqi_plan_versions v ON v.id=i.plan_version_id
+      WHERE v.plan_id=$1 ORDER BY a.created_at,a.id`,[plan.id])).rows;
+    const timeline=[
+      ...versions.map(v=>({type:'submitted',version_no:v.version_no,actor_name:v.submitted_by_name,created_at:v.submitted_at})),
+      ...actions.map(({workflow_snapshot,...a})=>({type:a.action,...a,
+        role_code:(workflow_snapshot?.steps||[]).find(s=>s.step_order===a.step_order)?.role_code||null}))
+    ].sort((x,y)=>new Date(x.created_at)-new Date(y.created_at));
+    const history=instance?timeline.filter(e=>e.version_no===instance.version_no&&e.type!=='submitted'):[];
+
+    let stage=null;
+    if(instance?.status==='pending'&&current){
+      const since=history.filter(e=>e.step_order<instance.current_step).at(-1)?.created_at||instance.started_at;
+      const due=new Date(new Date(since).getTime()+Number(current.due_days||5)*86400000);
+      stage={...current,since,due_at:due.toISOString()};
+    }
+    const latest=versions.at(-1);
+    const changes=versions.length>1?compareVersions(versions.at(-2).snapshot,latest.snapshot):[];
+    const content=await planContent(c,plan.id);
+    const checklist=planChecklist(plan,content.objectives,content.actions);
     await c.query('COMMIT');
-    res.json({approval_status:plan.approval_status,instance,steps,history,can_review:canReview});
+    res.json({approval_status:plan.approval_status,instance,steps,stage,history,timeline,
+      version_no:latest?.version_no||null,changes,checklist,can_review:canReview});
   } catch(e){await c.query('ROLLBACK');throw e;} finally{c.release();}
 }));
 
@@ -86,20 +121,21 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     if(st.rows.length!==3 || st.rows.some((s,i)=>s.role_code!==ROLE_ORDER[i]||s.step_order!==i+1)){
       await c.query('ROLLBACK');return res.status(409).json({error:'Approval workflow steps are not configured correctly'});
     }
-    const objectives=await c.query(`SELECT id,statement,baseline,target,unit,target_date,feasibility_evidence,relevance_rationale
-      FROM cqi_objectives WHERE plan_id=$1 ORDER BY id`,[plan.id]);
-    if(!objectives.rowCount){await c.query('ROLLBACK');return res.status(400).json({error:'Add at least one SMART objective before submission'});}
-    const actions=await c.query(`SELECT id,objective_id,title,description,assigned_to,due_date,status
-      FROM action_plans WHERE plan_id=$1 ORDER BY created_at,id`,[plan.id]);
+    const {objectives,actions}=await planContent(c,plan.id);
+    const checklist=planChecklist(plan,objectives,actions);
+    if(!checklist.ready){
+      await c.query('ROLLBACK');
+      return res.status(400).json({error:'This plan is not ready to submit. Fix the items on the checklist first.',checklist});
+    }
     const version=await c.query(`SELECT COALESCE(MAX(version_no),0)+1 AS n FROM cqi_plan_versions WHERE plan_id=$1`,[plan.id]);
-    const snapshot={plan:{id:plan.id,facility_id:plan.facility_id,title:plan.title,description:plan.description,program_id:plan.program_id},objectives:objectives.rows,actions:actions.rows};
+    const snapshot={plan:{id:plan.id,facility_id:plan.facility_id,title:plan.title,description:plan.description,program_id:plan.program_id},objectives,actions};
     const v=await c.query(`INSERT INTO cqi_plan_versions(plan_id,version_no,snapshot,submitted_by)
       VALUES($1,$2,$3::jsonb,$4) RETURNING id,version_no`,[plan.id,version.rows[0].n,JSON.stringify(snapshot),req.user.id]);
     await c.query(`INSERT INTO plan_approval_instances(plan_version_id,workflow_id,workflow_snapshot,current_step)
       VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,w.rows[0].id,JSON.stringify({steps:st.rows})]);
     await c.query(`UPDATE cqi_plans SET approval_status='submitted',updated_at=now() WHERE id=$1`,[plan.id]);
     await recordEvent(c,req.user.id,'cqi.plan.submitted',plan.id,{version:v.rows[0].version_no});
-    await c.query('COMMIT');res.status(201).json({message:'Plan submitted for LGA review',version:v.rows[0].version_no});
+    await c.query('COMMIT');res.status(201).json({message:v.rows[0].version_no>1?'Plan resubmitted for LGA review':'Plan submitted for LGA review',version:v.rows[0].version_no});
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }));
 

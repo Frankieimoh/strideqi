@@ -2,24 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useApi } from '../lib/api.js';
+import { STATUS, STAGE_LABELS, statusLabel } from '../lib/planStatus.js';
 
 const GUIDE_KEY = 'ecews_bridge_cqi_hide_plan_guide';
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const STATUS = {
-  draft: { label: 'Draft', group: 'draft', className: 'bg-[#edf2f0] text-[#4d6660]' },
-  revision_required: { label: 'Returned', group: 'returned', className: 'border border-[#f1d6a4] bg-[#fff4e0] text-[#8a4b08]' },
-  submitted: { label: 'In review', group: 'review', className: 'bg-[#e3edfb] text-[#1d4f91]' },
-  under_review: { label: 'In review', group: 'review', className: 'bg-[#e3edfb] text-[#1d4f91]' },
-  approved: { label: 'Approved', group: 'approved', className: 'bg-[#d9efe9] text-[#064b3e]' },
-  rejected: { label: 'Rejected', group: 'rejected', className: 'bg-[#fde8e4] text-[#8f2b1c]' }
-};
-
-const STAGE_LABELS = {
-  lga_supervisor: 'LGA CQI Supervisor',
-  state_coordinator: 'State CQI Coordinator',
-  gon_administrator: 'GON Administrator'
-};
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -345,7 +331,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                     </td>
                     <td className="px-4 py-3.5">
                       <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${status?.className ?? ''}`}>
-                        {status?.label ?? plan.approval_status}
+                        {statusLabel(plan.approval_status, { short: true })}
                       </span>
                     </td>
                     <td className={`px-4 py-3.5 ${where.warn ? 'font-semibold text-[#8a4b08]' : ''}`}>

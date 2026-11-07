@@ -2,13 +2,17 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/api.js';
 import { usePlanActions, useValidationQueue } from '../hooks/usePlanActions.js';
+import { usePlanApproval } from '../hooks/usePlanApproval.js';
+import PlanHeader from '../components/plan/PlanHeader.jsx';
+import PlanOverview from '../components/plan/PlanOverview.jsx';
+import PlanReview from '../components/plan/PlanReview.jsx';
 
 
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
 const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
 
-// Transitional page: until the plan workspace tabs are built, this page
-// handles /plans/new (mode "new") and /plans/:reference (mode "plan").
+// Handles /plans/new (mode "new") and the plan workspace at
+// /plans/:reference/:tab (mode "plan"), where tab is one of PLAN_TABS.
 export default function CQIPlans({
   token,
   roles = [],
@@ -16,6 +20,7 @@ export default function CQIPlans({
   onSessionExpired,
   mode,
   openReference,
+  tab = 'overview',
   onPlanCreated
 }) {
   const canEditPlan = (plan) => {
@@ -76,7 +81,6 @@ export default function CQIPlans({
 
 
 
-  const [plans, setPlans] = useState([]);
 
   const [templates, setTemplates] = useState([]);
 
@@ -93,7 +97,9 @@ export default function CQIPlans({
   });
 
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [actionSection, setActionSection] = useState('report');
+  const [progressSection, setProgressSection] = useState('report');
+  // The Action Plans tab manages activities; the Progress tab reports and validates.
+  const actionSection = tab === 'actions' ? 'manage' : progressSection;
 
   const [objective, setObjective] = useState({
 
@@ -171,6 +177,65 @@ export default function CQIPlans({
     actionSection === 'validate' && canReviewSelectedPlan && !actionsLoading
   );
 
+  const { approval, approvalError, reloadApproval } = usePlanApproval(api, selectedPlan?.id ?? null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  // Reloads the plan's row (status, counts, progress) after a change.
+  async function refreshSelectedPlan() {
+    const data = await api('/cqi/plans');
+    const fresh = data.find((plan) => plan.id === selectedPlan?.id);
+    if (fresh) setSelectedPlan(fresh);
+    reloadApproval();
+  }
+
+  async function saveDescription(description) {
+    await api(`/cqi/plans/${selectedPlan.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title: selectedPlan.title, description })
+    });
+    await refreshSelectedPlan();
+  }
+
+  async function submitPlan() {
+    setSubmitting(true);
+    setSubmitError('');
+    setMessage('');
+    try {
+      const result = await api(`/cqi/plans/${selectedPlan.id}/submit`, { method: 'POST', body: JSON.stringify({}) });
+      setMessage(result.message);
+      await refreshSelectedPlan();
+    } catch (err) {
+      setSubmitError(err.message);
+      reloadApproval();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function decide(action, comments) {
+    const result = await api(`/cqi/plans/${selectedPlan.id}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ action, comments })
+    });
+    setMessage({
+      approve: result.approval_status === 'approved' ? 'Plan approved. The team can now report progress.' : 'Approved and sent to the next reviewer.',
+      request_revision: 'Returned to the Focal Person for revision.',
+      reject: 'Plan rejected.'
+    }[action]);
+    await refreshSelectedPlan();
+  }
+
+  const planBase = selectedPlan ? `/plans/${encodeURIComponent(selectedPlan.reference_no)}` : '/plans';
+  const commentCount = (approval?.timeline || []).filter((event) => event.comments).length;
+  const planTabs = [
+    { path: `${planBase}/overview`, label: 'Overview' },
+    { path: `${planBase}/objectives`, label: 'SMART Objectives', count: savedObjectives.length },
+    { path: `${planBase}/actions`, label: 'Action Plans', count: actions.length },
+    { path: `${planBase}/progress`, label: 'Progress' },
+    { path: `${planBase}/review`, label: 'Review & Approval', count: commentCount || null }
+  ];
+
   const blankObjective = () => ({ statement: '', baseline: '', target: '', unit: 'Percent', target_date: '', feasibility_evidence: '', relevance_rationale: '' });
 
   function startNewObjective() {
@@ -210,13 +275,6 @@ export default function CQIPlans({
     return () => { active = false; };
   }, [selectedPlan?.id, api]);
 
-  async function loadPlans() {
-
-    const data = await api('/cqi/plans');
-
-    setPlans(data);
-
-  }
 
   useEffect(() => {
 
@@ -241,7 +299,6 @@ export default function CQIPlans({
 
       setFacilities(facilityData);
 
-      setPlans(planData);
 
       setTemplates(templateData);
 
@@ -345,8 +402,6 @@ export default function CQIPlans({
         description: '',
 
       });
-
-      await loadPlans();
 
     } catch (err) {
 
@@ -587,14 +642,12 @@ export default function CQIPlans({
           ← All CQI plans
         </Link>
 
-        <h2 className="text-2xl font-bold">
-          {mode === 'new' ? 'New CQI Plan' : selectedPlan?.title || 'CQI Plan'}
-        </h2>
-
-        {mode === 'plan' && selectedPlan && (
-          <p className="text-sm font-semibold tracking-wide text-[#087f73]">
-            {selectedPlan.reference_no} · {selectedPlan.facility_name}
-          </p>
+        {mode === 'plan' && selectedPlan ? (
+          <PlanHeader plan={selectedPlan} approval={approval} tabs={planTabs} />
+        ) : (
+          <h2 className="text-2xl font-bold">
+            {mode === 'new' ? 'New CQI Plan' : 'CQI Plan'}
+          </h2>
         )}
 
       </div>
@@ -617,6 +670,30 @@ export default function CQIPlans({
 
         </div>
 
+      )}
+
+      {selectedPlan && approvalError && (
+        <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">{approvalError}</div>
+      )}
+
+      {selectedPlan && tab === 'overview' && (
+        <PlanOverview
+          plan={selectedPlan}
+          approval={approval}
+          objectivesCount={savedObjectives.length}
+          actions={actions}
+          canEdit={canEditPlan(selectedPlan)}
+          canSubmit={canEditPlan(selectedPlan)}
+          reviewPath={`${planBase}/review`}
+          onSaveDescription={saveDescription}
+          onSubmit={submitPlan}
+          submitting={submitting}
+          submitError={submitError}
+        />
+      )}
+
+      {selectedPlan && tab === 'review' && (
+        <PlanReview plan={selectedPlan} approval={approval} onDecide={decide} />
       )}
 
       {canCreatePlans && mode === 'new' && (
@@ -742,7 +819,7 @@ export default function CQIPlans({
       </form>
       )}
 
-      {selectedPlan && (
+      {selectedPlan && tab === 'objectives' && (
 
         <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
 
@@ -750,13 +827,13 @@ export default function CQIPlans({
 
             <h3 className="text-lg font-semibold">
 
-              {editingObjectiveId ? 'Edit SMART Objective' : 'SMART Objective'}: {selectedPlan.title}
+              {editingObjectiveId ? 'Edit SMART Objective' : 'SMART Objectives'}
 
             </h3>
 
             <p className="text-sm text-slate-500">
 
-              Plan status: {selectedPlan.approval_status}
+              Specific, measurable, achievable, relevant and time-bound. Each one needs a baseline and a target date.
 
             </p>
 
@@ -1022,27 +1099,31 @@ export default function CQIPlans({
       )}
 
 
-      {selectedPlan && (
+      {selectedPlan && (tab === 'actions' || tab === 'progress') && (
         <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <div>
-            <h3 className="text-lg font-semibold">Action Plans and Progress Tracking</h3>
-            <p className="text-sm text-slate-500">CQI Plan: {selectedPlan.title} ({selectedPlan.reference_no || "Reference pending"})</p>
-            <p className="text-sm text-slate-500">Link improvement activities to SMART objectives and track implementation.</p>
+            <h3 className="text-lg font-semibold">{tab === 'actions' ? 'Action Plans' : 'Progress'}</h3>
+            <p className="text-sm text-slate-500">
+              {tab === 'actions'
+                ? 'The activities that will reach each SMART objective, with an owner and a due date.'
+                : 'Team members report progress on their activities. The Focal Person validates each report before it counts.'}
+            </p>
           </div>
 
-          <div aria-label="Action plan sections" className="grid gap-3 sm:grid-cols-3">
+          {tab === 'progress' && (
+          <div aria-label="Progress sections" className="grid gap-3 sm:grid-cols-2">
             {[
               ['manage', 'Action Management', 'Create and manage activities'],
               ['report', 'Progress Reporting', 'Submit and view updates'],
               ['validate', 'Progress Validation', 'Review submitted updates'],
-            ].filter(([key]) => key !== 'validate' || canReviewProgress(selectedPlan))
+            ].filter(([key]) => key !== 'manage' && (key !== 'validate' || canReviewProgress(selectedPlan)))
               .map(([key, label, description]) => (
                 <button
                   key={key}
                   type="button"
                   aria-pressed={actionSection === key}
                   onClick={() => {
-                    setActionSection(key);
+                    setProgressSection(key);
                     setProgressActionId(null);
                   }}
                   className={`rounded-xl border p-4 text-left transition-colors ${
@@ -1056,6 +1137,7 @@ export default function CQIPlans({
                 </button>
               ))}
           </div>
+          )}
           {actionSection === 'validate' && canReviewProgress(selectedPlan) && (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div>
@@ -1427,78 +1509,6 @@ export default function CQIPlans({
             ))}
           </div>
         </section>
-      )}
-
-      {!mode && (
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-
-        <h3 className="mb-4 text-lg font-semibold">Existing CQI Plans</h3>
-
-        {plans.length === 0 ? (
-
-          <p className="text-slate-500">No accessible CQI plans found.</p>
-
-        ) : (
-
-          <div className="space-y-3">
-
-            {plans.map((plan) => (
-
-              <div
-
-                key={plan.id}
-
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4"
-
-              >
-
-                <div>
-
-                  <p className="font-medium">{plan.title}</p>
-                  <p className="text-xs font-semibold text-blue-700">{plan.reference_no || "Reference pending"}</p>
-
-                  <p className="text-sm text-slate-500">
-
-                    Status: {plan.approval_status}
-
-                  </p>
-
-                </div>
-
-                <button
-
-                    type="button"
-
-                    onClick={() => {
-                      setSavedObjectives([]);
-                      setObjectivesError('');
-                      setObjectivesLoading(true);
-                      setActionsError('');
-                      setActionMessage('');
-                      setActionForm(blankAction());
-                      setEditingActionId(null);
-                      setProgressActionId(null);
-                      setProgressHistory([]);
-                      setSelectedPlan(plan);
-                      startNewObjective();
-                    }}
-                    className="rounded-lg bg-blue-50 px-4 py-2 text-sm text-blue-700"
-
-                  >
-
-                    {canEditPlan(plan) ? 'View / Add Objectives' : 'View Objectives'}
-
-                  </button>
-
-              </div>
-
-            ))}
-
-          </div>
-
-        )}
-
-      </section>
       )}
 
     </div>

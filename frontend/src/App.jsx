@@ -23,15 +23,21 @@ import Register from './pages/Register';
 import Geography from './pages/Geography';
 import CQIPlans from './pages/CQIPlans';
 import PlansList from './pages/PlansList';
+import { PLAN_TABS } from './lib/planStatus.js';
 import Registrations from './pages/Registrations';
 import { API_BASE } from './lib/api.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
-// Opens one plan by its reference, e.g. /plans/CQI-AK-2026-00006. The key
-// makes the page start fresh when moving from one plan to another.
+// Opens one plan by its reference and tab, e.g. /plans/CQI-AK-2026-00006/review.
+// The key makes the page start fresh when moving from one plan to another, while
+// switching tabs keeps the loaded plan.
 function PlanRoute(props) {
-  const { reference } = useParams();
-  return <CQIPlans key={reference} {...props} mode="plan" openReference={reference} />;
+  const { reference, '*': rest = '' } = useParams();
+  const tab = rest.split('/')[0];
+  if (!PLAN_TABS.includes(tab)) {
+    return <Navigate to={`/plans/${encodeURIComponent(reference)}/overview`} replace />;
+  }
+  return <CQIPlans key={reference} {...props} mode="plan" openReference={reference} tab={tab} />;
 }
 
 // ============================================
