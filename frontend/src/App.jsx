@@ -24,6 +24,7 @@ import Geography from './pages/Geography';
 import CQIPlans from './pages/CQIPlans';
 import Registrations from './pages/Registrations';
 import { API_BASE } from './lib/api.js';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 // ============================================
 // ROLE LABELS
@@ -160,13 +161,10 @@ export default function App() {
     };
   }, [verificationAttempt]);
   const [authPage, setAuthPage] = useState('login');
-  const [page, setPage] = useState(() => {
-    const savedPage = sessionStorage.getItem('ecews_bridge_cqi_page');
-
-    return ['dashboard', 'geography', 'cqi', 'registrations'].includes(savedPage)
-      ? savedPage
-      : 'dashboard';
-  });
+  // The current page comes from the web address, so every page can be
+  // bookmarked, refreshed and opened from a link (e.g. a notification).
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(false);
@@ -192,9 +190,7 @@ export default function App() {
 
   const handleLogout = useCallback(() => {
     sessionStorage.removeItem('ecews_bridge_cqi_session');
-    sessionStorage.removeItem('ecews_bridge_cqi_page');
     setSession(null);
-    setPage('dashboard');
     setAccountOpen(false);
     setMobileSidebarOpen(false);
   }, []);
@@ -366,8 +362,8 @@ export default function App() {
             'ecews_bridge_cqi_session',
             JSON.stringify(data)
           );
-          sessionStorage.removeItem('ecews_bridge_cqi_page');
-          setPage('dashboard');
+          // Stay on the address the user asked for, so a link opened
+          // before signing in still lands on the right page.
           setSession(data);
           setAuthPage('login');
         }}
@@ -417,16 +413,19 @@ export default function App() {
   const navigation = [
     {
       id: 'dashboard',
+      path: '/dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard
     },
     {
       id: 'geography',
+      path: '/geography',
       label: 'Geography',
       icon: MapPinned
     },
     {
       id: 'cqi',
+      path: '/plans',
       label: 'CQI Plans',
       icon: ClipboardList
     },
@@ -434,6 +433,7 @@ export default function App() {
       ? [
           {
             id: 'registrations',
+            path: '/registrations',
             label: 'User Registrations',
             icon: UserRoundCheck
           }
@@ -443,18 +443,16 @@ export default function App() {
 
   const activePage =
     navigation.find(
-      (item) => item.id === page
+      (item) =>
+        location.pathname === item.path ||
+        location.pathname.startsWith(`${item.path}/`)
     ) || navigation[0];
 
-  const currentPage = activePage.id;
-
   function navigateTo(pageId) {
-    if (!navigation.some((item) => item.id === pageId)) {
-      return;
-    }
+    const item = navigation.find((entry) => entry.id === pageId);
+    if (!item) return;
 
-    sessionStorage.setItem('ecews_bridge_cqi_page', pageId);
-    setPage(pageId);
+    navigate(item.path);
     setMobileSidebarOpen(false);
     setAccountOpen(false);
   }
@@ -521,43 +519,63 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-[1600px] px-4 py-6 md:px-8 md:py-8">
 
-          {currentPage === 'dashboard' && (
-            <Dashboard
-              user={user}
-              roleLabel={roleLabel}
-              locationLabel={getLocationLabel(primaryAssignment)}
-              token={session.accessToken}
-              roles={roles}
-              onSessionExpired={handleLogout}
-            />
-          )}
-          {/* GEOGRAPHY PAGE */}
-          {currentPage === 'geography' && (
-            <Geography
-              token={session.accessToken}
-              onSessionExpired={handleLogout}
-            />
-          )}
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-          {/* CQI PLANS PAGE */}
-          {currentPage === 'cqi' && (
-            <CQIPlans
-              token={session.accessToken}
-              roles={roles}
-              currentUserId={user.id}
-              onSessionExpired={handleLogout}
+            <Route
+              path="/dashboard"
+              element={
+                <Dashboard
+                  user={user}
+                  roleLabel={roleLabel}
+                  locationLabel={getLocationLabel(primaryAssignment)}
+                  token={session.accessToken}
+                  roles={roles}
+                  onSessionExpired={handleLogout}
+                />
+              }
             />
-          )}
 
-          {/* USER REGISTRATIONS PAGE */}
-          {currentPage === 'registrations' &&
-            canReviewRegistrations && (
-              <Registrations
-                token={session.accessToken}
-                onSessionExpired={handleLogout}
-                isSuperAdmin={isSuperAdmin}
-              />
-            )}
+            <Route
+              path="/geography"
+              element={
+                <Geography
+                  token={session.accessToken}
+                  onSessionExpired={handleLogout}
+                />
+              }
+            />
+
+            {/* /plans/* also covers the plan workspace addresses added next */}
+            <Route
+              path="/plans/*"
+              element={
+                <CQIPlans
+                  token={session.accessToken}
+                  roles={roles}
+                  currentUserId={user.id}
+                  onSessionExpired={handleLogout}
+                />
+              }
+            />
+
+            <Route
+              path="/registrations"
+              element={
+                canReviewRegistrations ? (
+                  <Registrations
+                    token={session.accessToken}
+                    onSessionExpired={handleLogout}
+                    isSuperAdmin={isSuperAdmin}
+                  />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
+              }
+            />
+
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
 
         </main>
 
