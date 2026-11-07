@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../lib/api.js';
+import { usePlanActions, useValidationQueue } from '../hooks/usePlanActions.js';
 
 
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
@@ -116,10 +117,8 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
     title: '', description: '', objective_id: '', assigned_to: '',
     due_date: '', status: 'pending',
   });
-  const [actions, setActions] = useState([]);
-  const [assignees, setAssignees] = useState([]);
-  const [assigneesError, setAssigneesError] = useState('');
-  const [actionsLoading, setActionsLoading] = useState(false);
+  // Errors from adding, editing or reviewing activities. Errors from
+  // loading them come from usePlanActions as actionsLoadError.
   const [actionsError, setActionsError] = useState('');
   const [actionForm, setActionForm] = useState(blankAction);
   const [editingActionId, setEditingActionId] = useState(null);
@@ -130,9 +129,6 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
   const [progressHistory, setProgressHistory] = useState([]);
   const [progressLoading, setProgressLoading] = useState(false);
   const [reviewFeedback, setReviewFeedback] = useState({});
-  const [validationQueue, setValidationQueue] = useState([]);
-  const [validationQueueLoading, setValidationQueueLoading] = useState(false);
-  const [validationQueueError, setValidationQueueError] = useState('');
   const [validationFilter, setValidationFilter] = useState('pending');
   const actionStatuses = ['pending', 'in_progress', 'completed', 'blocked', 'cancelled'];
   const prettyStatus = (value) => String(value || 'pending').replaceAll('_', ' ');
@@ -144,6 +140,27 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
   const [busy, setBusy] = useState(false);
 
   const api = useApi(token, onSessionExpired);
+
+  const {
+    actions,
+    actionsLoadError,
+    actionsLoading,
+    assignees,
+    assigneesError,
+    refreshActions
+  } = usePlanActions(api, selectedPlan?.id ?? null);
+
+  const canReviewSelectedPlan = canReviewProgress(selectedPlan);
+
+  const {
+    validationQueue,
+    validationQueueLoading,
+    validationQueueError
+  } = useValidationQueue(
+    api,
+    actions,
+    actionSection === 'validate' && canReviewSelectedPlan && !actionsLoading
+  );
 
   const blankObjective = () => ({ statement: '', baseline: '', target: '', unit: 'Percent', target_date: '', feasibility_evidence: '', relevance_rationale: '' });
 
@@ -325,16 +342,12 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
       setSavedObjectives([]);
       setObjectivesError('');
       setObjectivesLoading(true);
-      setActions([]);
       setActionsError('');
       setActionMessage('');
-      setAssignees([]);
-      setAssigneesError('');
       setActionForm(blankAction());
       setEditingActionId(null);
       setProgressActionId(null);
       setProgressHistory([]);
-      setActionsLoading(true);
       setSelectedPlan(created);
       setObjectiveSaved(false);
       setObjective(blankObjective());
@@ -437,93 +450,6 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
   }
 
-
-  useEffect(() => {
-    setActions([]);
-    setActionsError('');
-    setAssignees([]);
-    setAssigneesError('');
-
-    if (!selectedPlan?.id) {
-      setActionsLoading(false);
-      return;
-    }
-
-    setActionsLoading(true);
-
-    let active = true;
-    api(`/cqi/plans/${selectedPlan.id}/assignees`)
-      .then((data) => { if (active) setAssignees(Array.isArray(data) ? data : []); })
-      .catch((err) => { if (active) setAssigneesError(err.message); });
-    api(`/cqi/plans/${selectedPlan.id}/actions`)
-      .then((data) => { if (active) setActions(Array.isArray(data) ? data : []); })
-      .catch((err) => { if (active) setActionsError(err.message); })
-      .finally(() => { if (active) setActionsLoading(false); });
-    return () => { active = false; };
-  }, [selectedPlan?.id, api]);
-
-  useEffect(() => {
-    if (
-      actionSection !== 'validate' ||
-      !selectedPlan?.id ||
-      !canReviewProgress(selectedPlan) ||
-      actionsLoading
-    ) {
-      setValidationQueue([]);
-      setValidationQueueLoading(false);
-      setValidationQueueError('');
-      return;
-    }
-
-    let active = true;
-    setValidationQueue([]);
-    setValidationQueueLoading(true);
-    setValidationQueueError('');
-
-    async function loadValidationQueue() {
-      try {
-        const histories = await Promise.all(
-          actions.map(async (action) => {
-            const updates = await api(`/cqi/actions/${action.id}/updates`);
-            if (!Array.isArray(updates)) {
-              throw new Error('Invalid progress history response.');
-            }
-            return updates.map((update) => ({
-              ...update,
-              action_id: action.id,
-              action_reference_no: action.reference_no,
-              action_title: action.title,
-            }));
-          })
-        );
-
-        if (active) {
-          setValidationQueue(histories.flat());
-        }
-      } catch (err) {
-        if (active) {
-          setValidationQueue([]);
-          setValidationQueueError(err.message);
-        }
-      } finally {
-        if (active) {
-          setValidationQueueLoading(false);
-        }
-      }
-    }
-
-    loadValidationQueue();
-
-    return () => {
-      active = false;
-    };
-  }, [actionSection, selectedPlan?.id, actions, actionsLoading, api]);
-
-  async function refreshActions() {
-    if (!selectedPlan?.id) return;
-    const data = await api(`/cqi/plans/${selectedPlan.id}/actions`);
-    setActions(Array.isArray(data) ? data : []);
-  }
 
   function editAction(item) {
     setEditingActionId(item.id);
@@ -1287,7 +1213,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
             </div>
           )}
 
-          {actionsError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError}</p>}
+          {(actionsError || actionsLoadError) && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError || actionsLoadError}</p>}
           {actionMessage && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{actionMessage}</p>}
 
           {actionSection === "manage" && canEditPlan(selectedPlan) && (
@@ -1354,7 +1280,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
           <div className="space-y-3">
             <h4 className="font-semibold">Saved Action Plans ({actions.length})</h4>
             {actionsLoading && <p className="text-sm text-slate-500">Loading action plans...</p>}
-            {!actionsLoading && actions.length === 0 && !actionsError &&
+            {!actionsLoading && actions.length === 0 && !actionsError && !actionsLoadError &&
               <p className="text-sm text-slate-500">No action plans saved for this CQI plan yet.</p>}
             {actions.map((item, index) => (
               <div key={item.id} id={`progress-action-${item.id}`} className="scroll-mt-6 space-y-3 rounded-lg border border-slate-200 p-4">
@@ -1574,16 +1500,12 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
                       setSavedObjectives([]);
                       setObjectivesError('');
                       setObjectivesLoading(true);
-                      setActions([]);
                       setActionsError('');
                       setActionMessage('');
-                      setAssignees([]);
-                      setAssigneesError('');
                       setActionForm(blankAction());
                       setEditingActionId(null);
                       setProgressActionId(null);
                       setProgressHistory([]);
-                      setActionsLoading(true);
                       setSelectedPlan(plan);
                       startNewObjective();
                     }}
