@@ -1449,4 +1449,111 @@ router.patch(
     }
   })
 );
+// =====================================================
+// DELETE (draft and returned plans only)
+// =====================================================
+// Edit access (checkPlanAccess with write) already limits these to the plan's
+// Focal Person while the plan is a draft or returned. Deleting never removes
+// history: an objective with activities, or an activity with progress
+// reports, is refused with a message saying what to do instead.
+
+router.delete('/objectives/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.sendStatus(400);
+  }
+
+  const c = await pool.connect();
+
+  try {
+    await c.query('BEGIN');
+
+    const found = await c.query('SELECT id, plan_id, statement FROM cqi_objectives WHERE id = $1', [req.params.id]);
+
+    if (!found.rowCount) {
+      await c.query('ROLLBACK');
+      return res.sendStatus(404);
+    }
+
+    const plan = await getPlan(found.rows[0].plan_id, c, true);
+
+    if (!await checkPlanAccess(req, res, plan, true)) {
+      await c.query('ROLLBACK');
+      return;
+    }
+
+    const linked = await c.query('SELECT count(*)::int AS n FROM action_plans WHERE objective_id = $1', [req.params.id]);
+
+    if (linked.rows[0].n > 0) {
+      await c.query('ROLLBACK');
+      const n = linked.rows[0].n;
+      return res.status(409).json({
+        error: `This objective has ${n} ${n === 1 ? 'activity' : 'activities'}. Move ${n === 1 ? 'it' : 'them'} to another objective or delete ${n === 1 ? 'it' : 'them'} first.`
+      });
+    }
+
+    await c.query('DELETE FROM cqi_objectives WHERE id = $1', [req.params.id]);
+    await c.query(
+      `INSERT INTO audit_logs(actor_id, event_code, entity_type, entity_id, metadata)
+       VALUES ($1, 'cqi.objective.deleted', 'cqi_plan', $2, $3::jsonb)`,
+      [req.user.id, plan.id, JSON.stringify({ objective_id: req.params.id, statement: found.rows[0].statement })]
+    );
+    await c.query('COMMIT');
+    return res.sendStatus(204);
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
+
+router.delete('/actions/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.sendStatus(400);
+  }
+
+  const c = await pool.connect();
+
+  try {
+    await c.query('BEGIN');
+
+    const action = await getAction(req.params.id, c);
+
+    if (!action) {
+      await c.query('ROLLBACK');
+      return res.sendStatus(404);
+    }
+
+    const plan = await getPlan(action.plan_id, c, true);
+
+    if (!await checkPlanAccess(req, res, plan, true)) {
+      await c.query('ROLLBACK');
+      return;
+    }
+
+    const updates = await c.query('SELECT count(*)::int AS n FROM action_updates WHERE action_plan_id = $1', [action.id]);
+
+    if (updates.rows[0].n > 0) {
+      await c.query('ROLLBACK');
+      return res.status(409).json({
+        error: 'This activity has progress reports, so it cannot be deleted. Set its status to cancelled instead.'
+      });
+    }
+
+    await c.query('DELETE FROM action_plans WHERE id = $1', [action.id]);
+    await c.query(
+      `INSERT INTO audit_logs(actor_id, event_code, entity_type, entity_id, metadata)
+       VALUES ($1, 'cqi.action.deleted', 'cqi_plan', $2, $3::jsonb)`,
+      [req.user.id, plan.id, JSON.stringify({ action_id: action.id, reference_no: action.reference_no, title: action.title })]
+    );
+    await c.query('COMMIT');
+    return res.sendStatus(204);
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
+
 export default router;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Circle, Lightbulb, Plus, Pencil, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Lightbulb, Plus, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { SMART_CRITERIA, smartCheck, formatValue, formatLongDate } from '../../lib/smart.js';
 import { coachObjective } from '../../lib/smartCoach.js';
 
@@ -270,7 +270,24 @@ function CoachSummary({ item, planTitle }) {
   );
 }
 
-function ObjectiveCard({ item, index, activityCount, actionsPath, canEdit, onEdit, planTitle }) {
+function ObjectiveCard({ api, item, index, activityCount, actionsPath, canEdit, onEdit, onDeleted, planTitle }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function remove() {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/cqi/objectives/${item.id}`, { method: 'DELETE' });
+      onDeleted(`Objective ${index + 1} deleted.`);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
+
   const baseline = formatValue(item.baseline, item.unit);
   const target = formatValue(item.target, item.unit);
   const date = formatLongDate(item.target_date);
@@ -281,13 +298,29 @@ function ObjectiveCard({ item, index, activityCount, actionsPath, canEdit, onEdi
           <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">Objective {index + 1}</p>
           <SmartBadges checks={item.smart_review?.checks} />
         </div>
-        {canEdit && (
-          <button type="button" onClick={onEdit} aria-label={`Edit objective ${index + 1}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]">
-            <Pencil aria-hidden="true" className="h-3.5 w-3.5" /> Edit
-          </button>
+        {canEdit && !confirming && (
+          <div className="flex gap-2">
+            <button type="button" onClick={onEdit} aria-label={`Edit objective ${index + 1}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]">
+              <Pencil aria-hidden="true" className="h-3.5 w-3.5" /> Edit
+            </button>
+            <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete objective ${index + 1}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold text-[#8f2b1c] hover:bg-[#fdf3f1]">
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Delete
+            </button>
+          </div>
         )}
       </div>
+      {confirming && (
+        <div role="alertdialog" aria-label={`Delete objective ${index + 1}?`} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-[#fdf3f1] p-3 text-sm">
+          <span className="text-[#8f2b1c]">Delete this objective? This cannot be undone.</span>
+          <button type="button" disabled={busy} onClick={remove} className="rounded-lg bg-[#a33a28] px-3 py-1.5 font-semibold text-white disabled:opacity-60">
+            {busy ? 'Deleting…' : 'Yes, delete'}
+          </button>
+          <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded-lg border border-[#c9d8d4] bg-white px-3 py-1.5 font-semibold text-[#2e4a44]">Cancel</button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       <p className="mt-2 whitespace-pre-wrap font-semibold text-[#17322d]">{item.statement}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#2e4a44]">
         <span>
@@ -372,6 +405,8 @@ export default function ObjectivesTab({ api, plan, objectives, loading, error, a
           actionsPath={actionsPath}
           canEdit={canEdit && editing === null}
           onEdit={() => open(item.id)}
+          onDeleted={(text) => { setMessage(text); onSaved(null, false); }}
+          api={api}
           planTitle={plan.title}
         />
       )))}
