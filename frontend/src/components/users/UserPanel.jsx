@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import GeoPicker from './GeoPicker.jsx';
+import AdminCredentials from './AdminCredentials.jsx';
 import MoveRequestForm from './MoveRequestForm.jsx';
 import { ROLE_LABELS, assignableRoles, scopesFor, SCOPE_WORD } from '../../lib/roles.js';
 
@@ -222,6 +223,8 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
           <span className="text-xs text-[#65857e]">Every decision is recorded.</span>
         </div>
       )}
+
+      {user.can_manage && editing === null && !mode && <AdminCredentials api={api} user={user} onDone={onDone} />}
 
       {!pending && history.length > 0 && (
         <div>

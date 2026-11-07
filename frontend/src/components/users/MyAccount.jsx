@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import MoveRequestForm from './MoveRequestForm.jsx';
 
@@ -66,7 +67,7 @@ export default function MyAccount({ api }) {
 
       <section aria-labelledby="profile-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="profile-title" className="text-base font-semibold text-[#17322d]">My profile</h2>
+          <h2 id="profile-title" className="text-base font-semibold text-[#17322d]">Personal details</h2>
           <p className="text-sm text-[#4d6660]">Your role and place are set by the State CQI Coordinator.</p>
         </div>
         <form onSubmit={savePhone} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -89,9 +90,9 @@ export default function MyAccount({ api }) {
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
             <button type="submit" className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60]">Save phone number</button>
             {!open && !requesting && (
-              <button type="button" onClick={() => { setRequesting(true); setMessage(''); }} className="rounded-lg border border-[#087f73] bg-white px-4 py-2 text-sm font-semibold text-[#087f73]">Request a move</button>
+              <button type="button" onClick={() => { setRequesting(true); setMessage(''); }} className="inline-flex items-center rounded-lg border border-[#087f73] bg-white px-4 py-2 text-sm font-semibold text-[#087f73] hover:bg-[#f3f7f6]">Request a move</button>
             )}
-            <span className="text-xs text-[#65857e]">To change your email address, ask your State CQI Coordinator.</span>
+            <Link to="/account" className="inline-flex items-center rounded-lg border border-[#087f73] bg-white px-4 py-2 text-sm font-semibold text-[#087f73] hover:bg-[#f3f7f6]">Change email or password</Link>
           </div>
         </form>
 

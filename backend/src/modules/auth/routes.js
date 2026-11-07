@@ -10,7 +10,8 @@ import {
   listRegistrationLgas,
   listRegistrationFacilities,
   registerUser,
-  answerClarification
+  answerClarification,
+  replaceTemporaryPassword
 } from './controller.js';
 
 const router = Router();
@@ -38,6 +39,18 @@ router.post(
     legacyHeaders: false
   }),
   answerClarification
+);
+
+// REPLACE A TEMPORARY PASSWORD FROM AN ADMINISTRATOR
+router.post(
+  '/password/replace-temporary',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false
+  }),
+  replaceTemporaryPassword
 );
 
 // CURRENT AUTHENTICATED USER

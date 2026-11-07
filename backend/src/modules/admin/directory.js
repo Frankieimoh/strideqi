@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { SUPER_ADMIN_ONLY_ROLES } from '../shared/permissions.js';
+import { emailInUse, setPassword, temporaryPassword } from '../shared/credentials.js';
 import {
   ROLE_LABELS, adminScope, isAdmin, managesState, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL,
   PAGE_SIZES, notify, audit
@@ -151,7 +152,11 @@ router.get('/users/overview', async (req, res, next) => {
       [scope.national, [...scope.states], stateFilter]
     );
     const stateIds = states.rows.map((s) => s.id);
-    const vis = [scope.national, [...scope.states]];
+    // With a state chosen, every count (tiles, By LGA, By role) covers that state only.
+    const vis = stateFilter ? [false, stateIds] : [scope.national, [...scope.states]];
+    const allStates = stateFilter
+      ? (await pool.query(`SELECT id, name FROM states WHERE is_active = true AND ($1::boolean OR id = ANY($2::uuid[])) ORDER BY name`, [scope.national, [...scope.states]])).rows
+      : states.rows;
     const counts = await pool.query(
       `SELECT u.account_status, count(*)::int AS n FROM users u WHERE ${VISIBLE_SQL} GROUP BY 1`, vis);
     const count = (s) => counts.rows.find((r) => r.account_status === s)?.n || 0;
@@ -182,7 +187,7 @@ router.get('/users/overview', async (req, res, next) => {
        WHERE u.account_status = 'approved' AND ($1::boolean OR ${ASSIGNMENT_STATE_SQL} = ANY($2::uuid[]))
        ORDER BY u.full_name`, vis);
     const byRole = Object.keys(ROLE_LABELS)
-      .filter((code) => scope.national || !['super_admin', 'national_admin'].includes(code))
+      .filter((code) => (scope.national && !stateFilter) || !['super_admin', 'national_admin'].includes(code))
       .map((code) => {
         const names = [...new Set(roles.rows.filter((r) => r.code === code).map((r) => r.full_name))];
         return { code, label: ROLE_LABELS[code], count: names.length, names: names.slice(0, 8), more: Math.max(0, names.length - 8) };
@@ -190,7 +195,8 @@ router.get('/users/overview', async (req, res, next) => {
 
     const withoutSupervisor = lgas.rows.filter((l) => !l.supervisors.length).length;
     res.json({
-      states: states.rows,
+      states: allStates,
+      selectedStateId: stateFilter,
       tiles: { active: count('approved'), pending: count('pending'), suspended: count('suspended'), lgas_without_supervisor: withoutSupervisor, lgas_total: lgas.rows.length },
       byLga: lgas.rows,
       byRole
@@ -326,5 +332,81 @@ router.post('/registrations/:id/clarify', async (req, res, next) => {
     client.release();
   }
 });
+
+// Locks the user row and checks this administrator may change the account.
+// Sends the refusal and returns null when not.
+async function managedUser(client, req, res) {
+  const scope = await adminScope(client, req.user.id);
+  if (!isAdmin(scope)) {
+    res.status(403).json({ error: 'Only the Super Administrator and State CQI Coordinators manage users.' });
+    return null;
+  }
+  await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.params.id]);
+  const user = await loadUser(client, scope, req.user.id, req.params.id);
+  if (!user) {
+    res.status(404).json({ error: 'User not found in your scope' });
+    return null;
+  }
+  if (!user.can_manage) {
+    res.status(403).json({ error: user.id === req.user.id ? 'Change your own sign-in details from your account menu.' : 'Only the Super Administrator can change this account.' });
+    return null;
+  }
+  return user;
+}
+
+async function inTransaction(req, res, next, work) {
+  if (!uuid.safeParse(req.params.id).success) return res.status(400).json({ error: 'Invalid user ID' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const done = await work(client);
+    await client.query(done ? 'COMMIT' : 'ROLLBACK');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+}
+
+// Correct a user's email address (a typo at registration, a new work address).
+const emailBody = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(254),
+  reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(2000)
+}).strict();
+
+router.put('/users/:id/email', (req, res, next) => inTransaction(req, res, next, async (client) => {
+  const p = emailBody.safeParse(req.body);
+  if (!p.success) { res.status(400).json({ error: p.error.issues[0]?.message || 'Check the email address' }); return false; }
+  const user = await managedUser(client, req, res);
+  if (!user) return false;
+  if (user.email.toLowerCase() === p.data.email.toLowerCase()) { res.status(400).json({ error: 'That is already their email address.' }); return false; }
+  if (await emailInUse(client, p.data.email, user.id)) { res.status(409).json({ error: 'Another account already uses that email address.' }); return false; }
+  await client.query('UPDATE users SET email = $2, email_verified_at = NULL, updated_at = now() WHERE id = $1', [user.id, p.data.email]);
+  await audit(client, req.user.id, 'email_changed', 'user', user.id, { via: 'administrator', from: user.email, to: p.data.email, reason: p.data.reason });
+  await notify(client, user.id, 'email_changed', 'Email address changed', `Your sign-in email is now ${p.data.email}.`, '/account');
+  res.json({ message: `${user.full_name} now signs in with ${p.data.email}.` });
+  return true;
+}));
+
+// Issue a one-time temporary password, for someone who forgot theirs.
+// The administrator passes it on; the user must replace it at the next sign-in.
+// Their open sessions end. The temporary password is shown once and never stored in plain text.
+router.post('/users/:id/reset-password', (req, res, next) => inTransaction(req, res, next, async (client) => {
+  const p = reasonBody.safeParse(req.body);
+  if (!p.success) { res.status(400).json({ error: p.error.issues[0]?.message || 'A reason is required' }); return false; }
+  const user = await managedUser(client, req, res);
+  if (!user) return false;
+  if (user.account_status === 'suspended') { res.status(409).json({ error: 'Reactivate the account before resetting its password.' }); return false; }
+  const temporary = temporaryPassword();
+  await setPassword(client, user.id, temporary, { mustChange: true });
+  await audit(client, req.user.id, 'password_reset', 'user', user.id, { reason: p.data.reason });
+  res.json({
+    message: `Temporary password issued for ${user.full_name}. Give it to them directly. They must choose a new password when they sign in.`,
+    temporaryPassword: temporary,
+    email: user.email
+  });
+  return true;
+}));
 
 export default router;

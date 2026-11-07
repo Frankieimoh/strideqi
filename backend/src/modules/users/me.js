@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { ROLE_LABELS, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL } from '../shared/admin.js';
+import bcrypt from 'bcryptjs';
+import { ROLE_LABELS, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL, audit } from '../shared/admin.js';
+import { PASSWORD_MAX, emailInUse, passwordProblem, setPassword } from '../shared/credentials.js';
 import { scopeLabel } from '../admin/directory.js';
 
 // The signed-in person's own profile and, for LGA and facility roles, a
@@ -80,6 +82,77 @@ router.get('/team', async (req, res, next) => {
     res.json({ team, scope: lgaIds.length ? 'lga' : 'facility', multi_place: multiPlace });
   } catch (err) {
     next(err);
+  }
+});
+
+// Own sign-in details. Both need the current password, so a session left
+// open on a shared computer cannot be used to take over the account.
+async function checkCurrentPassword(client, userId, password) {
+  const r = await client.query('SELECT email, password_hash FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  const ok = r.rowCount && typeof password === 'string' && password.length > 0 && await bcrypt.compare(password, r.rows[0].password_hash);
+  return ok ? r.rows[0] : null;
+}
+
+const passwordBody = z.object({ currentPassword: z.string().max(PASSWORD_MAX), newPassword: z.string().max(PASSWORD_MAX) }).strict();
+
+router.put('/password', async (req, res, next) => {
+  const p = passwordBody.safeParse(req.body);
+  if (!p.success) return res.status(400).json({ error: 'Enter your current password and a new password.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const me = await checkCurrentPassword(client, req.user.id, p.data.currentPassword);
+    if (!me) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Your current password is not correct.' });
+    }
+    const problem = passwordProblem(p.data.newPassword, { email: me.email, current: p.data.currentPassword });
+    if (problem) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: problem });
+    }
+    await setPassword(client, req.user.id, p.data.newPassword);
+    await audit(client, req.user.id, 'password_changed', 'user', req.user.id, { via: 'self' });
+    await client.query('COMMIT');
+    res.json({ message: 'Password changed. Sign in again with your new password.' });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+});
+
+const emailBody = z.object({ currentPassword: z.string().max(PASSWORD_MAX), email: z.string().trim().email().max(254) }).strict();
+
+router.put('/email', async (req, res, next) => {
+  const p = emailBody.safeParse(req.body);
+  if (!p.success) return res.status(400).json({ error: 'Enter a valid email address and your current password.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const me = await checkCurrentPassword(client, req.user.id, p.data.currentPassword);
+    if (!me) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Your current password is not correct.' });
+    }
+    if (me.email.toLowerCase() === p.data.email.toLowerCase()) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'That is already your email address.' });
+    }
+    if (await emailInUse(client, p.data.email, req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Another account already uses that email address.' });
+    }
+    await client.query('UPDATE users SET email = $2, email_verified_at = NULL, updated_at = now() WHERE id = $1', [req.user.id, p.data.email]);
+    await audit(client, req.user.id, 'email_changed', 'user', req.user.id, { via: 'self', from: me.email, to: p.data.email });
+    await client.query('COMMIT');
+    res.json({ message: 'Email address changed. Use it the next time you sign in.', email: p.data.email });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
   }
 });
 

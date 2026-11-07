@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { audit } from '../shared/admin.js';
+import { DUMMY_HASH, PASSWORD_MAX, passwordProblem, setPassword } from '../shared/credentials.js';
 import { pool } from '../../config/db.js';
 
 import {
@@ -82,7 +84,8 @@ export async function login(req, res, next) {
         email,
         password_hash,
         is_active,
-        account_status
+        account_status,
+        must_change_password
       FROM users
       WHERE lower(email) = lower($1)
       `,
@@ -105,6 +108,14 @@ export async function login(req, res, next) {
 
     if (!user.is_active || user.account_status !== 'approved') {
       return res.status(403).json(await accessRefusal(user));
+    }
+
+    // Signed in with a temporary password from an administrator: choose a new one first.
+    if (user.must_change_password) {
+      return res.status(403).json({
+        error: 'You signed in with a temporary password. Choose a new password to continue.',
+        code: 'password_change_required'
+      });
     }
 
     const assignments = await getUserAssignments(user.id);
@@ -308,6 +319,50 @@ export async function answerClarification(req, res, next) {
   } catch (err) {
     await client.query('ROLLBACK');
     next(err);
+  } finally {
+    client.release();
+  }
+}
+
+// Replace a temporary password issued by an administrator. Called from the
+// sign-in page, so the person proves who they are with the temporary password.
+const expiredSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+  newPassword: z.string().max(PASSWORD_MAX)
+}).strict();
+
+export async function replaceTemporaryPassword(req, res, next) {
+  const parsed = expiredSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Email, temporary password and a new password are required.' });
+  const d = parsed.data;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const u = await client.query(
+      `SELECT id, email, password_hash, is_active, account_status, must_change_password FROM users WHERE lower(email) = lower($1) FOR UPDATE`, [d.email]);
+    const user = u.rows[0];
+    const valid = await bcrypt.compare(d.password, user?.password_hash || DUMMY_HASH);
+    if (!user || !valid) {
+      await client.query('ROLLBACK');
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+    if (!user.must_change_password) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This account does not need a new password. Sign in as usual.' });
+    }
+    const problem = passwordProblem(d.newPassword, { email: user.email, current: d.password });
+    if (problem) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: problem });
+    }
+    await setPassword(client, user.id, d.newPassword, { mustChange: false });
+    await audit(client, user.id, 'password_changed', 'user', user.id, { via: 'temporary_password' });
+    await client.query('COMMIT');
+    res.json({ message: 'Your new password is saved.' });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(error);
   } finally {
     client.release();
   }

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { LogOut, MapPinned, ShieldCheck } from 'lucide-react';
+import { KeyRound, LogOut, MapPinned, ShieldCheck } from 'lucide-react';
 
 function getInitials(name) {
   if (!name) return 'U';
@@ -20,7 +20,8 @@ export default function AccountDropdown({
   roleLabel,
   roles,
   locationLabel,
-  handleLogout
+  handleLogout,
+  onOpenAccount
 }) {
     return accountOpen
     ? createPortal(
@@ -110,8 +111,16 @@ export default function AccountDropdown({
               </div>
             </div>
 
-            {/* SIGN OUT */}
+            {/* SIGN-IN DETAILS AND SIGN OUT */}
             <div className="border-t border-[#e6efeb] p-2">
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#123f3a] hover:bg-[#f3f7f6]"
+              >
+                <KeyRound size={18} />
+                Email and password
+              </button>
               <button
                 type="button"
                 onClick={handleLogout}

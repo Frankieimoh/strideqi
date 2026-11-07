@@ -28,8 +28,8 @@ function Tile({ label: text, value, note, warn }) {
   );
 }
 
-function Directory({ api, isSuper, states, reloadKey, onOpen, pendingOnly }) {
-  const [filters, setFilters] = useState({ q: '', stateId: '', lgaId: '', role: '', status: pendingOnly ? 'pending' : 'all' });
+function Directory({ api, isSuper, states, reloadKey, onOpen, pendingOnly, stateView = '' }) {
+  const [filters, setFilters] = useState({ q: '', stateId: stateView, lgaId: '', role: '', status: pendingOnly ? 'pending' : 'all' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [data, setData] = useState(null);
@@ -101,7 +101,7 @@ function Directory({ api, isSuper, states, reloadKey, onOpen, pendingOnly }) {
               <option value="suspended">Suspended</option>
             </select>
           </label>
-          <button type="button" onClick={() => { setPage(1); setFilters({ q: '', stateId: '', lgaId: '', role: '', status: 'all' }); }}
+          <button type="button" onClick={() => { setPage(1); setFilters({ q: '', stateId: stateView, lgaId: '', role: '', status: pendingOnly ? 'pending' : 'all' }); }}
             className="rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm font-semibold text-[#2e4a44]">Clear filters</button>
         </div>
       )}
@@ -173,11 +173,44 @@ function Directory({ api, isSuper, states, reloadKey, onOpen, pendingOnly }) {
   );
 }
 
-function ByLga({ overview }) {
+const filterField = 'rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
+
+// State choice shared by the tiles and every tab, so the counts always agree.
+function StateFilter({ states, stateView, onChange, id }) {
+  return (
+    <label htmlFor={id} className="flex flex-col text-xs font-semibold text-[#4d6660]">
+      State
+      <select id={id} value={stateView} onChange={(e) => onChange(e.target.value)} className={`mt-1 ${filterField}`}>
+        <option value="">All states</option>
+        {states.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function ByLga({ overview, showState, stateView, onStateChange }) {
+  const [q, setQ] = useState('');
+  const [gapsOnly, setGapsOnly] = useState(false);
+  const term = q.trim().toLowerCase();
+  const isGap = (l) => !l.supervisors.length || l.facilities_with_focal < l.facilities_total;
+  const shown = overview.byLga.filter((l) => (!term || l.name.toLowerCase().includes(term)) && (!gapsOnly || isGap(l)));
   return (
     <div className="space-y-3 p-4">
       <p className="text-sm text-[#4d6660]">Each LGA needs an LGA CQI Supervisor, and each supported facility a Facility CQI Focal Person. Gaps are marked in amber.</p>
-      {overview.byLga.map((l) => {
+      <div className="flex flex-wrap items-end gap-3">
+        {showState && <StateFilter id="lga-state" states={overview.states} stateView={stateView} onChange={onStateChange} />}
+        <label htmlFor="lga-search" className="flex flex-col text-xs font-semibold text-[#4d6660]">
+          LGA
+          <input id="lga-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search LGA name" className={`mt-1 ${filterField}`} />
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm text-[#2e4a44]">
+          <input type="checkbox" checked={gapsOnly} onChange={(e) => setGapsOnly(e.target.checked)} className="h-4 w-4 accent-[#087f73]" />
+          Only LGAs with gaps
+        </label>
+        <p className="pb-2 text-sm text-[#65857e]">{shown.length} of {overview.byLga.length} LGAs</p>
+      </div>
+      {!shown.length && <p className="rounded-lg bg-[#f7faf9] p-4 text-sm text-[#4d6660]">No LGA matches these filters.</p>}
+      {shown.map((l) => {
         const gap = !l.supervisors.length;
         return (
           <div key={l.id} className={`rounded-xl border p-4 ${gap ? 'border-[#f1d6a4] bg-[#fffaf1]' : 'border-[#dde7e4] bg-white'}`}>
@@ -201,9 +234,11 @@ function ByLga({ overview }) {
   );
 }
 
-function ByRole({ overview }) {
+function ByRole({ overview, showState, stateView, onStateChange }) {
   return (
-    <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="space-y-3 p-4">
+      {showState && <div className="flex"><StateFilter id="role-state" states={overview.states} stateView={stateView} onChange={onStateChange} /></div>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {overview.byRole.map((g) => (
         <div key={g.code} className="rounded-xl border border-[#dde7e4] p-4">
           <div className="flex justify-between gap-2">
@@ -213,11 +248,12 @@ function ByRole({ overview }) {
           <p className="mt-1 text-sm text-[#2e4a44]">{g.names.length ? `${g.names.join(', ')}${g.more ? ` and ${g.more} more` : ''}` : 'Nobody yet'}</p>
         </div>
       ))}
+      </div>
     </div>
   );
 }
 
-function Moves({ api, reloadKey, onOpen, isSuper }) {
+function Moves({ api, reloadKey, onOpen, isSuper, stateView = '' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -227,6 +263,8 @@ function Moves({ api, reloadKey, onOpen, isSuper }) {
   }, [api, reloadKey]);
   if (error) return <p role="alert" className="m-4 text-sm text-red-700">{error}</p>;
   if (!data) return <p role="status" className="p-4 text-sm text-[#65857e]">Loading…</p>;
+  // A move belongs to both the state it leaves and the state it goes to.
+  const shown = stateView ? data.filter((m) => m.from.state_id === stateView || m.to.state_id === stateView) : data;
   return (
     <div className="space-y-3 p-4">
       <p className="text-sm text-[#4d6660]">
@@ -234,8 +272,8 @@ function Moves({ api, reloadKey, onOpen, isSuper }) {
           ? "All open move requests. You can act at any step, but each state's coordinator normally releases and accepts their own staff."
           : "Moves into, out of and within your state. A move to another state is released here first and then accepted by that state's coordinator."}
       </p>
-      {data.length === 0 && <p className="p-6 text-center text-sm text-[#4d6660]">No open move requests.</p>}
-      {data.map((m) => (
+      {shown.length === 0 && <p className="p-6 text-center text-sm text-[#4d6660]">No open move requests{stateView ? ' for this state' : ''}.</p>}
+      {shown.map((m) => (
         <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dde7e4] p-4">
           <div className="min-w-0 space-y-0.5">
             <p className="font-semibold text-[#17322d]">{m.user.name} <span className="font-normal text-[#65857e]">· {m.from.role_code === m.to.role_code ? m.to.role_label : `${m.from.role_label} → ${m.to.role_label}`}</span></p>
@@ -265,21 +303,27 @@ export default function Users({ token, roles = [], onSessionExpired }) {
   const [openMove, setOpenMove] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [moveCount, setMoveCount] = useState(0);
+  const stateView = params.get('state') || '';
+  const setStateView = (id) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('state', id); else next.delete('state');
+    setParams(next);
+  };
 
   useEffect(() => {
     if (!isSuper && !isCoord) return undefined;
     let active = true;
-    Promise.all([api('/admin/users/overview'), api('/redeployments')])
+    Promise.all([api(`/admin/users/overview${stateView ? `?stateId=${stateView}` : ''}`), api('/redeployments')])
       .then(([o, m]) => { if (active) { setOverview(o); setMoveCount(m.requests.filter((r) => r.can_act).length); } })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [api, isSuper, isCoord, reloadKey]);
+  }, [api, isSuper, isCoord, reloadKey, stateView]);
 
   if (!isSuper && !isCoord) {
     return (
       <div className="space-y-5">
         <div>
-          <h2 className="text-2xl font-bold text-[#17322d]">My account and team</h2>
+          <h2 className="text-2xl font-bold text-[#17322d]">My Profile</h2>
           <p className="text-sm text-[#4d6660]">Your profile, move requests and the people you work with.</p>
         </div>
         <MyAccount api={api} />
@@ -294,6 +338,9 @@ export default function Users({ token, roles = [], onSessionExpired }) {
     setReloadKey((k) => k + 1);
   };
   const scopeText = isSuper ? 'All states (national)' : overview ? overview.states.map((s) => `${s.name} State`).join(', ') : '';
+  // The Super Administrator always gets the state choice, even while only one state is live.
+  const showStateFilter = Boolean(overview) && (isSuper || overview.states.length > 1);
+  const pickable = showStateFilter;
   const t = overview?.tiles;
 
   return (
@@ -305,11 +352,23 @@ export default function Users({ token, roles = [], onSessionExpired }) {
             ? 'Every user in every state. You are the only role that appoints National Administrators, State Administrators, State CQI Coordinators and GON Administrators.'
             : 'Users in your state. You approve new registrations and assign LGA CQI Supervisors, Facility Focal Persons, Team Members and state or LGA M&E Officers.'}
         </p>
-        {scopeText && (
-          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#e6f4f0] px-3 py-1 text-xs font-semibold text-[#064b3e]">
-            <MapPin aria-hidden="true" className="h-3.5 w-3.5" /> Scope: {scopeText}
-          </p>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {scopeText && (
+            <p className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f4f0] px-3 py-1 text-xs font-semibold text-[#064b3e]">
+              <MapPin aria-hidden="true" className="h-3.5 w-3.5" /> Scope: {scopeText}
+            </p>
+          )}
+          {pickable && (
+            <label className="flex items-center gap-2 text-sm font-semibold text-[#2e4a44]">
+              Showing
+              <select aria-label="Show users for state" value={stateView} onChange={(e) => setStateView(e.target.value)}
+                className="rounded-lg border border-[#c9d8d4] bg-white px-3 py-1.5 text-sm font-normal text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20">
+                <option value="">All states</option>
+                {overview.states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -334,7 +393,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
         <div role="tablist" aria-label="Directory views" className="flex flex-wrap gap-1 border-b border-[#dde7e4] px-4">
           {TABS.map(([id, text]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id}
-              onClick={() => { setMessage(''); setParams(id === 'all' ? {} : { tab: id }); }}
+              onClick={() => { setMessage(''); const next = new URLSearchParams(params); if (id === 'all') next.delete('tab'); else next.set('tab', id); setParams(next); }}
               className={`border-b-[3px] px-3 py-3 text-sm font-semibold ${tab === id ? 'border-[#087f73] text-[#087f73]' : 'border-transparent text-[#4d6660] hover:text-[#17322d]'}`}>
               {text}
               {id === 'pending' && t ? ` (${t.pending})` : ''}
@@ -342,11 +401,11 @@ export default function Users({ token, roles = [], onSessionExpired }) {
             </button>
           ))}
         </div>
-        {tab === 'all' && <Directory api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
-        {tab === 'pending' && <Directory key="pending" api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} pendingOnly onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
-        {tab === 'lga' && (overview ? <ByLga overview={overview} /> : <p className="p-4 text-sm text-[#65857e]">Loading…</p>)}
-        {tab === 'role' && (overview ? <ByRole overview={overview} /> : <p className="p-4 text-sm text-[#65857e]">Loading…</p>)}
-        {tab === 'moves' && <Moves api={api} isSuper={isSuper} reloadKey={reloadKey} onOpen={(id) => { setOpenUser(null); setOpenMove(id); }} />}
+        {tab === 'all' && <Directory key={`all-${stateView}`} stateView={stateView} api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
+        {tab === 'pending' && <Directory key={`pending-${stateView}`} stateView={stateView} api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} pendingOnly onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
+        {tab === 'lga' && (overview ? <ByLga overview={overview} showState={showStateFilter} stateView={stateView} onStateChange={setStateView} /> : <p className="p-4 text-sm text-[#65857e]">Loading…</p>)}
+        {tab === 'role' && (overview ? <ByRole overview={overview} showState={showStateFilter} stateView={stateView} onStateChange={setStateView} /> : <p className="p-4 text-sm text-[#65857e]">Loading…</p>)}
+        {tab === 'moves' && <Moves stateView={stateView} api={api} isSuper={isSuper} reloadKey={reloadKey} onOpen={(id) => { setOpenUser(null); setOpenMove(id); }} />}
       </div>
     </div>
   );

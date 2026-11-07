@@ -14,23 +14,28 @@ import {
 
 import { API_BASE } from '../lib/api.js';
 import ClarifyRegistration from '../components/users/ClarifyRegistration.jsx';
+import ReplaceTemporaryPassword from '../components/users/ReplaceTemporaryPassword.jsx';
 
-export default function Login({ onLogin, onCreateAccount }) {
+export default function Login({ onLogin, onCreateAccount, notice: initialNotice = '' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [clarify, setClarify] = useState(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(initialNotice);
+  const [mustChange, setMustChange] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
-
     if (loading) return;
+    await signIn(password);
+  }
 
+  async function signIn(passwordToUse) {
     setError('');
     setClarify(null);
+    setMustChange(false);
     setNotice('');
     setLoading(true);
 
@@ -42,7 +47,7 @@ export default function Login({ onLogin, onCreateAccount }) {
         },
         body: JSON.stringify({
           email: email.trim(),
-          password
+          password: passwordToUse
         })
       });
 
@@ -56,6 +61,10 @@ export default function Login({ onLogin, onCreateAccount }) {
         }
 
         if (response.status === 403) {
+          if (data.code === 'password_change_required') {
+            setMustChange(true);
+            return;
+          }
           if (data.code === 'clarification_requested') {
             setClarify({ note: data.note, request: data.request });
             return;
@@ -401,6 +410,17 @@ export default function Login({ onLogin, onCreateAccount }) {
                 <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">
                   {notice}
                 </div>
+              )}
+
+              {mustChange && (
+                <ReplaceTemporaryPassword
+                  email={email.trim()}
+                  temporaryPassword={password}
+                  onDone={(newPassword) => {
+                    setPassword(newPassword);
+                    signIn(newPassword);
+                  }}
+                />
               )}
 
               {clarify && (

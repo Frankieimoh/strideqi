@@ -28,6 +28,7 @@ import NewPlan from './pages/NewPlan';
 import Templates from './pages/Templates';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
+import Account from './pages/Account';
 import { API_BASE } from './lib/api.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -205,6 +206,8 @@ export default function App() {
   // LOGOUT
   // ============================================
 
+  const [loginNotice, setLoginNotice] = useState('');
+
   const handleLogout = useCallback(() => {
     sessionStorage.removeItem('ecews_bridge_cqi_session');
     setSession(null);
@@ -374,7 +377,9 @@ export default function App() {
 
     return (
       <Login
+        notice={loginNotice}
         onLogin={(data) => {
+          setLoginNotice('');
           sessionStorage.setItem(
             'ecews_bridge_cqi_session',
             JSON.stringify(data)
@@ -466,7 +471,7 @@ export default function App() {
           {
             id: 'users',
             path: '/users',
-            label: canReviewRegistrations ? 'Users' : 'My account and team',
+            label: canReviewRegistrations ? 'Users' : 'My Profile',
             icon: UserRoundCheck
           }
         ]
@@ -478,7 +483,10 @@ export default function App() {
       (item) =>
         location.pathname === item.path ||
         location.pathname.startsWith(`${item.path}/`)
-    ) || navigation[0];
+    ) ||
+    (location.pathname === '/account'
+      ? { id: 'account', label: 'Sign-in details', path: '/account' }
+      : navigation[0]);
 
   function navigateTo(pageId) {
     const item = navigation.find((entry) => entry.id === pageId);
@@ -627,6 +635,20 @@ export default function App() {
             <Route path="/registrations" element={<Navigate to="/users?tab=pending" replace />} />
 
             <Route
+              path="/account"
+              element={
+                <Account
+                  token={session.accessToken}
+                  onSessionExpired={handleLogout}
+                  onPasswordChanged={(text) => {
+                    handleLogout();
+                    setLoginNotice(text);
+                  }}
+                />
+              }
+            />
+
+            <Route
               path="/templates"
               element={
                 isSuperAdmin ? (
@@ -655,6 +677,10 @@ export default function App() {
         roles={roles}
         locationLabel={getLocationLabel(primaryAssignment)}
         handleLogout={handleLogout}
+        onOpenAccount={() => {
+          setAccountOpen(false);
+          navigate('/account');
+        }}
       />
 
     </div>
