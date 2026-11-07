@@ -74,13 +74,13 @@ export default function PlanHeader({ plan, approval, tabs }) {
         </ol>
       </div>
 
-      <nav aria-label="Plan sections" className="flex gap-1 overflow-x-auto border-b border-[#dde7e4]">
+      <nav aria-label="Plan sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#dde7e4] [scrollbar-width:none]">
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}
             to={tab.path}
             className={({ isActive }) =>
-              `-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
+              `whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold outline-none transition-colors focus-visible:rounded-t-md focus-visible:bg-[#e6f4f0] ${
                 isActive
                   ? 'border-[#087f73] text-[#087f73]'
                   : 'border-transparent text-[#4d6660] hover:text-[#17322d]'

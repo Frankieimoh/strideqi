@@ -343,7 +343,9 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                       )}
                     </td>
                     <td className="px-4 py-3.5">
-                      {plan.actions_count > 0 ? (
+                      {plan.approval_status !== 'approved' ? (
+                        <span className="text-[#65857e]">Starts after approval</span>
+                      ) : plan.actions_count > 0 ? (
                         <div className="flex items-center gap-2">
                           <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e1ece8]">
                             <div

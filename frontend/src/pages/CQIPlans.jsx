@@ -9,7 +9,7 @@ import PlanReview from '../components/plan/PlanReview.jsx';
 
 
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
-const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
+const PROGRESS_REPORTING_STATUSES = ['approved'];
 
 // Handles /plans/new (mode "new") and the plan workspace at
 // /plans/:reference/:tab (mode "plan"), where tab is one of PLAN_TABS.
@@ -867,8 +867,8 @@ export default function CQIPlans({
                   )}
                 </div>
                 <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-3">
-                  <span>Baseline: {item.baseline ?? 'Not set'} {item.unit === 'Percent' ? '%' : item.unit || ''}</span>
-                  <span>Target: {item.target ?? 'Not set'} {item.unit === 'Percent' ? '%' : item.unit || ''}</span>
+                  <span>Baseline: {item.baseline == null ? 'Not set' : `${Number(item.baseline)}${['Percent', '%'].includes(item.unit) ? '%' : ` ${item.unit || ''}`}`}</span>
+                  <span>Target: {item.target == null ? 'Not set' : `${Number(item.target)}${['Percent', '%'].includes(item.unit) ? '%' : ` ${item.unit || ''}`}`}</span>
                   <span>Target date: {item.target_date ? String(item.target_date).slice(0, 10) : 'Not set'}</span>
                 </div>
                 {item.feasibility_evidence && <p className="mt-2 text-sm text-slate-600"><strong>Feasibility:</strong> {item.feasibility_evidence}</p>}

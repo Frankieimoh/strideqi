@@ -39,7 +39,8 @@ const objective = z.object({
 // Plans on which activity progress may be recorded.
 // Draft and returned plans stay open until the approval screens are built;
 // remove them here once implementation should start only after approval.
-const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
+// Progress is reported only while a plan is being implemented, i.e. after final approval.
+const PROGRESS_REPORTING_STATUSES = ['approved'];
 
 const actionStatuses = [
   'pending',
@@ -1209,7 +1210,7 @@ router.post(
       if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)) {
         await c.query('ROLLBACK');
         return res.status(409).json({
-          error: 'Progress cannot be recorded while this plan is submitted, under review or rejected.'
+          error: 'Progress can only be recorded after the plan is approved.'
         });
       }
 
