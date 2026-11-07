@@ -1,4 +1,4 @@
-import { isNationalAdmin } from '../shared/scope.js';
+import { isSuperAdmin } from '../shared/scope.js';
 import { assignmentSchema, isValidRoleScope } from './schema.js';
 import {
   getTargetUser,
@@ -8,7 +8,7 @@ import {
 
 /**
  * Handle creation of a new user role assignment.
- * Requires National Administrator privileges.
+ * Requires Super Administrator privileges.
  * Verifies that the target user is active and approved, that referenced
  * geographic entities exist and are active, and handles duplicate assignment
  * conflict errors gracefully.
@@ -17,7 +17,7 @@ import {
  * @param {import('express').Response} res
  */
 export async function createAssignmentHandler(req, res) {
-  if (!(await isNationalAdmin(req.user.id))) {
+  if (!(await isSuperAdmin(req.user.id))) {
     return res.sendStatus(403);
   }
 

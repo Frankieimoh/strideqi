@@ -29,6 +29,7 @@ import Registrations from './pages/Registrations';
 // ============================================
 
 const ROLE_LABELS = {
+  super_admin: 'Super Administrator',
   national_admin: 'National Administrator',
   gon_administrator: 'GON Administrator',
   state_admin: 'State Administrator',
@@ -388,20 +389,22 @@ export default function App() {
     ? user.roles
     : [];
 
-  const isNationalAdmin = roles.some(
+  const isSuperAdmin = roles.some(
     (assignment) =>
-      assignment.roleCode === 'national_admin' &&
+      assignment.roleCode === 'super_admin' &&
       assignment.scopeType === 'national'
   );
 
-  const isStateAdmin = roles.some(
+  const isStateCoordinator = roles.some(
     (assignment) =>
-      assignment.roleCode === 'state_admin' &&
+      assignment.roleCode === 'state_coordinator' &&
       assignment.scopeType === 'state'
   );
 
+  // Registrations and role assignment: Super Admin (all states) and
+  // State CQI Coordinator (own state).
   const canReviewRegistrations =
-    isNationalAdmin || isStateAdmin;
+    isSuperAdmin || isStateCoordinator;
 
   const primaryAssignment = roles[0];
 
@@ -555,6 +558,7 @@ export default function App() {
               <Registrations
                 token={session.accessToken}
                 onSessionExpired={handleLogout}
+                isSuperAdmin={isSuperAdmin}
               />
             )}
 

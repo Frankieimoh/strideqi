@@ -2,18 +2,28 @@ import {Router} from 'express';
 import {z} from 'zod';
 import {pool} from '../../config/db.js';
 import {requireAuth} from '../../middleware/auth.js';
+import {
+  SUPER_ADMIN_ONLY_ROLES,
+  UNASSIGNABLE_ROLES,
+  ROLE_SCOPES,
+  canAssignRole,
+  isValidRoleScope
+} from '../shared/permissions.js';
 
 const router=Router();
 router.use(requireAuth);
 const uuid=z.string().uuid();
-const roleScope={national_admin:'national',state_admin:'state',state_coordinator:'state',lga_supervisor:'lga',facility_focal:'facility',facility_team_member:'facility',me_officer:null,gon_administrator:'national'};
-const decisionSchema=z.object({roleCode:z.enum(['state_admin','state_coordinator','lga_supervisor','facility_focal','facility_team_member','me_officer','gon_administrator']),scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
+const ASSIGNABLE_ROLE_CODES=Object.keys(ROLE_SCOPES).filter(code=>!UNASSIGNABLE_ROLES.has(code));
+const decisionSchema=z.object({roleCode:z.enum(ASSIGNABLE_ROLE_CODES),scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
 const rejectionSchema=z.object({reason:z.string().trim().min(5).max(2000)}).strict();
 
+// User administration belongs to the Super Administrator (all states) and the
+// State CQI Coordinator (own state). national = Super Administrator.
 async function adminScope(client,userId){
- const r=await client.query(`SELECT a.scope_type,a.state_id,r.code FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND ((r.code='national_admin' AND a.scope_type='national') OR (r.code='state_admin' AND a.scope_type='state'))`,[userId]);
- return {national:r.rows.some(x=>x.code==='national_admin'),states:new Set(r.rows.filter(x=>x.code==='state_admin').map(x=>x.state_id))};
+ const r=await client.query(`SELECT a.scope_type,a.state_id,r.code FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND ((r.code='super_admin' AND a.scope_type='national') OR (r.code='state_coordinator' AND a.scope_type='state'))`,[userId]);
+ return {national:r.rows.some(x=>x.code==='super_admin'),states:new Set(r.rows.filter(x=>x.code==='state_coordinator').map(x=>x.state_id))};
 }
+const assigner=scope=>({superAdmin:scope.national,coordinatorStates:scope.states});
 const allowed=(scope,stateId)=>scope.national||scope.states.has(stateId);
 async function loadRequest(client,id,lock=false){
  const r=await client.query(`SELECT rr.*,u.full_name,u.email,u.account_status,u.is_active,s.name AS state_name,l.name AS lga_name,f.name AS facility_name FROM user_registration_requests rr JOIN users u ON u.id=rr.user_id JOIN states s ON s.id=rr.requested_state_id LEFT JOIN lgas l ON l.id=rr.requested_lga_id LEFT JOIN facilities f ON f.id=rr.requested_facility_id WHERE rr.id=$1 ${lock?'FOR UPDATE OF rr,u':''}`,[id]);return r.rows[0];
@@ -54,13 +64,12 @@ router.post('/registrations/:id/approve',async(req,res,next)=>{
   const scope=await adminScope(client,req.user.id);
   if(!allowed(scope,record.requested_state_id)){await client.query('ROLLBACK');return sendError(res,403,'Outside your assigned state');}
   if(record.account_status!=='pending'||record.reviewed_at){await client.query('ROLLBACK');return sendError(res,409,'Registration already reviewed');}
-  if(['state_admin','gon_administrator'].includes(d.roleCode)&&!scope.national){await client.query('ROLLBACK');return sendError(res,403,'Only the national administrator may appoint this role');}
-  if(roleScope[d.roleCode]&&roleScope[d.roleCode]!==d.scopeType){await client.query('ROLLBACK');return sendError(res,400,'Role requires a different scope');}
+  if(!isValidRoleScope(d.roleCode,d.scopeType)){await client.query('ROLLBACK');return sendError(res,400,'Role requires a different scope');}
+  if(!canAssignRole(assigner(scope),d.roleCode,d.scopeType)){await client.query('ROLLBACK');return sendError(res,403,'Only a Super Administrator may assign this role');}
   const ids=[d.stateId,d.lgaId,d.facilityId].filter(Boolean);
   if(ids.length!==(d.scopeType==='national'?0:1)|| (d.scopeType==='state'&&!d.stateId)||(d.scopeType==='lga'&&!d.lgaId)||(d.scopeType==='facility'&&!d.facilityId)|| (d.scopeType!=='state'&&d.stateId)||(d.scopeType!=='lga'&&d.lgaId)||(d.scopeType!=='facility'&&d.facilityId)){
    await client.query('ROLLBACK');return sendError(res,400,'Provide exactly the geographic ID required by scopeType');
   }
-  if(d.scopeType==='national'&&!scope.national){await client.query('ROLLBACK');return sendError(res,403,'National scope requires national administrator');}
   const geo=await client.query(`SELECT CASE WHEN $1='state' THEN (SELECT id FROM states WHERE id=$2 AND is_active=true)
  WHEN $1='lga' THEN (SELECT state_id FROM lgas WHERE id=$3)
  WHEN $1='facility' THEN (SELECT l.state_id FROM facilities f JOIN lgas l ON l.id=f.lga_id WHERE f.id=$4 AND f.is_active=true)
@@ -102,14 +111,7 @@ router.post('/registrations/:id/reject',async(req,res,next)=>{
  */
 
 const editableRoleSchema = z.object({
-  roleCode: z.enum([
-    'state_admin',
-    'state_coordinator',
-    'lga_supervisor',
-    'facility_focal','facility_team_member',
-    'me_officer',
-    'gon_administrator'
-  ]),
+  roleCode: z.enum(ASSIGNABLE_ROLE_CODES),
   scopeType: z.enum(['national', 'state', 'lga', 'facility']),
   stateId: uuid.nullish(),
   lgaId: uuid.nullish(),
@@ -117,12 +119,7 @@ const editableRoleSchema = z.object({
   reason: z.string().trim().min(5).max(2000)
 }).strict();
 
-const privilegedRoles = new Set([
-  'national_admin',
-  'gon_administrator',
-  'state_admin',
-  'state_coordinator'
-]);
+const privilegedRoles = SUPER_ADMIN_ONLY_ROLES;
 
 function assignmentState(row) {
   return row.resolved_state_id || null;
@@ -277,7 +274,7 @@ router.get('/users/:userId/assignments', async (req, res, next) => {
         ...row,
         canEdit: (
           req.user.id !== req.params.userId &&
-          row.role_code !== 'national_admin'
+          row.role_code !== 'super_admin'
         )
       }));
 
@@ -323,19 +320,7 @@ router.put(
 
     const d = parsed.data;
 
-    const expectedScopes = {
-      state_admin: 'state',
-      state_coordinator: 'state',
-      lga_supervisor: 'lga',
-      facility_focal: 'facility',
-      facility_team_member: 'facility',
-      gon_administrator: 'national'
-    };
-
-    if (
-      expectedScopes[d.roleCode] &&
-      expectedScopes[d.roleCode] !== d.scopeType
-    ) {
+    if (!isValidRoleScope(d.roleCode, d.scopeType)) {
       return sendError(res, 400, 'Role requires a different scope');
     }
 
@@ -407,14 +392,14 @@ router.put(
         return sendError(res, 404, 'Role assignment not found');
       }
 
-      // National Administrator assignment changes require
+      // Super Administrator assignment changes require
       // a separate privileged administrative process.
-      if (oldAssignment.role_code === 'national_admin') {
+      if (oldAssignment.role_code === 'super_admin') {
         await client.query('ROLLBACK');
         return sendError(
           res,
           403,
-          'National Administrator assignments cannot be edited here'
+          'Super Administrator assignments cannot be edited here'
         );
       }
 
@@ -427,21 +412,12 @@ router.put(
         );
       }
 
-      if (!scope.national && privilegedRoles.has(d.roleCode)) {
+      if (!canAssignRole(assigner(scope), d.roleCode, d.scopeType)) {
         await client.query('ROLLBACK');
         return sendError(
           res,
           403,
-          'Only a National Administrator can assign this role'
-        );
-      }
-
-      if (d.scopeType === 'national' && !scope.national) {
-        await client.query('ROLLBACK');
-        return sendError(
-          res,
-          403,
-          'National scope requires National Administrator access'
+          'Only a Super Administrator can assign this role'
         );
       }
 

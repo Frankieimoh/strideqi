@@ -38,16 +38,16 @@ export async function requireAuth(req, res, next) {
 }
 
 /**
- * Require National Administrator privileges for route access.
+ * Require Super Administrator privileges for route access.
  *
  * @param {import('express').Request} req
  * @param {import('express').Response} res
  * @param {import('express').NextFunction} next
  */
-export function requireNationalAdmin(req, res, next) {
+export function requireSuperAdmin(req, res, next) {
   pool
     .query(
-      "SELECT 1 FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND r.code='national_admin' AND a.scope_type='national' LIMIT 1",
+      "SELECT 1 FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND r.code='super_admin' AND a.scope_type='national' LIMIT 1",
       [req.user.id]
     )
     .then((x) => (x.rowCount ? next() : res.status(403).json({ error: 'Insufficient permissions' })))

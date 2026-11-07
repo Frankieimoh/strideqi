@@ -149,11 +149,9 @@ export const importLgas = async ({ state_id, lgas }) => {
  // ============================================
 
 export const listFacilities = async (roles) => {
-  const isAdmin = roles.some(
-    role =>
-      role.code === 'national_admin' &&
-      role.scope_type === 'national'
-  );
+  // Any national-scope role (Super Admin, National Admin, national M&E)
+  // sees every facility.
+  const isAdmin = roles.some(role => role.scope_type === 'national');
 
   let sql = `
     SELECT

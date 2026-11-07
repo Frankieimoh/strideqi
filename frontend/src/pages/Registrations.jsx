@@ -16,15 +16,22 @@ const API_BASE =
   import.meta.env.VITE_API_BASE_URL ||
   'http://localhost:4000/api';
 
+// Mirrors backend/src/modules/shared/permissions.js. The backend enforces
+// these rules; this list only decides what the form offers.
 const ROLES = [
-  { value: 'facility_focal', label: 'Facility CQI Focal Person', scope: 'facility' },
-  { value: 'facility_team_member', label: 'Facility CQI Team Member', scope: 'facility' },
-  { value: 'lga_supervisor', label: 'LGA CQI Supervisor', scope: 'lga' },
-  { value: 'state_coordinator', label: 'State CQI Coordinator', scope: 'state' },
-  { value: 'state_admin', label: 'State Administrator', scope: 'state' },
-  { value: 'me_officer', label: 'M&E Officer', scope: 'facility' },
-  { value: 'gon_administrator', label: 'GON Administrator', scope: 'national' }
+  { value: 'facility_focal', label: 'Facility CQI Focal Person', scopes: ['facility'] },
+  { value: 'facility_team_member', label: 'Facility CQI Team Member', scopes: ['facility'] },
+  { value: 'lga_supervisor', label: 'LGA CQI Supervisor', scopes: ['lga'] },
+  { value: 'me_officer', label: 'M&E Officer', scopes: ['state', 'lga', 'national'] },
+  { value: 'state_coordinator', label: 'State CQI Coordinator', scopes: ['state'], superAdminOnly: true },
+  { value: 'state_admin', label: 'State Administrator', scopes: ['state'], superAdminOnly: true },
+  { value: 'gon_administrator', label: 'GON Administrator', scopes: ['state'], superAdminOnly: true },
+  { value: 'national_admin', label: 'National Administrator', scopes: ['national'], superAdminOnly: true }
 ];
+
+const scopesFor = (roleCode, isSuperAdmin) =>
+  (ROLES.find(role => role.value === roleCode)?.scopes || ['facility'])
+    .filter(scope => isSuperAdmin || scope !== 'national');
 
 const SCOPE_LABELS = {
   national: 'National',
@@ -85,7 +92,7 @@ function locationId(item, type) {
 }
 
 function roleLabel(code) {
-  if (code === 'national_admin') return 'National Administrator';
+  if (code === 'super_admin') return 'Super Administrator';
   return ROLES.find(role => role.value === code)?.label || code;
 }
 
@@ -108,7 +115,8 @@ function initialForm() {
   };
 }
 
-export default function Registrations({ token, onSessionExpired }) {
+export default function Registrations({ token, onSessionExpired, isSuperAdmin = false }) {
+  const assignableRoles = ROLES.filter(role => isSuperAdmin || !role.superAdminOnly);
   const [registrations, setRegistrations] = useState([]);
   const [status, setStatus] = useState('pending');
   const [page, setPage] = useState(1);
@@ -404,8 +412,7 @@ export default function Registrations({ token, onSessionExpired }) {
   }
 
   function changeRole(roleCode) {
-    const role = ROLES.find(r => r.value === roleCode);
-    const scopeType = role?.scope || 'facility';
+    const scopeType = scopesFor(roleCode, isSuperAdmin)[0];
 
     setForm(current => ({
       ...current,
@@ -914,7 +921,7 @@ export default function Registrations({ token, onSessionExpired }) {
                 disabled={saving}
                 className={fieldClass}
               >
-                {ROLES.map(role => (
+                {assignableRoles.map(role => (
                   <option key={role.value} value={role.value}>
                     {role.label}
                   </option>
@@ -937,9 +944,9 @@ export default function Registrations({ token, onSessionExpired }) {
                   disabled={saving}
                   className={fieldClass}
                 >
-                  {Object.entries(SCOPE_LABELS).map(([value, label]) => (
+                  {scopesFor(form.roleCode, isSuperAdmin).map(value => (
                     <option key={value} value={value}>
-                      {label}
+                      {SCOPE_LABELS[value]}
                     </option>
                   ))}
                 </select>

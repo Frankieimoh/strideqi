@@ -7,7 +7,7 @@ process.env.JWT_SECRET = TEST_SECRET;
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://dummy:dummy@localhost:5432/dummy';
 
 const { pool } = await import('../src/config/db.js');
-const { requireAuth, requireNationalAdmin } = await import('../src/middleware/auth.js');
+const { requireAuth, requireSuperAdmin } = await import('../src/middleware/auth.js');
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -193,22 +193,22 @@ test('requireAuth: forwards database errors to next(err)', async () => {
   mock.restoreAll();
 });
 
-// ── requireNationalAdmin ──────────────────────────────────────────────────────
+// ── requireSuperAdmin ──────────────────────────────────────────────────────
 
-test('requireNationalAdmin: calls next() when user has national_admin role', async () => {
+test('requireSuperAdmin: calls next() when user has super_admin role', async () => {
   const req = { user: { id: USER_ID } };
   const res = createMockRes();
   let nextCalled = false;
 
   mock.method(pool, 'query', async (sql, params) => {
     assert.match(sql, /FROM user_role_assignments/);
-    assert.match(sql, /national_admin/);
+    assert.match(sql, /super_admin/);
     assert.deepEqual(params, [USER_ID]);
     return { rowCount: 1, rows: [{ '?column?': 1 }] };
   });
 
   await new Promise((resolve) => {
-    requireNationalAdmin(req, res, () => {
+    requireSuperAdmin(req, res, () => {
       nextCalled = true;
       resolve();
     });
@@ -219,7 +219,7 @@ test('requireNationalAdmin: calls next() when user has national_admin role', asy
   mock.restoreAll();
 });
 
-test('requireNationalAdmin: returns 403 when user does not have national_admin role', async () => {
+test('requireSuperAdmin: returns 403 when user does not have super_admin role', async () => {
   const req = { user: { id: USER_ID } };
   const res = createMockRes();
   let nextCalled = false;
@@ -227,13 +227,13 @@ test('requireNationalAdmin: returns 403 when user does not have national_admin r
   mock.method(pool, 'query', async () => ({ rowCount: 0, rows: [] }));
 
   await new Promise((resolve) => {
-    // res.json is synchronous in our mock, but requireNationalAdmin uses a promise
+    // res.json is synchronous in our mock, but requireSuperAdmin uses a promise
     const origJson = res.json.bind(res);
     res.json = (data) => {
       origJson(data);
       resolve();
     };
-    requireNationalAdmin(req, res, () => {
+    requireSuperAdmin(req, res, () => {
       nextCalled = true;
       resolve();
     });
@@ -245,7 +245,7 @@ test('requireNationalAdmin: returns 403 when user does not have national_admin r
   mock.restoreAll();
 });
 
-test('requireNationalAdmin: forwards database errors to next(err)', async () => {
+test('requireSuperAdmin: forwards database errors to next(err)', async () => {
   const req = { user: { id: USER_ID } };
   const res = createMockRes();
   const dbError = new Error('Database query failure');
@@ -256,7 +256,7 @@ test('requireNationalAdmin: forwards database errors to next(err)', async () => 
   });
 
   await new Promise((resolve) => {
-    requireNationalAdmin(req, res, (err) => {
+    requireSuperAdmin(req, res, (err) => {
       forwardedError = err;
       resolve();
     });

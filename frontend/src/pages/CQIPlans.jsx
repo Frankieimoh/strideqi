@@ -52,6 +52,12 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
     && PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)
     && hasFacilityRole('facility_focal', plan.facility_id);
 
+  // Only a Facility CQI Focal Person creates plans, and only for their facility.
+  const isFocalForFacility = (facilityId) =>
+    hasFacilityRole('facility_focal', facilityId);
+  const canCreatePlans = roles.some((assignment) =>
+    (assignment.roleCode ?? assignment.code ?? assignment.role_code) === 'facility_focal');
+
   const canReviewProgress = (plan) =>
     Boolean(plan) && hasFacilityRole('facility_focal', plan.facility_id);
   const [facilities, setFacilities] = useState([]);
@@ -751,6 +757,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
       )}
 
+      {canCreatePlans && (
       <form
 
         onSubmit={createPlan}
@@ -782,7 +789,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
               onChange={(e) => setForm((prev) => ({ ...prev, facility_id: e.target.value }))}
               className={`${fieldClass} mt-2 disabled:bg-slate-100`}>
               <option value="">{selectedLga ? 'Select a health facility' : 'Select an LGA first'}</option>
-              {facilities.filter((f) => f.lga_id === selectedLga).map((f) => (
+              {facilities.filter((f) => f.lga_id === selectedLga && isFocalForFacility(f.id)).map((f) => (
                 <option key={f.id} value={f.id}>{f.name}</option>
               ))}
             </select>
@@ -882,6 +889,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
         </button>
 
       </form>
+      )}
 
       {selectedPlan && (
 

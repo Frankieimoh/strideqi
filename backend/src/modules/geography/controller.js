@@ -18,7 +18,7 @@ import {
 } from './service.js';
 
 import {
-  isNationalAdmin,
+  isSuperAdmin,
   rolesFor
 } from '../shared/scope.js';
 
@@ -31,7 +31,7 @@ export const getStates = async (req, res) => {
 };
 
 export const postState = async (req, res) => {
-  if (!(await isNationalAdmin(req.user.id))) {
+  if (!(await isSuperAdmin(req.user.id))) {
     return res.sendStatus(403);
   }
 
@@ -61,7 +61,7 @@ export const getLgas = async (req, res) => {
 };
 
 export const postLga = async (req, res) => {
-  if (!(await isNationalAdmin(req.user.id))) {
+  if (!(await isSuperAdmin(req.user.id))) {
     return res.sendStatus(403);
   }
 
@@ -78,11 +78,11 @@ export const postLga = async (req, res) => {
 // BULK LGA IMPORT
 
 export const postBulkLgas = async (req, res) => {
-  const isAdmin = await isNationalAdmin(req.user.id);
+  const isAdmin = await isSuperAdmin(req.user.id);
 
   if (!isAdmin) {
     return res.status(403).json({
-      error: 'Only National Administrators can import LGAs'
+      error: 'Only Super Administrators can import LGAs'
     });
   }
 
@@ -140,7 +140,7 @@ export const postFacility = async (req, res) => {
 
   const permitted = roles.some(role =>
     (
-      role.code === 'national_admin' &&
+      role.code === 'super_admin' &&
       role.scope_type === 'national'
     ) ||
     (

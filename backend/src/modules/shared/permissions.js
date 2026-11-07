@@ -1,0 +1,150 @@
+// The agreed role table (requirements v1.1, section 5) expressed as code.
+// Every role rule in the backend should come from here, so the table and the
+// code cannot drift apart.
+
+export const ROLES = Object.freeze({
+  SUPER_ADMIN: 'super_admin',
+  NATIONAL_ADMIN: 'national_admin',
+  STATE_ADMIN: 'state_admin',
+  STATE_COORDINATOR: 'state_coordinator',
+  LGA_SUPERVISOR: 'lga_supervisor',
+  FACILITY_FOCAL: 'facility_focal',
+  FACILITY_TEAM_MEMBER: 'facility_team_member',
+  ME_OFFICER: 'me_officer',
+  GON_ADMINISTRATOR: 'gon_administrator'
+});
+
+// Scopes each role may be assigned at.
+export const ROLE_SCOPES = Object.freeze({
+  super_admin: ['national'],
+  national_admin: ['national'],
+  state_admin: ['state'],
+  state_coordinator: ['state'],
+  gon_administrator: ['state'],
+  lga_supervisor: ['lga'],
+  facility_focal: ['facility'],
+  facility_team_member: ['facility'],
+  me_officer: ['national', 'state', 'lga']
+});
+
+// Roles that can read every plan inside their scope. GON is deliberately
+// absent: GON only sees plans waiting at the GON approval step.
+export const PLAN_VIEWER_ROLES = new Set([
+  'super_admin',
+  'national_admin',
+  'state_admin',
+  'state_coordinator',
+  'lga_supervisor',
+  'facility_focal',
+  'facility_team_member',
+  'me_officer'
+]);
+
+// Roles a State CQI Coordinator may assign inside their own state.
+export const COORDINATOR_ASSIGNABLE_ROLES = new Set([
+  'lga_supervisor',
+  'facility_focal',
+  'facility_team_member',
+  'me_officer'
+]);
+
+// Roles that are never assigned through the application.
+export const UNASSIGNABLE_ROLES = new Set(['super_admin']);
+
+// Roles only a Super Administrator may assign, edit or remove.
+export const SUPER_ADMIN_ONLY_ROLES = new Set([
+  'super_admin',
+  'national_admin',
+  'state_admin',
+  'state_coordinator',
+  'gon_administrator'
+]);
+
+export function isValidRoleScope(roleCode, scopeType) {
+  return ROLE_SCOPES[roleCode]?.includes(scopeType) ?? false;
+}
+
+export const isSuperAdminAssignment = (assignment) =>
+  assignment.code === ROLES.SUPER_ADMIN && assignment.scope_type === 'national';
+
+/**
+ * Whether an administrator may assign roleCode at scopeType.
+ * Geography (is the target inside the administrator's state?) is checked
+ * separately by the caller, because it needs a database lookup.
+ *
+ * @param {{ superAdmin: boolean, coordinatorStates: Set<string> }} admin
+ */
+export function canAssignRole(admin, roleCode, scopeType) {
+  if (UNASSIGNABLE_ROLES.has(roleCode)) return false;
+  if (!isValidRoleScope(roleCode, scopeType)) return false;
+  if (admin.superAdmin) return true;
+
+  return admin.coordinatorStates.size > 0 &&
+    COORDINATOR_ASSIGNABLE_ROLES.has(roleCode) &&
+    scopeType !== 'national';
+}
+
+/**
+ * Whether an assignment grants read access to a facility's plans.
+ *
+ * @param {{ code: string, scope_type: string, state_id: string|null, lga_id: string|null, facility_id: string|null }} role
+ * @param {{ id: string, lga_id: string, state_id: string }} facility
+ */
+export function roleCanViewFacility(role, facility) {
+  if (!PLAN_VIEWER_ROLES.has(role.code)) return false;
+
+  return (
+    role.scope_type === 'national' ||
+    (role.scope_type === 'state' && role.state_id === facility.state_id) ||
+    (role.scope_type === 'lga' && role.lga_id === facility.lga_id) ||
+    (role.scope_type === 'facility' && role.facility_id === facility.id)
+  );
+}
+
+/**
+ * Plan content (plans, objectives, actions) is written only by the
+ * Facility CQI Focal Person assigned to that facility.
+ */
+export const roleCanEditFacilityPlans = (role, facility) =>
+  role.code === ROLES.FACILITY_FOCAL &&
+  role.scope_type === 'facility' &&
+  role.facility_id === facility.id;
+
+// SQL fragment matching roleCanViewFacility. Expects the user id as $1 and
+// aliases p (cqi_plans), f (facilities) and l (lgas) in the outer query.
+export const PLAN_VIEW_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM user_role_assignments a
+    JOIN roles r ON r.id = a.role_id
+    WHERE a.user_id = $1
+      AND r.code IN (${[...PLAN_VIEWER_ROLES].map(code => `'${code}'`).join(', ')})
+      AND (
+        a.scope_type = 'national'
+        OR (a.scope_type = 'state' AND a.state_id = l.state_id)
+        OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)
+        OR (a.scope_type = 'facility' AND a.facility_id = p.facility_id)
+      )
+  )`;
+
+// SQL fragment: the plan is waiting at the GON step and the user is the GON
+// Administrator for the plan's state. Same parameter and alias expectations.
+export const GON_REVIEW_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM user_role_assignments a
+    JOIN roles r ON r.id = a.role_id
+    JOIN cqi_plan_versions v ON v.plan_id = p.id
+    JOIN plan_approval_instances i ON i.plan_version_id = v.id
+    WHERE a.user_id = $1
+      AND r.code = 'gon_administrator'
+      AND a.scope_type = 'state'
+      AND a.state_id = l.state_id
+      AND i.status = 'pending'
+      AND EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
+        WHERE (s ->> 'step_order')::int = i.current_step
+          AND s ->> 'role_code' = 'gon_administrator'
+      )
+  )`;

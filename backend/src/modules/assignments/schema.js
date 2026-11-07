@@ -1,46 +1,22 @@
 import { z } from 'zod';
+import {
+  ROLE_SCOPES,
+  UNASSIGNABLE_ROLES,
+  isValidRoleScope
+} from '../shared/permissions.js';
 
 export const uuid = z.string().uuid();
 
-/**
- * Expected geographic scope for each role.
- * Sourced from backend/src/modules/admin/routes.js (roleScope / expectedScopes).
- * Roles mapped to null possess flexible geographic scopes (e.g., M&E officers).
- */
-export const ROLE_SCOPE_MAP = Object.freeze({
-  national_admin: 'national',
-  state_coordinator: 'state',
-  lga_supervisor: 'lga',
-  facility_focal: 'facility',
-  facility_team_member: 'facility',
-  me_officer: null
-});
+// Role scopes come from the shared role table in permissions.js.
+export const ROLE_SCOPE_MAP = ROLE_SCOPES;
+export { isValidRoleScope };
 
-/**
- * Validate that a given role code is consistent with the requested scope type.
- *
- * @param {string} roleCode
- * @param {string} scopeType
- * @returns {boolean}
- */
-export function isValidRoleScope(roleCode, scopeType) {
-  const expectedScope = ROLE_SCOPE_MAP[roleCode];
-  if (!expectedScope) {
-    return true;
-  }
-  return expectedScope === scopeType;
-}
+const ASSIGNABLE_ROLE_CODES = Object.keys(ROLE_SCOPES)
+  .filter(code => !UNASSIGNABLE_ROLES.has(code));
 
 export const assignmentSchema = z.object({
   user_id: uuid,
-  role_code: z.enum([
-    'national_admin',
-    'state_coordinator',
-    'lga_supervisor',
-    'facility_focal',
-    'facility_team_member',
-    'me_officer'
-  ]),
+  role_code: z.enum(ASSIGNABLE_ROLE_CODES),
   scope_type: z.enum(['national', 'state', 'lga', 'facility']),
   state_id: uuid.optional(),
   lga_id: uuid.optional(),

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { canAccessFacility, rolesFor, asyncRoute } from '../shared/scope.js';
+import { canViewPlan, rolesFor, asyncRoute } from '../shared/scope.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -19,14 +19,13 @@ async function accessPlan(client, planId, userId) {
     WHERE p.id=$1 FOR UPDATE OF p`, [planId]);
   if (!q.rowCount) return { error: 404, message: 'Plan not found' };
   const plan=q.rows[0];
-  const roles = await rolesFor(userId);
-  const gonNational = roles.some(r=>r.code==='gon_administrator' && r.scope_type==='national');
-  if (!(await canAccessFacility(userId,plan.facility_id)) && !gonNational) return {error:403,message:'No access to this facility'};
+  // Plan viewers see their scope; GON sees only plans waiting at the GON step in their state.
+  if (!(await canViewPlan(userId,plan))) return {error:403,message:'No access to this plan'};
   return {plan};
 }
 function matchesRole(assignment, role, plan) {
   if (assignment.code!==role) return false;
-  if (role==='gon_administrator') return assignment.scope_type==='national';
+  if (role==='gon_administrator') return assignment.scope_type==='state' && assignment.state_id===plan.state_id;
   if (role==='state_coordinator') return assignment.scope_type==='state' && assignment.state_id===plan.state_id;
   if (role==='lga_supervisor') return assignment.scope_type==='lga' && assignment.lga_id===plan.lga_id;
   return false;
@@ -132,8 +131,8 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
     else if(action==='reject'){newStatus='rejected';instanceStatus='rejected';}
     else if(instance.current_step===steps.length){newStatus='approved';instanceStatus='approved';}
     else{newStep++;}
-    await c.query(`UPDATE plan_approval_instances SET current_step=$2,status=$3,
-      closed_at=CASE WHEN $3='pending' THEN NULL ELSE now() END WHERE id=$1`,[instance.id,newStep,instanceStatus]);
+    await c.query(`UPDATE plan_approval_instances SET current_step=$2,status=$3::text,
+      closed_at=CASE WHEN $3::text='pending' THEN NULL ELSE now() END WHERE id=$1`,[instance.id,newStep,instanceStatus]);
     await c.query(`UPDATE cqi_plans SET approval_status=$2,updated_at=now() WHERE id=$1`,[plan.id,newStatus]);
     await recordEvent(c,req.user.id,'cqi.approval.'+action,plan.id,{step:instance.current_step,role:current.role_code,comments});
     await c.query('COMMIT');res.json({message:'Decision recorded',approval_status:newStatus,current_step:newStep});

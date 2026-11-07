@@ -64,9 +64,10 @@ test('plan list filters by user scope in SQL before applying the limit', async (
     assert.deepEqual(params, [userId]);
     assert.match(sql, /user_role_assignments/);
 
-    const whereAt = sql.indexOf('WHERE EXISTS');
-    const limitAt = sql.indexOf('LIMIT');
+    const whereAt = sql.search(/WHERE\s+EXISTS/);
+    const limitAt = sql.lastIndexOf('LIMIT');
     assert.ok(whereAt > -1 && limitAt > whereAt, 'Scope filter must come before LIMIT');
+    assert.match(sql, /gon_administrator/, 'GON Administrators must see plans at their review step');
   } finally {
     await new Promise(resolve => server.close(resolve));
     mock.restoreAll();

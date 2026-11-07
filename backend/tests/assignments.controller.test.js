@@ -79,7 +79,7 @@ function setupDatabase({
         ? {
             rowCount: 1,
             rows: [{
-              code: 'national_admin',
+              code: 'super_admin',
               scope_type: 'national',
               state_id: null,
               lga_id: null,

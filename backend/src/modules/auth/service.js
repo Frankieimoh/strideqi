@@ -210,9 +210,28 @@ export async function createRegistration(d) {
       ]
     );
 
-    // Notify authorized state and national administrators.
+    // Notify the State CQI Coordinators for the applicant's state.
+    // If the state has none, notify the Super Administrators instead.
     await client.query(
       `
+      WITH coordinators AS (
+        SELECT a.user_id
+        FROM user_role_assignments a
+        JOIN roles r ON r.id = a.role_id
+        WHERE r.code = 'state_coordinator'
+          AND a.scope_type = 'state'
+          AND a.state_id = $2
+      ),
+      recipients AS (
+        SELECT user_id FROM coordinators
+        UNION
+        SELECT a.user_id
+        FROM user_role_assignments a
+        JOIN roles r ON r.id = a.role_id
+        WHERE r.code = 'super_admin'
+          AND a.scope_type = 'national'
+          AND NOT EXISTS (SELECT 1 FROM coordinators)
+      )
       INSERT INTO notifications (
         user_id,
         event_code,
@@ -220,24 +239,13 @@ export async function createRegistration(d) {
         body,
         link_path
       )
-      SELECT DISTINCT
-        a.user_id,
+      SELECT
+        user_id,
         'user_registration',
         'New user registration',
         $1,
         '/admin/registrations'
-      FROM user_role_assignments a
-      JOIN roles r
-        ON r.id = a.role_id
-      WHERE (
-        r.code = 'state_admin'
-        AND a.scope_type = 'state'
-        AND a.state_id = $2
-      )
-      OR (
-        r.code = 'national_admin'
-        AND a.scope_type = 'national'
-      )
+      FROM recipients
       `,
       [
         `${d.fullName} has registered and awaits role assignment.`,

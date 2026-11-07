@@ -14,12 +14,16 @@ const VALID_FACILITY_ID = '44444444-4444-4444-8444-444444444444';
 
 // ── ROLE_SCOPE_MAP & isValidRoleScope ─────────────────────────────────────────
 
-test('ROLE_SCOPE_MAP: defines correct expected scopes for all roles', () => {
-  assert.equal(ROLE_SCOPE_MAP.national_admin, 'national');
-  assert.equal(ROLE_SCOPE_MAP.state_coordinator, 'state');
-  assert.equal(ROLE_SCOPE_MAP.lga_supervisor, 'lga');
-  assert.equal(ROLE_SCOPE_MAP.facility_focal, 'facility');
-  assert.equal(ROLE_SCOPE_MAP.me_officer, null);
+test('ROLE_SCOPE_MAP: matches the agreed role table', () => {
+  assert.deepEqual(ROLE_SCOPE_MAP.super_admin, ['national']);
+  assert.deepEqual(ROLE_SCOPE_MAP.national_admin, ['national']);
+  assert.deepEqual(ROLE_SCOPE_MAP.state_admin, ['state']);
+  assert.deepEqual(ROLE_SCOPE_MAP.state_coordinator, ['state']);
+  assert.deepEqual(ROLE_SCOPE_MAP.gon_administrator, ['state']);
+  assert.deepEqual(ROLE_SCOPE_MAP.lga_supervisor, ['lga']);
+  assert.deepEqual(ROLE_SCOPE_MAP.facility_focal, ['facility']);
+  assert.deepEqual(ROLE_SCOPE_MAP.facility_team_member, ['facility']);
+  assert.deepEqual(ROLE_SCOPE_MAP.me_officer, ['national', 'state', 'lga']);
 });
 
 test('isValidRoleScope: accepts valid role-to-scope combinations', () => {
@@ -29,11 +33,20 @@ test('isValidRoleScope: accepts valid role-to-scope combinations', () => {
   assert.equal(isValidRoleScope('facility_focal', 'facility'), true);
 });
 
-test('isValidRoleScope: me_officer is permitted at any valid geographic scope', () => {
+test('isValidRoleScope: me_officer is permitted at national, state or LGA scope but not facility', () => {
   assert.equal(isValidRoleScope('me_officer', 'national'), true);
   assert.equal(isValidRoleScope('me_officer', 'state'), true);
   assert.equal(isValidRoleScope('me_officer', 'lga'), true);
-  assert.equal(isValidRoleScope('me_officer', 'facility'), true);
+  assert.equal(isValidRoleScope('me_officer', 'facility'), false);
+});
+
+test('isValidRoleScope: GON Administrator is state scope only', () => {
+  assert.equal(isValidRoleScope('gon_administrator', 'state'), true);
+  assert.equal(isValidRoleScope('gon_administrator', 'national'), false);
+});
+
+test('isValidRoleScope: unknown roles are rejected', () => {
+  assert.equal(isValidRoleScope('not_a_role', 'national'), false);
 });
 
 test('isValidRoleScope: rejects inconsistent national_admin combinations', () => {

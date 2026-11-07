@@ -6,8 +6,10 @@ import { requireAuth } from '../../middleware/auth.js';
 import { rolesFor,
   asyncRoute,
   canAccessFacility,
-  isNationalAdmin
+  canViewPlan,
+  isSuperAdmin
 } from '../shared/scope.js';
+import { PLAN_VIEW_SQL, GON_REVIEW_SQL } from '../shared/permissions.js';
 import { smartReview } from './smart.js';
 
 const router = Router();
@@ -131,11 +133,9 @@ async function checkPlanAccess(req, res, plan, write = false) {
     return false;
   }
 
-  const allowed = await canAccessFacility(
-    req.user.id,
-    plan.facility_id,
-    write ? { write: true } : {}
-  );
+  const allowed = write
+    ? await canAccessFacility(req.user.id, plan.facility_id, { write: true })
+    : await canViewPlan(req.user.id, plan);
 
   if (!allowed) {
     res.sendStatus(403);
@@ -269,7 +269,7 @@ router.get('/templates', asyncRoute(async (req, res) => {
 }));
 
 router.post('/templates', asyncRoute(async (req, res) => {
-  if (!await isNationalAdmin(req.user.id)) {
+  if (!await isSuperAdmin(req.user.id)) {
     return res.sendStatus(403);
   }
 
@@ -330,26 +330,17 @@ router.post('/templates', asyncRoute(async (req, res) => {
 // =====================================================
 
 // Scope filtering happens in SQL, before the limit, so a user's plans are
-// never pushed out by newer plans elsewhere. The conditions mirror
-// canAccessFacility in shared/scope.js; keep the two in step.
+// never pushed out by newer plans elsewhere. The rules come from
+// shared/permissions.js: plan viewers see their scope, and a GON
+// Administrator sees plans waiting at the GON step in their state.
 router.get('/plans', asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT p.*
      FROM cqi_plans p
      JOIN facilities f ON f.id = p.facility_id
      JOIN lgas l ON l.id = f.lga_id
-     WHERE EXISTS (
-       SELECT 1
-       FROM user_role_assignments a
-       JOIN roles r ON r.id = a.role_id
-       WHERE a.user_id = $1
-         AND (
-           (a.scope_type = 'national' AND r.code = 'national_admin')
-           OR (a.scope_type = 'state' AND a.state_id = l.state_id)
-           OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)
-           OR (a.scope_type = 'facility' AND a.facility_id = p.facility_id)
-         )
-     )
+     WHERE ${PLAN_VIEW_SQL}
+        OR ${GON_REVIEW_SQL}
      ORDER BY p.created_at DESC
      LIMIT 500`,
     [req.user.id]
@@ -395,6 +386,7 @@ router.post('/plans', asyncRoute(async (req, res) => {
     return res.status(400).json(p.error.flatten());
   }
 
+  // Only the facility's Facility CQI Focal Person creates plans.
   if (
     !await canAccessFacility(
       req.user.id,
@@ -402,7 +394,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
       { write: true }
     )
   ) {
-    return res.sendStatus(403);
+    return res.status(403).json({
+      error: 'Only the Facility CQI Focal Person for this facility can create a CQI plan.'
+    });
   }
 
   if (p.data.template_version_id) {

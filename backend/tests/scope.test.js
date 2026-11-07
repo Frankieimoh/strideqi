@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://dummy:dummy@localhost:5432/dummy';
 
 const { pool } = await import('../src/config/db.js');
-const { rolesFor, canAccessFacility, isNationalAdmin, asyncRoute } = await import('../src/modules/shared/scope.js');
+const { rolesFor, canAccessFacility, canViewPlan, isSuperAdmin, asyncRoute } = await import('../src/modules/shared/scope.js');
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const FACILITY_ID = '22222222-2222-4222-8222-222222222222';
@@ -42,50 +42,41 @@ test('rolesFor: returns empty array when user has no assignments', async () => {
   mock.restoreAll();
 });
 
-// ── isNationalAdmin ───────────────────────────────────────────────────────────
+// ── isSuperAdmin ──────────────────────────────────────────────────────────────
 
-test('isNationalAdmin: returns true for user with national_admin role and national scope', async () => {
-  mock.method(pool, 'query', async () => ({
-    rowCount: 1,
-    rows: [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }]
-  }));
+const role = (code, scope_type, ids = {}) => ({
+  code,
+  scope_type,
+  state_id: ids.state_id ?? null,
+  lga_id: ids.lga_id ?? null,
+  facility_id: ids.facility_id ?? null
+});
 
-  const result = await isNationalAdmin(USER_ID);
-  assert.equal(result, true);
+test('isSuperAdmin: true for super_admin with national scope', async () => {
+  mock.method(pool, 'query', async () => ({ rowCount: 1, rows: [role('super_admin', 'national')] }));
+  assert.equal(await isSuperAdmin(USER_ID), true);
   mock.restoreAll();
 });
 
-test('isNationalAdmin: returns false for user with state_admin role', async () => {
-  mock.method(pool, 'query', async () => ({
-    rowCount: 1,
-    rows: [{ code: 'state_admin', scope_type: 'state', state_id: STATE_ID, lga_id: null, facility_id: null }]
-  }));
-
-  const result = await isNationalAdmin(USER_ID);
-  assert.equal(result, false);
+test('isSuperAdmin: false for the new national_admin oversight role', async () => {
+  mock.method(pool, 'query', async () => ({ rowCount: 1, rows: [role('national_admin', 'national')] }));
+  assert.equal(await isSuperAdmin(USER_ID), false);
   mock.restoreAll();
 });
 
-test('isNationalAdmin: returns false for national_admin with non-national scope', async () => {
-  mock.method(pool, 'query', async () => ({
-    rowCount: 1,
-    rows: [{ code: 'national_admin', scope_type: 'state', state_id: STATE_ID, lga_id: null, facility_id: null }]
-  }));
-
-  const result = await isNationalAdmin(USER_ID);
-  assert.equal(result, false);
+test('isSuperAdmin: false for super_admin with non-national scope', async () => {
+  mock.method(pool, 'query', async () => ({ rowCount: 1, rows: [role('super_admin', 'state', { state_id: STATE_ID })] }));
+  assert.equal(await isSuperAdmin(USER_ID), false);
   mock.restoreAll();
 });
 
-test('isNationalAdmin: returns false when user has no roles', async () => {
+test('isSuperAdmin: false when user has no roles', async () => {
   mock.method(pool, 'query', async () => ({ rowCount: 0, rows: [] }));
-
-  const result = await isNationalAdmin(USER_ID);
-  assert.equal(result, false);
+  assert.equal(await isSuperAdmin(USER_ID), false);
   mock.restoreAll();
 });
 
-// ── canAccessFacility ─────────────────────────────────────────────────────────
+// ── canAccessFacility (role table: "Can see" = read, plan creation/editing = write) ──
 
 function mockFacilityAndRoles(facilityRow, userRoles) {
   mock.method(pool, 'query', async (sql) => {
@@ -99,115 +90,83 @@ function mockFacilityAndRoles(facilityRow, userRoles) {
   });
 }
 
+const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
+
 test('canAccessFacility: returns false when facility does not exist', async () => {
   mockFacilityAndRoles(null, []);
-
-  const result = await canAccessFacility(USER_ID, FACILITY_ID);
-  assert.equal(result, false);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: national_admin with national scope can read and write', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'national_admin', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), true);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: non-national_admin with national scope cannot access', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'gon_administrator', scope_type: 'national', state_id: null, lga_id: null, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
   assert.equal(await canAccessFacility(USER_ID, FACILITY_ID), false);
   mock.restoreAll();
 });
 
-test('canAccessFacility: state_coordinator can read and write in assigned state', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'state_coordinator', scope_type: 'state', state_id: STATE_ID, lga_id: null, facility_id: null }];
+const accessCases = [
+  ['super_admin sees all, cannot edit plans', role('super_admin', 'national'), true, false],
+  ['national_admin sees all, read-only', role('national_admin', 'national'), true, false],
+  ['state_admin sees own state, read-only', role('state_admin', 'state', { state_id: STATE_ID }), true, false],
+  ['state_coordinator sees own state, read-only', role('state_coordinator', 'state', { state_id: STATE_ID }), true, false],
+  ['state_coordinator cannot see another state', role('state_coordinator', 'state', { state_id: OTHER_STATE_ID }), false, false],
+  ['gon_administrator does not get general state visibility', role('gon_administrator', 'state', { state_id: STATE_ID }), false, false],
+  ['lga_supervisor sees own LGA, cannot edit plans', role('lga_supervisor', 'lga', { lga_id: LGA_ID }), true, false],
+  ['lga_supervisor cannot see another LGA', role('lga_supervisor', 'lga', { lga_id: OTHER_LGA_ID }), false, false],
+  ['facility_focal sees and edits own facility', role('facility_focal', 'facility', { facility_id: FACILITY_ID }), true, true],
+  ['facility_focal cannot touch another facility', role('facility_focal', 'facility', { facility_id: OTHER_FACILITY_ID }), false, false],
+  ['facility_team_member sees own facility, cannot edit plans', role('facility_team_member', 'facility', { facility_id: FACILITY_ID }), true, false],
+  ['me_officer at LGA scope sees the LGA, read-only', role('me_officer', 'lga', { lga_id: LGA_ID }), true, false],
+  ['me_officer at national scope sees all, read-only', role('me_officer', 'national'), true, false]
+];
 
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), true);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: state_coordinator cannot access facility in different state', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'state_coordinator', scope_type: 'state', state_id: OTHER_STATE_ID, lga_id: null, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID), false);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: state_admin can read in assigned state but CANNOT write', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'state_admin', scope_type: 'state', state_id: STATE_ID, lga_id: null, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), false);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: lga_supervisor can read and write in assigned LGA', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'lga_supervisor', scope_type: 'lga', state_id: null, lga_id: LGA_ID, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), true);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: lga_supervisor cannot access facility in different LGA', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'lga_supervisor', scope_type: 'lga', state_id: null, lga_id: OTHER_LGA_ID, facility_id: null }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID), false);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: facility_focal can read and write in assigned facility', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'facility_focal', scope_type: 'facility', state_id: null, lga_id: null, facility_id: FACILITY_ID }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), true);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: facility_focal cannot access different facility', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'facility_focal', scope_type: 'facility', state_id: null, lga_id: null, facility_id: OTHER_FACILITY_ID }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID), false);
-  mock.restoreAll();
-});
-
-test('canAccessFacility: me_officer can read but CANNOT write to facility', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-  const roles = [{ code: 'me_officer', scope_type: 'facility', state_id: null, lga_id: null, facility_id: FACILITY_ID }];
-
-  mockFacilityAndRoles(facility, roles);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), true);
-  assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), false);
-  mock.restoreAll();
-});
+for (const [name, assignment, canRead, canWrite] of accessCases) {
+  test(`canAccessFacility: ${name}`, async () => {
+    mockFacilityAndRoles(facility, [assignment]);
+    assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: false }), canRead);
+    assert.equal(await canAccessFacility(USER_ID, FACILITY_ID, { write: true }), canWrite);
+    mock.restoreAll();
+  });
+}
 
 test('canAccessFacility: returns false when user has no role assignments', async () => {
-  const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
-
   mockFacilityAndRoles(facility, []);
   assert.equal(await canAccessFacility(USER_ID, FACILITY_ID), false);
+  mock.restoreAll();
+});
+
+// ── canViewPlan (GON sees only plans at the GON step in their state) ──────────
+
+function mockPlanView(userRoles, gonMatches) {
+  const calls = [];
+  mock.method(pool, 'query', async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes('FROM facilities f JOIN lgas')) return { rowCount: 1, rows: [facility] };
+    if (sql.includes('FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1')) {
+      return { rowCount: userRoles.length, rows: userRoles };
+    }
+    if (sql.includes('FROM cqi_plans p')) return { rowCount: gonMatches ? 1 : 0, rows: [] };
+    throw new Error(`Unexpected query: ${sql}`);
+  });
+  return calls;
+}
+
+const plan = { id: '55555555-5555-4555-8555-555555555555', facility_id: FACILITY_ID };
+
+test('canViewPlan: GON sees a plan waiting at the GON step in their state', async () => {
+  const calls = mockPlanView([role('gon_administrator', 'state', { state_id: STATE_ID })], true);
+  assert.equal(await canViewPlan(USER_ID, plan), true);
+  const gonQuery = calls.find(c => c.sql.includes('FROM cqi_plans p'));
+  assert.deepEqual(gonQuery.params, [USER_ID, plan.id]);
+  assert.match(gonQuery.sql, /gon_administrator/);
+  assert.match(gonQuery.sql, /current_step/);
+  mock.restoreAll();
+});
+
+test('canViewPlan: GON cannot see a plan that is not at the GON step', async () => {
+  mockPlanView([role('gon_administrator', 'state', { state_id: STATE_ID })], false);
+  assert.equal(await canViewPlan(USER_ID, plan), false);
+  mock.restoreAll();
+});
+
+test('canViewPlan: non-GON roles do not trigger the GON lookup', async () => {
+  const calls = mockPlanView([role('lga_supervisor', 'lga', { lga_id: OTHER_LGA_ID })], true);
+  assert.equal(await canViewPlan(USER_ID, plan), false);
+  assert.equal(calls.some(c => c.sql.includes('FROM cqi_plans p')), false);
   mock.restoreAll();
 });
 
