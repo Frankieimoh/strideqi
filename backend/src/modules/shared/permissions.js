@@ -111,7 +111,8 @@ export const roleCanEditFacilityPlans = (role, facility) =>
   role.facility_id === facility.id;
 
 // SQL fragment matching roleCanViewFacility. Expects the user id as $1 and
-// aliases p (cqi_plans), f (facilities) and l (lgas) in the outer query.
+// aliases f (facilities) and l (lgas) in the outer query, so it works for
+// facility queries and for plan queries joined to their facility.
 export const PLAN_VIEW_SQL = `
   EXISTS (
     SELECT 1
@@ -123,7 +124,7 @@ export const PLAN_VIEW_SQL = `
         a.scope_type = 'national'
         OR (a.scope_type = 'state' AND a.state_id = l.state_id)
         OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)
-        OR (a.scope_type = 'facility' AND a.facility_id = p.facility_id)
+        OR (a.scope_type = 'facility' AND a.facility_id = f.id)
       )
   )`;
 
