@@ -11,6 +11,7 @@ import {
   ClipboardList,
   LayoutDashboard,
   MapPinned,
+  LayoutTemplate,
   UserRoundCheck,
 } from 'lucide-react';
 
@@ -23,6 +24,8 @@ import Register from './pages/Register';
 import Geography from './pages/Geography';
 import CQIPlans from './pages/CQIPlans';
 import PlansList from './pages/PlansList';
+import NewPlan from './pages/NewPlan';
+import Templates from './pages/Templates';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Registrations from './pages/Registrations';
 import { API_BASE } from './lib/api.js';
@@ -37,7 +40,7 @@ function PlanRoute(props) {
   if (!PLAN_TABS.includes(tab)) {
     return <Navigate to={`/plans/${encodeURIComponent(reference)}/overview`} replace />;
   }
-  return <CQIPlans key={reference} {...props} mode="plan" openReference={reference} tab={tab} />;
+  return <CQIPlans key={reference} {...props} openReference={reference} tab={tab} />;
 }
 
 // ============================================
@@ -443,6 +446,16 @@ export default function App() {
       label: 'CQI Plans',
       icon: ClipboardList
     },
+    ...(isSuperAdmin
+      ? [
+          {
+            id: 'templates',
+            path: '/templates',
+            label: 'CQI Templates',
+            icon: LayoutTemplate
+          }
+        ]
+      : []),
     ...(canReviewRegistrations
       ? [
           {
@@ -574,15 +587,10 @@ export default function App() {
             <Route
               path="/plans/new"
               element={
-                <CQIPlans
+                <NewPlan
                   token={session.accessToken}
                   roles={roles}
-                  currentUserId={user.id}
                   onSessionExpired={handleLogout}
-                  mode="new"
-                  onPlanCreated={(plan) =>
-                    navigate(`/plans/${encodeURIComponent(plan.reference_no)}`, { replace: true })
-                  }
                 />
               }
             />
@@ -609,6 +617,17 @@ export default function App() {
                     onSessionExpired={handleLogout}
                     isSuperAdmin={isSuperAdmin}
                   />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
+              }
+            />
+
+            <Route
+              path="/templates"
+              element={
+                isSuperAdmin ? (
+                  <Templates token={session.accessToken} onSessionExpired={handleLogout} />
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )

@@ -1,0 +1,237 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, FilePlus2, LayoutTemplate } from 'lucide-react';
+import { useApi } from '../lib/api.js';
+
+const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const label = 'block text-sm font-semibold text-[#2e4a44]';
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function focalFacilityIds(roles) {
+  return new Set(roles
+    .filter((r) => (r.roleCode ?? r.code ?? r.role_code) === 'facility_focal' && (r.scopeType ?? r.scope_type) === 'facility')
+    .map((r) => String(r.facilityId ?? r.facility_id)));
+}
+
+function ChoiceCard({ selected, onSelect, eyebrow, title, text, icon: Icon }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`relative flex h-full flex-col rounded-xl border-2 p-4 text-left transition-colors ${
+        selected ? 'border-[#087f73] bg-[#f0f8f6]' : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'
+      }`}
+    >
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#65857e]">
+        <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {eyebrow}
+      </span>
+      <span className="mt-2 font-semibold text-[#17322d]">{title}</span>
+      <span className="mt-1 text-sm text-[#4d6660]">{text}</span>
+      {selected && (
+        <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-[#087f73] px-2 py-0.5 text-xs font-semibold text-white">
+          <Check aria-hidden="true" className="h-3 w-3" /> Selected
+        </span>
+      )}
+    </button>
+  );
+}
+
+function TemplatePreview({ template }) {
+  const { objectives = [], activities = [] } = template.content || {};
+  return (
+    <details className="rounded-xl border border-[#dde7e4] bg-white p-4 text-sm">
+      <summary className="cursor-pointer font-semibold text-[#087f73]">
+        What the template adds: {plural(objectives.length, 'objective', 'objectives')} and {plural(activities.length, 'activity', 'activities')}
+      </summary>
+      <ol className="mt-3 space-y-3">
+        {objectives.map((o, i) => (
+          <li key={o.key}>
+            <p className="font-semibold text-[#17322d]">Objective {i + 1}: {o.statement}</p>
+            {o.guidance && <p className="text-xs text-[#65857e]">{o.guidance}</p>}
+            <ul className="mt-1 list-disc pl-5 text-[#2e4a44]">
+              {activities.filter((a) => a.objective_key === o.key).map((a) => <li key={a.title}>{a.title}</li>)}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-xs text-[#65857e]">
+        Everything is copied as a draft you can change. You add the baselines, targets, dates and owners from your own records.
+      </p>
+    </details>
+  );
+}
+
+export default function NewPlan({ token, roles = [], onSessionExpired }) {
+  const api = useApi(token, onSessionExpired);
+  const navigate = useNavigate();
+  const [facilities, setFacilities] = useState(null);
+  const [templates, setTemplates] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [choice, setChoice] = useState(null); // template version id, or 'custom'
+  const [form, setForm] = useState({ facility_id: '', title: '', description: '' });
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const mine = useMemo(() => focalFacilityIds(roles), [roles]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([api('/geography/facilities'), api('/cqi/templates')])
+      .then(([facilityData, templateData]) => {
+        if (!active) return;
+        const own = (facilityData || []).filter((f) => mine.has(String(f.id)));
+        setFacilities(own);
+        setTemplates(templateData || []);
+        if (own.length === 1) setForm((prev) => ({ ...prev, facility_id: own[0].id }));
+        if (!(templateData || []).length) setChoice('custom');
+      })
+      .catch((err) => { if (active) setLoadError(err.message); });
+    return () => { active = false; };
+  }, [api, mine]);
+
+  const template = templates?.find((t) => t.version_id === choice) || null;
+
+  function choose(next) {
+    setChoice(next);
+    const picked = templates?.find((t) => t.version_id === next);
+    if (!titleTouched) setForm((prev) => ({ ...prev, title: picked?.content?.suggested_title || '' }));
+  }
+
+  async function create(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const created = await api('/cqi/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          facility_id: form.facility_id,
+          template_version_id: template ? template.version_id : null,
+          title: form.title.trim(),
+          description: form.description.trim() || null
+        })
+      });
+      navigate(`/plans/${encodeURIComponent(created.reference_no)}/overview`, { replace: true });
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  if (!mine.size) {
+    return (
+      <div className="space-y-4">
+        <Link to="/plans" className="text-sm font-semibold text-[#087f73] hover:underline">← All CQI plans</Link>
+        <p role="alert" className="rounded-xl bg-[#fff8ec] p-4 text-sm text-[#8a4b08]">
+          Only a Facility CQI Focal Person can create a CQI plan.
+        </p>
+      </div>
+    );
+  }
+
+  const ready = choice && form.facility_id && form.title.trim().length >= 3;
+
+  return (
+    <form onSubmit={create} className="space-y-6">
+      <div className="space-y-1">
+        <Link to="/plans" className="text-sm font-semibold text-[#087f73] hover:underline">← All CQI plans</Link>
+        <h2 className="text-2xl font-bold text-[#17322d]">New CQI Plan</h2>
+      </div>
+
+      {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
+
+      <section aria-labelledby="start-title" className="space-y-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#087f73]">Step 1 of 2</p>
+          <h3 id="start-title" className="text-lg font-semibold text-[#17322d]">How do you want to start?</h3>
+          <p className="text-sm text-[#65857e]">
+            A standard template fills in the problem area, suggested SMART objectives and common activities. You can change all of it
+            before you submit. A custom plan starts empty.
+          </p>
+        </div>
+        {templates === null && !loadError && <p role="status" className="text-sm text-[#65857e]">Loading templates…</p>}
+        {templates?.length === 0 && (
+          <p role="note" className="rounded-xl border border-[#c8daf3] bg-[#f2f7fd] p-3 text-sm text-[#1d4f91]">
+            No standard templates are published yet, so this plan starts as a custom plan. The Super Administrator publishes templates on the Templates page.
+          </p>
+        )}
+        {templates !== null && (
+          <div role="radiogroup" aria-label="How to start" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {templates.map((t) => (
+              <ChoiceCard
+                key={t.version_id}
+                icon={LayoutTemplate}
+                selected={choice === t.version_id}
+                onSelect={() => choose(t.version_id)}
+                eyebrow={`Standard template · v${t.version_no}`}
+                title={t.title}
+                text={t.content?.summary || `${plural(t.counts?.objectives ?? 0, 'suggested objective', 'suggested objectives')} · ${plural(t.counts?.activities ?? 0, 'suggested activity', 'suggested activities')}`}
+              />
+            ))}
+            <ChoiceCard
+              icon={FilePlus2}
+              selected={choice === 'custom'}
+              onSelect={() => choose('custom')}
+              eyebrow="Custom plan"
+              title="Start from a blank plan"
+              text="For a problem no template covers. You write the problem statement, objectives and activities yourself."
+            />
+          </div>
+        )}
+        {template && <TemplatePreview template={template} />}
+      </section>
+
+      {choice && (
+        <section aria-labelledby="details-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#087f73]">Step 2 of 2</p>
+            <h3 id="details-title" className="text-lg font-semibold text-[#17322d]">Plan details</h3>
+          </div>
+          <label className={label}>
+            Facility
+            <select required value={form.facility_id} onChange={(e) => setForm((p) => ({ ...p, facility_id: e.target.value }))} className={field}>
+              <option value="">Select your facility</option>
+              {(facilities || []).map((f) => (
+                <option key={f.id} value={f.id}>{f.name}{f.lga_name ? ` (${f.lga_name})` : ''}</option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-[#65857e]">Only facilities where you are the Focal Person are listed.</span>
+          </label>
+          <label className={label}>
+            Plan title
+            <input
+              required
+              minLength={3}
+              maxLength={250}
+              value={form.title}
+              onChange={(e) => { setTitleTouched(true); setForm((p) => ({ ...p, title: e.target.value })); }}
+              className={field}
+              placeholder="e.g. Improve ART appointment keeping"
+            />
+          </label>
+          <label className={label}>
+            Problem statement
+            <span className="block text-xs font-normal text-[#65857e]">
+              {template?.content?.problem_prompt || 'What gap did you find, in which group of clients, how big is it, and since when?'}
+            </span>
+            <textarea rows={4} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} className={field} />
+          </label>
+          <p className="rounded-lg bg-[#f7faf9] p-3 text-xs text-[#4d6660]">
+            A reference such as CQI-AK-2026-00012 is given when you save. It never changes, even when the plan is revised.
+          </p>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <div className="flex gap-2">
+            <button type="submit" disabled={!ready || busy} className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]">
+              {busy ? 'Creating…' : 'Create draft plan'}
+            </button>
+            <Link to="/plans" className="rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">Cancel</Link>
+          </div>
+        </section>
+      )}
+    </form>
+  );
+}

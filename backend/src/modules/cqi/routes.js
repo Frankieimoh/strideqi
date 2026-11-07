@@ -13,6 +13,7 @@ import { PLAN_VIEW_SQL, GON_REVIEW_SQL } from '../shared/permissions.js';
 import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
+import { planRowsFromTemplate } from './templates.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -293,91 +294,6 @@ router.post('/plans/:id/smart-ai', asyncRoute(async (req, res) => {
   }
 }));
 
-// =====================================================
-// CQI TEMPLATES
-// =====================================================
-
-router.get('/templates', asyncRoute(async (req, res) => {
-  const r = await pool.query(`
-    SELECT
-      t.id,
-      t.title,
-      t.program_id,
-      v.id AS version_id,
-      v.version_no,
-      v.content
-    FROM cqi_templates t
-    JOIN LATERAL (
-      SELECT *
-      FROM cqi_template_versions v
-      WHERE v.template_id = t.id
-        AND v.published_at IS NOT NULL
-      ORDER BY v.version_no DESC
-      LIMIT 1
-    ) v ON true
-    WHERE t.is_active = true
-    ORDER BY t.title
-  `);
-
-  return res.json(r.rows);
-}));
-
-router.post('/templates', asyncRoute(async (req, res) => {
-  if (!await isSuperAdmin(req.user.id)) {
-    return res.sendStatus(403);
-  }
-
-  const p = z.object({
-    title: z.string().min(3).max(220),
-    program_id: uuid.nullable().optional(),
-    content: z.record(z.unknown())
-  }).safeParse(req.body);
-
-  if (!p.success) {
-    return res.status(400).json(p.error.flatten());
-  }
-
-  const c = await pool.connect();
-
-  try {
-    await c.query('BEGIN');
-
-    const t = await c.query(
-      `INSERT INTO cqi_templates
-       (title, program_id, created_by)
-       VALUES ($1, $2, $3)
-       RETURNING *`,
-      [
-        p.data.title,
-        p.data.program_id ?? null,
-        req.user.id
-      ]
-    );
-
-    const v = await c.query(
-      `INSERT INTO cqi_template_versions
-       (template_id, version_no, content, published_at)
-       VALUES ($1, 1, $2, now())
-       RETURNING *`,
-      [
-        t.rows[0].id,
-        JSON.stringify(p.data.content)
-      ]
-    );
-
-    await c.query('COMMIT');
-
-    return res.status(201).json({
-      template: t.rows[0],
-      version: v.rows[0]
-    });
-  } catch (err) {
-    await c.query('ROLLBACK');
-    throw err;
-  } finally {
-    c.release();
-  }
-}));
 
 // =====================================================
 // CQI PLANS
@@ -521,45 +437,94 @@ router.post('/plans', asyncRoute(async (req, res) => {
     });
   }
 
-  if (p.data.template_version_id) {
-    const t = await pool.query(
-      `SELECT 1
-       FROM cqi_template_versions
-       WHERE id = $1
-         AND published_at IS NOT NULL`,
-      [p.data.template_version_id]
+  const c = await pool.connect();
+
+  try {
+    await c.query('BEGIN');
+
+    let template = null;
+
+    if (p.data.template_version_id) {
+      const t = await c.query(
+        `SELECT v.content
+         FROM cqi_template_versions v
+         JOIN cqi_templates t ON t.id = v.template_id
+         WHERE v.id = $1
+           AND v.published_at IS NOT NULL
+           AND t.is_active = true`,
+        [p.data.template_version_id]
+      );
+
+      if (!t.rowCount) {
+        await c.query('ROLLBACK');
+        return res.status(400).json({
+          error: 'That template is not published or is no longer in use. Choose another template or a custom plan.'
+        });
+      }
+
+      template = planRowsFromTemplate(t.rows[0].content);
+    }
+
+    const r = await c.query(
+      `INSERT INTO cqi_plans
+       (
+         facility_id,
+         program_id,
+         template_version_id,
+         title,
+         description,
+         created_by
+       )
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [
+        p.data.facility_id,
+        p.data.program_id ?? null,
+        p.data.template_version_id ?? null,
+        p.data.title,
+        p.data.description ?? null,
+        req.user.id
+      ]
     );
 
-    if (!t.rowCount) {
-      return res.status(400).json({
-        error: 'Template version is not published'
-      });
+    const plan = r.rows[0];
+    const copied = { objectives: 0, activities: 0 };
+
+    // Copy the template's suggested objectives and activities as editable
+    // drafts. Baselines, targets, dates and owners are left for the facility.
+    if (template) {
+      const objectiveIds = new Map();
+
+      for (const o of template.objectives) {
+        const row = await c.query(
+          `INSERT INTO cqi_objectives (plan_id, statement, unit, relevance_rationale)
+           VALUES ($1, $2, $3, $4)
+           RETURNING id`,
+          [plan.id, o.statement, o.unit, o.relevance_rationale]
+        );
+        objectiveIds.set(o.key, row.rows[0].id);
+        copied.objectives += 1;
+      }
+
+      for (const a of template.activities) {
+        await c.query(
+          `INSERT INTO action_plans (plan_id, objective_id, title, description)
+           VALUES ($1, $2, $3, $4)`,
+          [plan.id, a.objective_key ? objectiveIds.get(a.objective_key) ?? null : null, a.title, a.description]
+        );
+        copied.activities += 1;
+      }
     }
+
+    await c.query('COMMIT');
+
+    return res.status(201).json({ ...plan, copied_from_template: copied });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
   }
-
-  const r = await pool.query(
-    `INSERT INTO cqi_plans
-     (
-       facility_id,
-       program_id,
-       template_version_id,
-       title,
-       description,
-       created_by
-     )
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING *`,
-    [
-      p.data.facility_id,
-      p.data.program_id ?? null,
-      p.data.template_version_id ?? null,
-      p.data.title,
-      p.data.description ?? null,
-      req.user.id
-    ]
-  );
-
-  return res.status(201).json(r.rows[0]);
 }));
 
 // =====================================================

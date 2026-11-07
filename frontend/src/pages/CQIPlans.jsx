@@ -12,17 +12,15 @@ import ActionsTab from '../components/plan/ActionsTab.jsx';
 
 
 
-// Handles /plans/new (mode "new") and the plan workspace at
-// /plans/:reference/:tab (mode "plan"), where tab is one of PLAN_TABS.
+// The plan workspace at /plans/:reference/:tab, where tab is one of PLAN_TABS.
+// New plans are created on the NewPlan page.
 export default function CQIPlans({
   token,
   roles = [],
   currentUserId,
   onSessionExpired,
-  mode,
   openReference,
-  tab = 'overview',
-  onPlanCreated
+  tab = 'overview'
 }) {
   const canEditPlan = (plan) => {
     if (!plan || !['draft', 'revision_required'].includes(plan.approval_status)) {
@@ -52,31 +50,6 @@ export default function CQIPlans({
         && String(assignedFacility) === String(facilityId);
     });
 
-  // Only a Facility CQI Focal Person creates plans, and only for their facility.
-  const isFocalForFacility = (facilityId) =>
-    hasFacilityRole('facility_focal', facilityId);
-  const canCreatePlans = roles.some((assignment) =>
-    (assignment.roleCode ?? assignment.code ?? assignment.role_code) === 'facility_focal');
-
-  const [facilities, setFacilities] = useState([]);
-
-
-
-
-  const [templates, setTemplates] = useState([]);
-
-  const [form, setForm] = useState({
-
-    facility_id: '',
-
-    template_version_id: '',
-
-    title: '',
-
-    description: '',
-
-  });
-
   const [selectedPlan, setSelectedPlan] = useState(null);
 
   const [savedObjectives, setSavedObjectives] = useState([]);
@@ -90,7 +63,6 @@ export default function CQIPlans({
 
   const [error, setError] = useState('');
 
-  const [busy, setBusy] = useState(false);
 
   const api = useApi(token, onSessionExpired);
 
@@ -199,21 +171,9 @@ export default function CQIPlans({
 
     try {
 
-      const [facilityData, planData, templateData] =
-        await Promise.all([
-          api('/geography/facilities'),
-          api('/cqi/plans'),
-          api('/cqi/templates')
-        ]);
+      const planData = await api('/cqi/plans');
 
       if (!active) return;
-
-
-
-      setFacilities(facilityData);
-
-
-      setTemplates(templateData);
 
       if (openReference) {
         const match = planData.find((plan) => plan.reference_no === openReference);
@@ -254,73 +214,6 @@ export default function CQIPlans({
 
 }, [api, openReference]);
 
-  async function createPlan(event) {
-
-    event.preventDefault();
-
-    setBusy(true);
-
-    setError('');
-
-    setMessage('');
-
-    try {
-
-      const payload = {
-
-        facility_id: form.facility_id,
-
-        title: form.title.trim(),
-
-        description: form.description.trim() || null,
-
-        template_version_id: form.template_version_id || null,
-
-      };
-
-      const created = await api('/cqi/plans', {
-
-        method: 'POST',
-
-        body: JSON.stringify(payload),
-
-      });
-
-      setSavedObjectives([]);
-      setObjectivesError('');
-      setObjectivesLoading(true);
-      setSelectedPlan(created);
-      onPlanCreated?.(created);
-
-      setMessage('Draft CQI plan created successfully.');
-
-      setForm({
-
-        facility_id: '',
-
-        template_version_id: '',
-
-        title: '',
-
-        description: '',
-
-      });
-
-    } catch (err) {
-
-      setError(err.message);
-
-    } finally {
-
-      setBusy(false);
-
-    }
-
-  }
-
-  const fieldClass =
-
-    'w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm outline-none focus:border-[#087f73] focus:ring-2 focus:ring-[#087f73]/15';
 
   return (
 
@@ -332,11 +225,11 @@ export default function CQIPlans({
           ← All CQI plans
         </Link>
 
-        {mode === 'plan' && selectedPlan ? (
+        {selectedPlan ? (
           <PlanHeader plan={selectedPlan} approval={approval} tabs={planTabs} />
         ) : (
           <h2 className="text-2xl font-bold">
-            {mode === 'new' ? 'New CQI Plan' : 'CQI Plan'}
+            CQI Plan
           </h2>
         )}
 
@@ -386,128 +279,6 @@ export default function CQIPlans({
         <PlanReview plan={selectedPlan} approval={approval} onDecide={decide} />
       )}
 
-      {canCreatePlans && mode === 'new' && (
-      <form
-
-        onSubmit={createPlan}
-
-        className="space-y-5 rounded-xl border border-[#dde7e4] bg-white p-6 shadow-sm"
-
-      >
-
-        <h3 className="text-lg font-semibold">Create New CQI Plan</h3>
-
-
-
-        <label className="block text-sm font-medium">
-          Health Facility
-          <select required value={form.facility_id}
-            onChange={(e) => setForm((prev) => ({ ...prev, facility_id: e.target.value }))}
-            className={`${fieldClass} mt-2`}>
-            <option value="">Select your facility</option>
-            {facilities.filter((f) => isFocalForFacility(f.id)).map((f) => (
-              <option key={f.id} value={f.id}>{f.name} · {f.lga_name}</option>
-            ))}
-          </select>
-          <span className="mt-1 block text-xs text-[#65857e]">
-            Only facilities where you are the Facility CQI Focal Person are listed.
-          </span>
-        </label>
-
-        <label className="block text-sm font-medium">
-
-          Plan Type
-
-          <select
-
-            value={form.template_version_id}
-
-            onChange={(e) =>
-
-              setForm({ ...form, template_version_id: e.target.value })
-
-            }
-
-            className={`${fieldClass} mt-2`}
-
-          >
-
-            <option value="">Custom CQI Plan</option>
-
-            {templates.map((t) => (
-
-              <option key={t.version_id} value={t.version_id}>
-
-                {t.title} (Version {t.version_no})
-
-              </option>
-
-            ))}
-
-          </select>
-
-        </label>
-
-        <label className="block text-sm font-medium">
-
-          CQI Plan Title
-
-          <input
-
-            required
-
-            minLength={3}
-
-            maxLength={250}
-
-            value={form.title}
-
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-
-            placeholder="e.g. Improving ART Appointment Adherence"
-
-            className={`${fieldClass} mt-2`}
-
-          />
-
-        </label>
-
-        <label className="block text-sm font-medium">
-
-          Problem Description
-
-          <textarea
-
-            rows={4}
-
-            value={form.description}
-
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-
-            placeholder="Describe the quality improvement problem..."
-
-            className={`${fieldClass} mt-2`}
-
-          />
-
-        </label>
-
-        <button
-
-          type="submit"
-
-          disabled={busy}
-
-          className="rounded-lg bg-[#087f73] px-5 py-3 font-medium text-white hover:bg-[#066a60] disabled:opacity-50"
-
-        >
-
-          {busy ? 'Processing...' : 'Save Draft Plan'}
-
-        </button>
-
-      </form>
-      )}
 
       {selectedPlan && tab === 'objectives' && (
         <ObjectivesTab

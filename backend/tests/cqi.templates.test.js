@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { templateContentSchema, publishProblems, planRowsFromTemplate, templateCounts } from '../src/modules/cqi/templates.js';
+
+const content = {
+  summary: 'For facilities where too few adults on ART are virally suppressed.',
+  suggested_title: 'Improve viral load suppression among adults on ART',
+  problem_prompt: 'What share of adults on ART had a suppressed result last quarter?',
+  objectives: [
+    { key: 'o1', statement: 'Increase viral load suppression among adults on ART', unit: 'Percent', relevance_rationale: 'Suppression stops transmission.' },
+    { key: 'o2', statement: 'Increase viral load testing coverage among adults on ART' }
+  ],
+  activities: [
+    { title: 'Run enhanced adherence counselling', objective_key: 'o1' },
+    { title: 'Track samples to the lab weekly', description: 'Use the sample log.', objective_key: 'o2' },
+    { title: 'Monthly CQI team meeting' }
+  ]
+};
+
+test('valid content gets defaults filled in', () => {
+  const parsed = templateContentSchema.parse(content);
+  assert.equal(parsed.objectives[1].unit, 'Percent');
+  assert.equal(parsed.objectives[1].guidance, '');
+  assert.equal(parsed.activities[2].objective_key, null);
+});
+
+test('rejects an activity pointing to a missing objective, and duplicate keys', () => {
+  const bad = templateContentSchema.safeParse({ ...content, activities: [{ title: 'Orphan task', objective_key: 'o9' }] });
+  assert.equal(bad.success, false);
+  assert.match(JSON.stringify(bad.error.issues), /does not exist/);
+  const dup = templateContentSchema.safeParse({ ...content, objectives: [content.objectives[0], { ...content.objectives[1], key: 'o1' }] });
+  assert.equal(dup.success, false);
+});
+
+test('a complete template can be published; gaps are named', () => {
+  assert.deepEqual(publishProblems(templateContentSchema.parse(content)), []);
+  const thin = templateContentSchema.parse({ objectives: [{ key: 'o1', statement: 'Increase something useful' }] });
+  assert.deepEqual(publishProblems(thin), [
+    'Add a short summary so focal persons know when to use this template.',
+    'Objective 1 has no suggested activity.'
+  ]);
+  assert.deepEqual(publishProblems(templateContentSchema.parse({})), [
+    'Add a short summary so focal persons know when to use this template.',
+    'Add at least one suggested objective.'
+  ]);
+});
+
+test('plan rows copy wording and links but no facility facts', () => {
+  const rows = planRowsFromTemplate(content);
+  assert.equal(rows.objectives.length, 2);
+  assert.deepEqual(Object.keys(rows.objectives[0]).sort(), ['key', 'relevance_rationale', 'statement', 'unit']);
+  assert.equal(rows.objectives[1].relevance_rationale, null);
+  assert.deepEqual(rows.activities.map((a) => a.objective_key), ['o1', 'o2', null]);
+  assert.equal(rows.activities[1].description, 'Use the sample log.');
+});
+
+test('counts', () => {
+  assert.deepEqual(templateCounts(content), { objectives: 2, activities: 3 });
+  assert.deepEqual(templateCounts('not content'), { objectives: 0, activities: 0 });
+});

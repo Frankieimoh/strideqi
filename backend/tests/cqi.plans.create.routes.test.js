@@ -45,7 +45,9 @@ for (const scenario of scenarios) {
   test(scenario.name, async () => {
     const inserts = [];
 
-    mock.method(pool, 'query', async (sql, params) => {
+    const handler = async (sql, params) => {
+      if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) return { rowCount: 0, rows: [] };
+
       if (sql.includes('FROM users WHERE id=$1')) {
         return {
           rowCount: 1,
@@ -76,7 +78,11 @@ for (const scenario of scenarios) {
       }
 
       throw new Error(`Unexpected query: ${sql}`);
-    });
+    };
+
+    mock.method(pool, 'query', handler);
+    // Plan creation runs in a transaction on its own connection.
+    mock.method(pool, 'connect', async () => ({ query: handler, release() {} }));
 
     const token = jwt.sign({}, process.env.JWT_SECRET, {
       subject: USER_ID,
