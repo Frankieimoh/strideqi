@@ -11,6 +11,8 @@ import { rolesFor,
 } from '../shared/scope.js';
 import { PLAN_VIEW_SQL, GON_REVIEW_SQL } from '../shared/permissions.js';
 import { smartReview } from './smart.js';
+import { reviewStoredObjective } from './checklist.js';
+import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -36,9 +38,6 @@ const objective = z.object({
   relevance_rationale: z.string().nullable().optional()
 });
 
-// Plans on which activity progress may be recorded.
-// Draft and returned plans stay open until the approval screens are built;
-// remove them here once implementation should start only after approval.
 // Progress is reported only while a plan is being implemented, i.e. after final approval.
 const PROGRESS_REPORTING_STATUSES = ['approved'];
 
@@ -238,6 +237,56 @@ router.post('/smart-review', asyncRoute(async (req, res) => {
   }
 
   return res.json(smartReview(p.data));
+}));
+
+// =====================================================
+// SMART AI SUGGESTIONS (advisory, optional)
+// =====================================================
+
+router.get('/smart-ai/status', (_req, res) => {
+  res.json({ enabled: aiConfig().enabled });
+});
+
+router.post('/plans/:id/smart-ai', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) {
+    return res.sendStatus(400);
+  }
+
+  const p = objective.safeParse(req.body);
+
+  if (!p.success) {
+    return res.status(400).json(p.error.flatten());
+  }
+
+  if (!aiConfig().enabled) {
+    return res.status(503).json({ error: 'AI suggestions are switched off.' });
+  }
+
+  const plan = await getPlan(req.params.id);
+
+  // Only the Focal Person who can edit the plan may ask, which also limits cost.
+  if (!await checkPlanAccess(req, res, plan, true)) {
+    return;
+  }
+
+  if (!takeAiQuota(req.user.id)) {
+    return res.status(429).json({ error: 'You have reached the limit of 20 AI checks per hour. Try again later.' });
+  }
+
+  try {
+    const result = await aiSmartReview(p.data, plan.title);
+    await pool.query(
+      `INSERT INTO audit_logs(actor_id, event_code, entity_type, entity_id, metadata)
+       VALUES ($1, 'cqi.smart_ai.reviewed', 'cqi_plan', $2, $3::jsonb)`,
+      [req.user.id, plan.id, JSON.stringify({ score: result.score, provider: aiConfig().provider })]
+    );
+    return res.json({ ...result, advisory: true });
+  } catch (err) {
+    if (err instanceof AiUnavailableError) {
+      return res.status(502).json({ error: err.message });
+    }
+    throw err;
+  }
 }));
 
 // =====================================================
@@ -592,7 +641,7 @@ router.get(
       [plan.id]
     );
 
-    return res.json(r.rows);
+    return res.json(r.rows.map((row) => ({ ...row, smart_review: reviewStoredObjective(row) })));
   })
 );
 

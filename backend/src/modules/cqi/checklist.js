@@ -20,6 +20,16 @@ const dateText = (value) => {
   return Number.isNaN(parsed.getTime()) ? text.slice(0, 10) : localDay(parsed);
 };
 
+/** SMART rule check for an objective as stored in the database. */
+export function reviewStoredObjective(o) {
+  return smartReview({
+    ...o,
+    baseline: toNumber(o.baseline),
+    target: toNumber(o.target),
+    target_date: dateText(o.target_date)
+  });
+}
+
 const SMART_FIXES = {
   specific: 'write a clearer statement (at least 25 characters)',
   measurable: 'add a baseline, target and unit',
@@ -39,12 +49,7 @@ export function planChecklist(plan, objectives = [], actions = []) {
   const labelFor = new Map(objectives.map((o, index) => [String(o.id), `Objective ${index + 1}`]));
 
   const smartIssues = objectives.flatMap((o) => {
-    const { checks } = smartReview({
-      ...o,
-      baseline: toNumber(o.baseline),
-      target: toNumber(o.target),
-      target_date: dateText(o.target_date)
-    });
+    const { checks } = reviewStoredObjective(o);
     const missing = Object.keys(SMART_FIXES).filter((key) => !checks[key]);
     return missing.length
       ? [`${labelFor.get(String(o.id))}: ${missing.map((key) => SMART_FIXES[key]).join('; ')}`]

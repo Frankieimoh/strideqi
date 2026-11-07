@@ -6,6 +6,7 @@ import { usePlanApproval } from '../hooks/usePlanApproval.js';
 import PlanHeader from '../components/plan/PlanHeader.jsx';
 import PlanOverview from '../components/plan/PlanOverview.jsx';
 import PlanReview from '../components/plan/PlanReview.jsx';
+import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 
 
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
@@ -101,29 +102,10 @@ export default function CQIPlans({
   // The Action Plans tab manages activities; the Progress tab reports and validates.
   const actionSection = tab === 'actions' ? 'manage' : progressSection;
 
-  const [objective, setObjective] = useState({
-
-    statement: '',
-
-    baseline: '',
-
-    target: '',
-
-    unit: 'Percent',
-
-    target_date: '',
-
-    feasibility_evidence: '',
-
-    relevance_rationale: '',
-
-  });
-
-  const [review, setReview] = useState(null);
-  const [objectiveSaved, setObjectiveSaved] = useState(false);
   const [savedObjectives, setSavedObjectives] = useState([]);
   const [objectivesLoading, setObjectivesLoading] = useState(false);
-  const [editingObjectiveId, setEditingObjectiveId] = useState(null);
+  const [objectivesReload, setObjectivesReload] = useState(0);
+  const [aiEnabled, setAiEnabled] = useState(false);
   const [objectivesError, setObjectivesError] = useState('');
 
 
@@ -236,34 +218,6 @@ export default function CQIPlans({
     { path: `${planBase}/review`, label: 'Review & Approval', count: commentCount || null }
   ];
 
-  const blankObjective = () => ({ statement: '', baseline: '', target: '', unit: 'Percent', target_date: '', feasibility_evidence: '', relevance_rationale: '' });
-
-  function startNewObjective() {
-    setObjective(blankObjective());
-    setEditingObjectiveId(null);
-    setObjectiveSaved(false);
-    setReview(null);
-    setMessage('');
-    setError('');
-  }
-
-  function startEditingObjective(item) {
-    setObjective({
-      statement: item.statement || '',
-      baseline: item.baseline == null ? '' : String(item.baseline),
-      target: item.target == null ? '' : String(item.target),
-      unit: item.unit || 'Percent',
-      target_date: item.target_date ? String(item.target_date).slice(0, 10) : '',
-      feasibility_evidence: item.feasibility_evidence || '',
-      relevance_rationale: item.relevance_rationale || '',
-    });
-    setEditingObjectiveId(item.id);
-    setObjectiveSaved(false);
-    setReview(null);
-    setMessage('Editing an existing objective. Review changes before saving.');
-    setError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
 
   useEffect(() => {
     if (!selectedPlan?.id) return;
@@ -273,7 +227,22 @@ export default function CQIPlans({
       .catch((err) => { if (active) setObjectivesError(err.message); })
       .finally(() => { if (active) setObjectivesLoading(false); });
     return () => { active = false; };
-  }, [selectedPlan?.id, api]);
+  }, [selectedPlan?.id, api, objectivesReload]);
+
+  useEffect(() => {
+    let active = true;
+    api('/cqi/smart-ai/status')
+      .then((data) => { if (active) setAiEnabled(Boolean(data?.enabled)); })
+      .catch(() => { if (active) setAiEnabled(false); });
+    return () => { active = false; };
+  }, [api]);
+
+  // After an objective is added or edited: reload the list (order can change
+  // with the target date) and the submit checklist.
+  function objectiveSaved() {
+    setObjectivesReload((key) => key + 1);
+    reloadApproval();
+  }
 
 
   useEffect(() => {
@@ -384,10 +353,6 @@ export default function CQIPlans({
       setProgressHistory([]);
       setSelectedPlan(created);
       onPlanCreated?.(created);
-      setObjectiveSaved(false);
-      setObjective(blankObjective());
-      setReview(null);
-      setEditingObjectiveId(null);
 
       setMessage('Draft CQI plan created successfully.');
 
@@ -414,74 +379,6 @@ export default function CQIPlans({
     }
 
   }
-
-  function objectivePayload() {
-
-    return {
-
-      statement: objective.statement.trim(),
-
-      baseline: objective.baseline === '' ? null : Number(objective.baseline),
-
-      target: objective.target === '' ? null : Number(objective.target),
-
-      unit: objective.unit.trim() || null,
-
-      target_date: objective.target_date || null,
-
-      feasibility_evidence: objective.feasibility_evidence.trim() || null,
-
-      relevance_rationale: objective.relevance_rationale.trim() || null,
-
-    };
-
-  }
-
-  async function handleObjective(action) {
-
-    if (action === 'save' && objectiveSaved) return;
-
-    setBusy(true);
-
-    setError('');
-
-    setMessage('');
-
-    try {
-
-      const isReview = action === 'review';
-      const isEdit = Boolean(editingObjectiveId);
-      const path = isReview
-        ? '/cqi/smart-review'
-        : isEdit
-          ? `/cqi/objectives/${editingObjectiveId}`
-          : `/cqi/plans/${selectedPlan.id}/objectives`;
-      const data = await api(path, {
-        method: isReview ? 'POST' : isEdit ? 'PUT' : 'POST',
-        body: JSON.stringify(objectivePayload()),
-      });
-      setReview(isReview ? data : data.smart_review);
-      if (!isReview) {
-        setObjectiveSaved(true);
-        setMessage(isEdit ? 'SMART objective updated successfully.' : 'SMART objective saved successfully. Select New Objective to add another.');
-        setSavedObjectives((previous) => {
-          if (isEdit) return previous.map((item) => item.id === data.objective.id ? data.objective : item);
-          return previous.some((item) => item.id === data.objective.id) ? previous : [...previous, data.objective];
-        });
-      }
-
-    } catch (err) {
-
-      setError(err.message);
-
-    } finally {
-
-      setBusy(false);
-
-    }
-
-  }
-
 
   function editAction(item) {
     setEditingActionId(item.id);
@@ -630,7 +527,7 @@ export default function CQIPlans({
   }
   const fieldClass =
 
-    'w-full rounded-lg border border-slate-300 bg-white p-3 outline-none focus:border-blue-600';
+    'w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm outline-none focus:border-[#087f73] focus:ring-2 focus:ring-[#087f73]/15';
 
   return (
 
@@ -664,7 +561,7 @@ export default function CQIPlans({
 
       {message && (
 
-        <div role="status" className="rounded-lg bg-green-50 p-4 text-green-700">
+        <div role="status" className="rounded-lg bg-[#e6f4f0] p-4 text-[#064b3e]">
 
           {message}
 
@@ -701,7 +598,7 @@ export default function CQIPlans({
 
         onSubmit={createPlan}
 
-        className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="space-y-5 rounded-xl border border-[#dde7e4] bg-white p-6 shadow-sm"
 
       >
 
@@ -719,7 +616,7 @@ export default function CQIPlans({
               <option key={f.id} value={f.id}>{f.name} · {f.lga_name}</option>
             ))}
           </select>
-          <span className="mt-1 block text-xs text-slate-500">
+          <span className="mt-1 block text-xs text-[#65857e]">
             Only facilities where you are the Facility CQI Focal Person are listed.
           </span>
         </label>
@@ -808,7 +705,7 @@ export default function CQIPlans({
 
           disabled={busy}
 
-          className="rounded-lg bg-blue-700 px-5 py-3 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+          className="rounded-lg bg-[#087f73] px-5 py-3 font-medium text-white hover:bg-[#066a60] disabled:opacity-50"
 
         >
 
@@ -820,290 +717,25 @@ export default function CQIPlans({
       )}
 
       {selectedPlan && tab === 'objectives' && (
-
-        <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-
-          <div>
-
-            <h3 className="text-lg font-semibold">
-
-              {editingObjectiveId ? 'Edit SMART Objective' : 'SMART Objectives'}
-
-            </h3>
-
-            <p className="text-sm text-slate-500">
-
-              Specific, measurable, achievable, relevant and time-bound. Each one needs a baseline and a target date.
-
-            </p>
-
-          </div>
-
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-semibold text-slate-900">Saved SMART Objectives ({savedObjectives.length})</h4>
-              {canEditPlan(selectedPlan) && (
-                <button type="button" onClick={startNewObjective} className="rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700">
-                  + New Objective
-                </button>
-              )}
-            </div>
-            {objectivesLoading && <p className="text-sm text-slate-500">Loading saved objectives...</p>}
-            {objectivesError && <p role="alert" className="text-sm text-red-700">{objectivesError}</p>}
-            {!objectivesLoading && !objectivesError && savedObjectives.length === 0 && (
-              <p className="text-sm text-slate-500">No objectives saved under this plan yet.</p>
-            )}
-            {savedObjectives.map((item, index) => (
-              <div key={item.id} className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-slate-900">Objective {index + 1}</p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{item.statement}</p>
-                  </div>
-                  {canEditPlan(selectedPlan) && (
-                    <button type="button" onClick={() => startEditingObjective(item)} className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700">
-                      Edit Objective
-                    </button>
-                  )}
-                </div>
-                <div className="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-3">
-                  <span>Baseline: {item.baseline == null ? 'Not set' : `${Number(item.baseline)}${['Percent', '%'].includes(item.unit) ? '%' : ` ${item.unit || ''}`}`}</span>
-                  <span>Target: {item.target == null ? 'Not set' : `${Number(item.target)}${['Percent', '%'].includes(item.unit) ? '%' : ` ${item.unit || ''}`}`}</span>
-                  <span>Target date: {item.target_date ? String(item.target_date).slice(0, 10) : 'Not set'}</span>
-                </div>
-                {item.feasibility_evidence && <p className="mt-2 text-sm text-slate-600"><strong>Feasibility:</strong> {item.feasibility_evidence}</p>}
-                {item.relevance_rationale && <p className="mt-1 text-sm text-slate-600"><strong>Relevance:</strong> {item.relevance_rationale}</p>}
-              </div>
-            ))}
-          </div>
-          {canEditPlan(selectedPlan) && <>
-          <label className="block text-sm font-medium">
-
-            Objective Statement
-
-            <textarea
-
-              rows={3}
-
-              value={objective.statement}
-
-              onChange={(e) =>
-
-                setObjective({ ...objective, statement: e.target.value })
-
-              }
-
-              className={`${fieldClass} mt-2`}
-
-              placeholder="Increase appointment adherence from 75% to 90% by 31 December 2026."
-
-            />
-
-          </label>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            {[
-              ['baseline', 'Baseline'],
-              ['target', 'Target'],
-            ].map(([key, label]) => (
-              <label key={key} className="text-sm font-medium">
-                {label}
-                <input type="number" step="any" value={objective[key]}
-                  onChange={(e) => setObjective((prev) => ({ ...prev, [key]: e.target.value }))}
-                  className={`${fieldClass} mt-2`} />
-              </label>
-            ))}
-            <label className="text-sm font-medium">
-              Unit of Measurement
-              <select value={objective.unit}
-                onChange={(e) => setObjective((prev) => ({ ...prev, unit: e.target.value }))}
-                className={`${fieldClass} mt-2`}>
-                <option value="Percent">Percent (%)</option>
-                <option value="Number">Number</option>
-                <option value="Minutes">Minutes</option>
-                <option value="Hours">Hours</option>
-                <option value="Days">Days</option>
-                <option value="Weeks">Weeks</option>
-                <option value="Months">Months</option>
-              </select>
-            </label>
-            <label className="text-sm font-medium">
-              Target Date
-              <input type="date" value={objective.target_date}
-                onChange={(e) => setObjective((prev) => ({ ...prev, target_date: e.target.value }))}
-                className={`${fieldClass} mt-2`} />
-            </label>
-          </div>
-
-          {[
-
-            ['feasibility_evidence', 'Feasibility Evidence'],
-
-            ['relevance_rationale', 'Relevance Rationale'],
-
-          ].map(([key, label]) => (
-
-            <label key={key} className="block text-sm font-medium">
-
-              {label}
-
-              <textarea
-
-                rows={2}
-
-                value={objective[key]}
-
-                onChange={(e) =>
-
-                  setObjective({ ...objective, [key]: e.target.value })
-
-                }
-
-                className={`${fieldClass} mt-2`}
-
-              />
-
-            </label>
-
-          ))}
-
-          <div className="flex flex-wrap gap-3">
-
-            <button
-
-              type="button"
-
-              disabled={busy || !objective.statement.trim()}
-
-              onClick={() => handleObjective('review')}
-
-              className="rounded-lg border border-blue-700 px-5 py-3 text-blue-700 disabled:opacity-50"
-
-            >
-
-              Review SMART Objective
-
-            </button>
-
-            <button
-
-              type="button"
-
-              disabled={busy || objectiveSaved || !canEditPlan(selectedPlan) || !objective.statement.trim()}
-
-              onClick={() => handleObjective('save')}
-
-              className="rounded-lg bg-blue-700 px-5 py-3 text-white disabled:opacity-50"
-
-            >
-
-              {objectiveSaved ? 'Objective Saved' : editingObjectiveId ? 'Update Objective' : 'Save Objective'}
-
-            </button>
-
-            {objectiveSaved && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={startNewObjective}
-                className="rounded-lg border border-slate-300 px-5 py-3 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                New Objective
-              </button>
-            )}
-
-          </div>
-
-          {review && (
-            <div
-              role="status"
-              className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h4 className="text-lg font-semibold text-slate-900">
-                    SMART Objective Assessment
-                  </h4>
-                  <p className="text-sm text-slate-600">
-                    {review.score} out of 5 criteria passed
-                  </p>
-                </div>
-                <span className={`rounded-full px-3 py-1 text-sm font-semibold ${
-                  review.score === 5
-                    ? 'bg-green-100 text-green-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}>
-                  {review.score === 5 ? 'All checks passed' : 'Needs improvement'}
-                </span>
-              </div>
-
-              <div
-                className="h-2.5 overflow-hidden rounded-full bg-slate-200"
-                role="progressbar"
-                aria-valuenow={review.score}
-                aria-valuemin={0}
-                aria-valuemax={5}
-                aria-label="SMART criteria passed"
-              >
-                <div
-                  className="h-full rounded-full bg-blue-700 transition-all"
-                  style={{ width: `${Math.max(0, Math.min(5, review.score)) * 20}%` }}
-                />
-              </div>
-
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {[
-                  ['specific', 'Specific', 'The objective identifies a clear improvement.'],
-                  ['measurable', 'Measurable', 'The objective provides measurable values.'],
-                  ['achievable', 'Achievable', 'Feasibility information has been considered.'],
-                  ['relevant', 'Relevant', 'The objective is linked to an improvement need.'],
-                  ['time_bound', 'Time-bound', 'The objective has a defined timeframe.'],
-                ].map(([key, label, description]) => {
-                  const passed = review.checks?.[key] === true;
-                  return (
-                    <li key={key} className="flex gap-3 rounded-lg border border-slate-200 bg-white p-3">
-                      <span
-                        aria-label={passed ? 'Passed' : 'Needs improvement'}
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-                          passed
-                            ? 'bg-green-100 text-green-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {passed ? '✓' : '!'}
-                      </span>
-                      <div>
-                        <p className="font-medium text-slate-900">{label}</p>
-                        <p className="text-sm text-slate-600">
-                          {passed ? description : 'Review and strengthen this part of the objective.'}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {review.advisory && (
-                <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
-                  This is an advisory assessment based on the current SMART checks.
-                  A passing score does not independently verify the feasibility or
-                  quality of the proposed improvement target.
-                </p>
-              )}
-            </div>
-          )}
-
-          </>}
-        </section>
-
+        <ObjectivesTab
+          api={api}
+          plan={selectedPlan}
+          objectives={savedObjectives}
+          loading={objectivesLoading}
+          error={objectivesError}
+          actions={actions}
+          canEdit={canEditPlan(selectedPlan)}
+          aiEnabled={aiEnabled}
+          actionsPath={`${planBase}/actions`}
+          onSaved={objectiveSaved}
+        />
       )}
 
-
       {selectedPlan && (tab === 'actions' || tab === 'progress') && (
-        <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="space-y-5 rounded-xl border border-[#dde7e4] bg-white p-6 shadow-sm">
           <div>
             <h3 className="text-lg font-semibold">{tab === 'actions' ? 'Action Plans' : 'Progress'}</h3>
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-[#65857e]">
               {tab === 'actions'
                 ? 'The activities that will reach each SMART objective, with an owner and a due date.'
                 : 'Team members report progress on their activities. The Focal Person validates each report before it counts.'}
@@ -1128,8 +760,8 @@ export default function CQIPlans({
                   }}
                   className={`rounded-xl border p-4 text-left transition-colors ${
                     actionSection === key
-                      ? 'border-blue-700 bg-blue-50 text-blue-900'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]'
+                      : 'border-[#dde7e4] bg-white text-[#2e4a44] hover:bg-[#f7faf9]'
                   }`}
                 >
                   <span className="block text-sm font-semibold">{label}</span>
@@ -1139,16 +771,16 @@ export default function CQIPlans({
           </div>
           )}
           {actionSection === 'validate' && canReviewProgress(selectedPlan) && (
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="space-y-4 rounded-xl border border-[#dde7e4] bg-[#f7faf9] p-4">
               <div>
                 <h4 className="font-semibold">Progress Validation Dashboard</h4>
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-[#4d6660]">
                   Review submitted progress updates and track validation decisions.
                 </p>
               </div>
 
               {validationQueueLoading && (
-                <p role="status" className="text-sm text-slate-600">
+                <p role="status" className="text-sm text-[#4d6660]">
                   Loading progress submissions...
                 </p>
               )}
@@ -1174,12 +806,12 @@ export default function CQIPlans({
                         aria-pressed={validationFilter === status}
                         className={`rounded-lg border p-4 text-left ${
                           validationFilter === status
-                            ? 'border-blue-700 bg-blue-50'
-                            : 'border-slate-200 bg-white'
+                            ? 'border-[#087f73] bg-[#e6f4f0]'
+                            : 'border-[#dde7e4] bg-white'
                         }`}
                       >
-                        <span className="block text-sm text-slate-600">{label}</span>
-                        <span className="mt-1 block text-2xl font-bold text-slate-900">
+                        <span className="block text-sm text-[#4d6660]">{label}</span>
+                        <span className="mt-1 block text-2xl font-bold text-[#17322d]">
                           {validationQueue.filter(
                             (update) => update.validation_status === status
                           ).length}
@@ -1188,14 +820,14 @@ export default function CQIPlans({
                     ))}
                   </div>
 
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-[#4d6660]">
                     Showing {validationFilter.replaceAll('_', ' ')} submissions.
                   </p>
 
                   {validationQueue.filter(
                     (update) => update.validation_status === validationFilter
                   ).length === 0 && (
-                    <p className="rounded-lg bg-white p-4 text-sm text-slate-500">
+                    <p className="rounded-lg bg-white p-4 text-sm text-[#65857e]">
                       No {validationFilter} progress submissions found.
                     </p>
                   )}
@@ -1207,33 +839,33 @@ export default function CQIPlans({
                       .map((update) => (
                         <div
                           key={update.id}
-                          className="rounded-lg border border-slate-200 bg-white p-4"
+                          className="rounded-lg border border-[#dde7e4] bg-white p-4"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-slate-900">
+                              <p className="font-semibold text-[#17322d]">
                                 {update.action_reference_no || 'Action'}: {update.action_title}
                               </p>
-                              <p className="mt-1 text-sm text-slate-600">
+                              <p className="mt-1 text-sm text-[#4d6660]">
                                 Reported progress: {update.progress_percent}%
                               </p>
-                              <p className="mt-1 text-xs text-slate-500">
+                              <p className="mt-1 text-xs text-[#65857e]">
                                 Submitted: {update.created_at
                                   ? new Date(update.created_at).toLocaleString()
                                   : 'Date unavailable'}
                               </p>
                               {update.notes && (
-                                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
+                                <p className="mt-2 whitespace-pre-wrap text-sm text-[#4d6660]">
                                   {update.notes}
                                 </p>
                               )}
                               {update.review_notes && (
-                                <p className="mt-2 text-sm text-slate-600">
+                                <p className="mt-2 text-sm text-[#4d6660]">
                                   Review feedback: {update.review_notes}
                                 </p>
                               )}
                             </div>
-                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                            <span className="rounded-full bg-[#edf2f0] px-3 py-1 text-xs font-semibold text-[#2e4a44]">
                               {prettyStatus(update.validation_status)}
                             </span>
                           </div>
@@ -1253,7 +885,7 @@ export default function CQIPlans({
                                 }, 150);
                               }
                             }}
-                            className="mt-3 rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700"
+                            className="mt-3 rounded-lg border border-[#087f73] px-3 py-2 text-sm text-[#087f73]"
                           >
                             {progressActionId === update.action_id
                               ? 'View Opened Action'
@@ -1268,10 +900,10 @@ export default function CQIPlans({
           )}
 
           {(actionsError || actionsLoadError) && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError || actionsLoadError}</p>}
-          {actionMessage && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{actionMessage}</p>}
+          {actionMessage && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{actionMessage}</p>}
 
           {actionSection === "manage" && canEditPlan(selectedPlan) && (
-            <form onSubmit={saveAction} className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <form onSubmit={saveAction} className="space-y-4 rounded-xl border border-[#dde7e4] bg-[#f7faf9] p-4">
               <h4 className="font-semibold">{editingActionId ? 'Edit Action Plan' : 'Create Action Plan'}</h4>
               <label className="block text-sm font-medium">Activity Title
                 <input required minLength={3} maxLength={250} value={actionForm.title}
@@ -1305,7 +937,7 @@ export default function CQIPlans({
                     ))}
                   </select>
                   {assigneesError && <span className="mt-1 block text-xs text-red-700">{assigneesError}</span>}
-                  {!assigneesError && assignees.length === 0 && <span className="mt-1 block text-xs text-slate-500">No eligible users found. You may leave this unassigned.</span>}
+                  {!assigneesError && assignees.length === 0 && <span className="mt-1 block text-xs text-[#65857e]">No eligible users found. You may leave this unassigned.</span>}
                 </label>
                 <label className="block text-sm font-medium">Due Date
                   <input type="date" value={actionForm.due_date}
@@ -1322,27 +954,27 @@ export default function CQIPlans({
               </div>
               <div className="flex flex-wrap gap-3">
                 <button type="submit" disabled={actionBusy}
-                  className="rounded-lg bg-blue-700 px-5 py-3 text-white disabled:opacity-50">
+                  className="rounded-lg bg-[#087f73] px-5 py-3 text-white disabled:opacity-50">
                   {actionBusy ? 'Saving...' : editingActionId ? 'Update Action' : 'Save Action'}
                 </button>
                 {editingActionId && <button type="button" onClick={clearActionForm}
-                  className="rounded-lg border border-slate-300 px-5 py-3">Cancel Edit</button>}
+                  className="rounded-lg border border-[#c9d8d4] px-5 py-3">Cancel Edit</button>}
               </div>
             </form>
           )}
 
           <div className="space-y-3">
             <h4 className="font-semibold">Saved Action Plans ({actions.length})</h4>
-            {actionsLoading && <p className="text-sm text-slate-500">Loading action plans...</p>}
+            {actionsLoading && <p className="text-sm text-[#65857e]">Loading action plans...</p>}
             {!actionsLoading && actions.length === 0 && !actionsError && !actionsLoadError &&
-              <p className="text-sm text-slate-500">No action plans saved for this CQI plan yet.</p>}
+              <p className="text-sm text-[#65857e]">No action plans saved for this CQI plan yet.</p>}
             {actions.map((item, index) => (
-              <div key={item.id} id={`progress-action-${item.id}`} className="scroll-mt-6 space-y-3 rounded-lg border border-slate-200 p-4">
+              <div key={item.id} id={`progress-action-${item.id}`} className="scroll-mt-6 space-y-3 rounded-lg border border-[#dde7e4] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{item.reference_no || `Action ${index + 1}`}: {item.title}</p>
-                    {item.description && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{item.description}</p>}
-                    <p className="mt-2 text-sm text-slate-600">
+                    {item.description && <p className="mt-1 whitespace-pre-wrap text-sm text-[#4d6660]">{item.description}</p>}
+                    <p className="mt-2 text-sm text-[#4d6660]">
                       Objective: {savedObjectives.find((obj) => obj.id === item.objective_id)?.statement || 'Not linked'}
                     </p>
                     {actionSection === 'validate' && item.latest_progress_validation_status === 'pending' && (
@@ -1350,7 +982,7 @@ export default function CQIPlans({
                         Pending Review
                       </span>
                     )}
-                    <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-600">
+                    <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#4d6660]">
                       <span>Assigned to: {assignees.find((u) => u.id === item.assigned_to)?.full_name || (item.assigned_to ? 'Assigned user' : 'Not assigned')}</span>
                       <span>Due: {item.due_date ? String(item.due_date).slice(0, 10) : 'Not set'}</span>
                       <span>Status: {prettyStatus(item.status)}</span>
@@ -1358,21 +990,21 @@ export default function CQIPlans({
                   </div>
                   {actionSection === "manage" && canEditPlan(selectedPlan) &&
                     <button type="button" onClick={() => editAction(item)}
-                      className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">Edit Action</button>}
+                      className="rounded-lg bg-[#e6f4f0] px-3 py-2 text-sm text-[#087f73]">Edit Action</button>}
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between text-sm">
                     <span>Validated Progress</span>
                     <span>{item.validated_progress_percent ?? 0}%</span>
                   </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-slate-200" role="progressbar"
+                  <div className="h-2.5 overflow-hidden rounded-full bg-[#e1ece8]" role="progressbar"
                     aria-label={`Validated progress for ${item.title}`}
                     aria-valuenow={Number(item.validated_progress_percent ?? 0)}
                     aria-valuemin={0} aria-valuemax={100}>
-                    <div className="h-full rounded-full bg-blue-700"
+                    <div className="h-full rounded-full bg-[#087f73]"
                       style={{ width: `${Math.max(0, Math.min(100, Number(item.validated_progress_percent ?? 0)))}%` }} />
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#4d6660]">
                     <span>Latest reported: {item.progress_percent == null ? 'None' : `${item.progress_percent}%`}</span>
                     {item.pending_progress_percent != null && (
                       <span className="font-medium text-amber-700">
@@ -1386,14 +1018,14 @@ export default function CQIPlans({
                 </div>
                 {(actionSection === 'report' || (actionSection === 'validate' && canReviewProgress(selectedPlan))) && (
                   <button type="button" onClick={() => openProgress(item)}
-                    className="rounded-lg border border-blue-700 px-3 py-2 text-sm text-blue-700">
+                    className="rounded-lg border border-[#087f73] px-3 py-2 text-sm text-[#087f73]">
                     {progressActionId === item.id
                       ? 'Close Progress'
                       : actionSection === 'validate' ? 'Review Progress' : 'View / Update Progress'}
                   </button>
                 )}
                 {progressActionId === item.id && (
-                  <div className="space-y-3 rounded-lg bg-slate-50 p-4">
+                  <div className="space-y-3 rounded-lg bg-[#f7faf9] p-4">
                     {actionSection === 'report' && canSubmitProgress(selectedPlan, item) && (
                       <form onSubmit={saveProgress} className="space-y-3">
                         <div className="grid gap-3 md:grid-cols-2">
@@ -1421,22 +1053,22 @@ export default function CQIPlans({
                             className={`${fieldClass} mt-2`} />
                         </label>
                         <button type="submit" disabled={actionBusy}
-                          className="rounded-lg bg-blue-700 px-4 py-2 text-sm text-white disabled:opacity-50">
+                          className="rounded-lg bg-[#087f73] px-4 py-2 text-sm text-white disabled:opacity-50">
                           {actionBusy ? 'Saving...' : 'Save Progress Update'}
                         </button>
                       </form>
                     )}
                     <h5 className="text-sm font-semibold">Progress History</h5>
-                    {progressLoading && <p className="text-sm text-slate-500">Loading updates...</p>}
+                    {progressLoading && <p className="text-sm text-[#65857e]">Loading updates...</p>}
                     {!progressLoading && progressHistory.length === 0 &&
-                      <p className="text-sm text-slate-500">No progress updates recorded yet.</p>}
+                      <p className="text-sm text-[#65857e]">No progress updates recorded yet.</p>}
                     {progressHistory.map((update) => (
-                      <div key={update.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                      <div key={update.id} className="rounded-lg border border-[#dde7e4] bg-white p-3 text-sm">
                         <p className="font-medium">{update.progress_percent}%
                           {update.created_at ? ` · ${new Date(update.created_at).toLocaleString()}` : ''}
                         </p>
-                        {update.notes && <p className="mt-1 whitespace-pre-wrap text-slate-600">{update.notes}</p>}
-                        <p className="mt-2 text-xs font-semibold text-slate-700">
+                        {update.notes && <p className="mt-1 whitespace-pre-wrap text-[#4d6660]">{update.notes}</p>}
+                        <p className="mt-2 text-xs font-semibold text-[#2e4a44]">
                           Validation: {{
                             pending: 'Pending Review',
                             validated: 'Validated',
@@ -1445,12 +1077,12 @@ export default function CQIPlans({
                           }[update.validation_status] || 'Not Available'}
                         </p>
                         {update.review_notes && (
-                          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-[#4d6660]">
                             Review feedback: {update.review_notes}
                           </p>
                         )}
                         {update.reviewed_at && (
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 text-xs text-[#65857e]">
                             Reviewed: {new Date(update.reviewed_at).toLocaleString()}
                           </p>
                         )}
@@ -1459,7 +1091,7 @@ export default function CQIPlans({
                           && update.validation_status === 'pending'
                           && Boolean(currentUserId)
                           && String(update.updated_by) !== String(currentUserId) && (
-                            <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                            <div className="mt-3 space-y-2 border-t border-[#dde7e4] pt-3">
                               <label className="block text-sm font-medium">
                                 Review Feedback
                                 <textarea
@@ -1482,7 +1114,7 @@ export default function CQIPlans({
                                     'validated',
                                     reviewFeedback[update.id]
                                   )}
-                                  className="rounded-lg bg-green-700 px-3 py-2 text-sm text-white disabled:opacity-50"
+                                  className="rounded-lg bg-[#087f73] px-3 py-2 text-sm text-white disabled:opacity-50"
                                 >
                                   Validate Progress
                                 </button>
