@@ -206,19 +206,23 @@ async function getAction(actionId, client = pool, forUpdate = false) {
 async function getActionUpdates(actionId) {
   const result = await pool.query(
     `SELECT
-       id,
-       action_plan_id,
-       updated_by,
-       progress_percent,
-       notes,
-       validation_status,
-       reviewed_by,
-       reviewed_at,
-       review_notes,
-       created_at
-     FROM action_updates
-     WHERE action_plan_id = $1
-     ORDER BY created_at DESC, id DESC`,
+       u.id,
+       u.action_plan_id,
+       u.updated_by,
+       author.full_name AS updated_by_name,
+       u.progress_percent,
+       u.notes,
+       u.validation_status,
+       u.reviewed_by,
+       reviewer.full_name AS reviewed_by_name,
+       u.reviewed_at,
+       u.review_notes,
+       u.created_at
+     FROM action_updates u
+     LEFT JOIN users author ON author.id = u.updated_by
+     LEFT JOIN users reviewer ON reviewer.id = u.reviewed_by
+     WHERE u.action_plan_id = $1
+     ORDER BY u.created_at DESC, u.id DESC`,
     [actionId]
   );
 
@@ -898,8 +902,16 @@ router.get(
          latest.created_at AS last_progress_at,
          latest.validation_status AS latest_progress_validation_status,
          accepted.progress_percent AS validated_progress_percent,
-         pending.progress_percent AS pending_progress_percent
+         accepted.validation_status AS accepted_validation_status,
+         pending.progress_percent AS pending_progress_percent,
+         pending.id AS pending_update_id,
+         pending.notes AS pending_notes,
+         pending.created_at AS pending_at,
+         pending.reported_by_name AS pending_reported_by_name,
+         owner.full_name AS assigned_to_name
        FROM action_plans a
+       LEFT JOIN users owner
+         ON owner.id = a.assigned_to
        LEFT JOIN cqi_objectives o
          ON o.id = a.objective_id
        LEFT JOIN LATERAL (
@@ -914,7 +926,7 @@ router.get(
          LIMIT 1
        ) latest ON true
        LEFT JOIN LATERAL (
-         SELECT u.progress_percent
+         SELECT u.progress_percent, u.validation_status
          FROM action_updates u
          WHERE u.action_plan_id = a.id
            AND u.validation_status IN ('validated', 'self_reported')
@@ -922,8 +934,9 @@ router.get(
          LIMIT 1
        ) accepted ON true
        LEFT JOIN LATERAL (
-         SELECT u.progress_percent
+         SELECT u.id, u.progress_percent, u.notes, u.created_at, reporter.full_name AS reported_by_name
          FROM action_updates u
+         LEFT JOIN users reporter ON reporter.id = u.updated_by
          WHERE u.action_plan_id = a.id
            AND u.validation_status = 'pending'
          ORDER BY u.created_at DESC, u.id DESC

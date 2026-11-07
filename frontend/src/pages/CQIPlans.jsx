@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../lib/api.js';
-import { usePlanActions, useValidationQueue } from '../hooks/usePlanActions.js';
+import { usePlanActions } from '../hooks/usePlanActions.js';
 import { usePlanApproval } from '../hooks/usePlanApproval.js';
 import PlanHeader from '../components/plan/PlanHeader.jsx';
 import PlanOverview from '../components/plan/PlanOverview.jsx';
 import PlanReview from '../components/plan/PlanReview.jsx';
 import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
+import ProgressTab from '../components/plan/ProgressTab.jsx';
 
 
-// Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
-const PROGRESS_REPORTING_STATUSES = ['approved'];
 
 // Handles /plans/new (mode "new") and the plan workspace at
 // /plans/:reference/:tab (mode "plan"), where tab is one of PLAN_TABS.
@@ -52,32 +51,12 @@ export default function CQIPlans({
         && String(assignedFacility) === String(facilityId);
     });
 
-  const canSubmitProgress = (plan, action) => {
-    if (!plan || !action) return false;
-    if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)) return false;
-
-    if (hasFacilityRole('facility_focal', plan.facility_id)) {
-      return true;
-    }
-
-    return Boolean(currentUserId)
-      && hasFacilityRole('facility_team_member', plan.facility_id)
-      && String(action.assigned_to) === String(currentUserId);
-  };
-
-  const canUpdateActivityStatus = (plan) =>
-    Boolean(plan)
-    && PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)
-    && hasFacilityRole('facility_focal', plan.facility_id);
-
   // Only a Facility CQI Focal Person creates plans, and only for their facility.
   const isFocalForFacility = (facilityId) =>
     hasFacilityRole('facility_focal', facilityId);
   const canCreatePlans = roles.some((assignment) =>
     (assignment.roleCode ?? assignment.code ?? assignment.role_code) === 'facility_focal');
 
-  const canReviewProgress = (plan) =>
-    Boolean(plan) && hasFacilityRole('facility_focal', plan.facility_id);
   const [facilities, setFacilities] = useState([]);
 
 
@@ -98,9 +77,8 @@ export default function CQIPlans({
   });
 
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [progressSection, setProgressSection] = useState('report');
   // The Action Plans tab manages activities; the Progress tab reports and validates.
-  const actionSection = tab === 'actions' ? 'manage' : progressSection;
+  const actionSection = 'manage';
 
   const [savedObjectives, setSavedObjectives] = useState([]);
   const [objectivesLoading, setObjectivesLoading] = useState(false);
@@ -121,12 +99,6 @@ export default function CQIPlans({
   const [editingActionId, setEditingActionId] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
-  const [progressActionId, setProgressActionId] = useState(null);
-  const [progressForm, setProgressForm] = useState({ progress_percent: '0', notes: '', status: '' });
-  const [progressHistory, setProgressHistory] = useState([]);
-  const [progressLoading, setProgressLoading] = useState(false);
-  const [reviewFeedback, setReviewFeedback] = useState({});
-  const [validationFilter, setValidationFilter] = useState('pending');
   const actionStatuses = ['pending', 'in_progress', 'completed', 'blocked', 'cancelled'];
   const prettyStatus = (value) => String(value || 'pending').replaceAll('_', ' ');
 
@@ -146,18 +118,6 @@ export default function CQIPlans({
     assigneesError,
     refreshActions
   } = usePlanActions(api, selectedPlan?.id ?? null);
-
-  const canReviewSelectedPlan = canReviewProgress(selectedPlan);
-
-  const {
-    validationQueue,
-    validationQueueLoading,
-    validationQueueError
-  } = useValidationQueue(
-    api,
-    actions,
-    actionSection === 'validate' && canReviewSelectedPlan && !actionsLoading
-  );
 
   const { approval, approvalError, reloadApproval } = usePlanApproval(api, selectedPlan?.id ?? null);
   const [submitting, setSubmitting] = useState(false);
@@ -349,8 +309,6 @@ export default function CQIPlans({
       setActionMessage('');
       setActionForm(blankAction());
       setEditingActionId(null);
-      setProgressActionId(null);
-      setProgressHistory([]);
       setSelectedPlan(created);
       onPlanCreated?.(created);
 
@@ -430,101 +388,6 @@ export default function CQIPlans({
     }
   }
 
-  async function openProgress(item) {
-    if (progressActionId === item.id) {
-      setProgressActionId(null);
-      return;
-    }
-    setProgressActionId(item.id);
-    setProgressForm({ progress_percent: String(item.progress_percent ?? 0), notes: '', status: '' });
-    setProgressHistory([]);
-    setProgressLoading(true);
-    setActionsError('');
-    try {
-      const data = await api(`/cqi/actions/${item.id}/updates`);
-      setProgressHistory(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setActionsError(err.message);
-    } finally {
-      setProgressLoading(false);
-    }
-  }
-
-  async function saveProgress(event) {
-    event.preventDefault();
-    if (!progressActionId || !canSubmitProgress(selectedPlan, actions.find((item) => item.id === progressActionId))) return;
-    setActionBusy(true);
-    setActionsError('');
-    setActionMessage('');
-    try {
-      const percent = Number(progressForm.progress_percent);
-      if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-        throw new Error('Progress must be a whole number between 0 and 100.');
-      }
-      const payload = {
-        progress_percent: percent,
-        notes: progressForm.notes.trim() || null,
-        ...(canUpdateActivityStatus(selectedPlan) && progressForm.status
-          ? { status: progressForm.status }
-          : {}),
-      };
-      await api(`/cqi/actions/${progressActionId}/updates`, {
-        method: 'POST', body: JSON.stringify(payload),
-      });
-      const [updatedHistory] = await Promise.all([
-        api(`/cqi/actions/${progressActionId}/updates`),
-        refreshActions(),
-      ]);
-      setProgressHistory(Array.isArray(updatedHistory) ? updatedHistory : []);
-      setProgressForm((previous) => ({ ...previous, notes: '', status: '' }));
-      setActionMessage('Progress update saved successfully.');
-    } catch (err) {
-      setActionsError(err.message);
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
-  async function reviewProgress(updateId, decision, reviewNotes = null) {
-    if (!progressActionId || !canReviewProgress(selectedPlan)) return;
-    if (!['validated', 'returned'].includes(decision)) return;
-
-    const notes = typeof reviewNotes === 'string' ? reviewNotes.trim() : null;
-
-    if (decision === 'returned' && !notes) {
-      setActionsError('Please provide feedback before returning a progress update.');
-      return;
-    }
-
-    setActionBusy(true);
-    setActionsError('');
-    setActionMessage('');
-
-    try {
-      await api(`/cqi/actions/${progressActionId}/updates/${updateId}/review`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          validation_status: decision,
-          review_notes: notes || null,
-        }),
-      });
-
-      const [updatedHistory] = await Promise.all([
-        api(`/cqi/actions/${progressActionId}/updates`),
-        refreshActions(),
-      ]);
-      setProgressHistory(Array.isArray(updatedHistory) ? updatedHistory : []);
-      setActionMessage(
-        decision === 'validated'
-          ? 'Progress update validated successfully.'
-          : 'Progress update returned with feedback.'
-      );
-    } catch (err) {
-      setActionsError(err.message);
-    } finally {
-      setActionBusy(false);
-    }
-  }
   const fieldClass =
 
     'w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm outline-none focus:border-[#087f73] focus:ring-2 focus:ring-[#087f73]/15';
@@ -731,173 +594,30 @@ export default function CQIPlans({
         />
       )}
 
-      {selectedPlan && (tab === 'actions' || tab === 'progress') && (
+      {selectedPlan && tab === 'progress' && (
+        <ProgressTab
+          api={api}
+          plan={selectedPlan}
+          actions={actions}
+          loading={actionsLoading}
+          error={actionsLoadError}
+          objectives={savedObjectives}
+          currentUserId={currentUserId}
+          isFocal={hasFacilityRole('facility_focal', selectedPlan.facility_id)}
+          isTeamMember={hasFacilityRole('facility_team_member', selectedPlan.facility_id)}
+          actionsPath={`${planBase}/actions`}
+          onChanged={() => { refreshActions(); refreshSelectedPlan(); }}
+        />
+      )}
+
+      {selectedPlan && tab === 'actions' && (
         <section className="space-y-5 rounded-xl border border-[#dde7e4] bg-white p-6 shadow-sm">
           <div>
-            <h3 className="text-lg font-semibold">{tab === 'actions' ? 'Action Plans' : 'Progress'}</h3>
+            <h3 className="text-lg font-semibold">Action Plans</h3>
             <p className="text-sm text-[#65857e]">
-              {tab === 'actions'
-                ? 'The activities that will reach each SMART objective, with an owner and a due date.'
-                : 'Team members report progress on their activities. The Focal Person validates each report before it counts.'}
+              The activities that will reach each SMART objective, with an owner and a due date.
             </p>
           </div>
-
-          {tab === 'progress' && (
-          <div aria-label="Progress sections" className="grid gap-3 sm:grid-cols-2">
-            {[
-              ['manage', 'Action Management', 'Create and manage activities'],
-              ['report', 'Progress Reporting', 'Submit and view updates'],
-              ['validate', 'Progress Validation', 'Review submitted updates'],
-            ].filter(([key]) => key !== 'manage' && (key !== 'validate' || canReviewProgress(selectedPlan)))
-              .map(([key, label, description]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={actionSection === key}
-                  onClick={() => {
-                    setProgressSection(key);
-                    setProgressActionId(null);
-                  }}
-                  className={`rounded-xl border p-4 text-left transition-colors ${
-                    actionSection === key
-                      ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]'
-                      : 'border-[#dde7e4] bg-white text-[#2e4a44] hover:bg-[#f7faf9]'
-                  }`}
-                >
-                  <span className="block text-sm font-semibold">{label}</span>
-                  <span className="mt-1 block text-xs opacity-80">{description}</span>
-                </button>
-              ))}
-          </div>
-          )}
-          {actionSection === 'validate' && canReviewProgress(selectedPlan) && (
-            <div className="space-y-4 rounded-xl border border-[#dde7e4] bg-[#f7faf9] p-4">
-              <div>
-                <h4 className="font-semibold">Progress Validation Dashboard</h4>
-                <p className="text-sm text-[#4d6660]">
-                  Review submitted progress updates and track validation decisions.
-                </p>
-              </div>
-
-              {validationQueueLoading && (
-                <p role="status" className="text-sm text-[#4d6660]">
-                  Loading progress submissions...
-                </p>
-              )}
-
-              {validationQueueError && (
-                <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                  Unable to load validation submissions: {validationQueueError}
-                </p>
-              )}
-
-              {!validationQueueLoading && !validationQueueError && (
-                <>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {[
-                      ['pending', 'Pending Review'],
-                      ['validated', 'Validated'],
-                      ['returned', 'Returned'],
-                    ].map(([status, label]) => (
-                      <button
-                        key={status}
-                        type="button"
-                        onClick={() => setValidationFilter(status)}
-                        aria-pressed={validationFilter === status}
-                        className={`rounded-lg border p-4 text-left ${
-                          validationFilter === status
-                            ? 'border-[#087f73] bg-[#e6f4f0]'
-                            : 'border-[#dde7e4] bg-white'
-                        }`}
-                      >
-                        <span className="block text-sm text-[#4d6660]">{label}</span>
-                        <span className="mt-1 block text-2xl font-bold text-[#17322d]">
-                          {validationQueue.filter(
-                            (update) => update.validation_status === status
-                          ).length}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <p className="text-sm text-[#4d6660]">
-                    Showing {validationFilter.replaceAll('_', ' ')} submissions.
-                  </p>
-
-                  {validationQueue.filter(
-                    (update) => update.validation_status === validationFilter
-                  ).length === 0 && (
-                    <p className="rounded-lg bg-white p-4 text-sm text-[#65857e]">
-                      No {validationFilter} progress submissions found.
-                    </p>
-                  )}
-
-                  <div className="space-y-3">
-                    {validationQueue
-                      .filter((update) => update.validation_status === validationFilter)
-                      .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
-                      .map((update) => (
-                        <div
-                          key={update.id}
-                          className="rounded-lg border border-[#dde7e4] bg-white p-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <p className="font-semibold text-[#17322d]">
-                                {update.action_reference_no || 'Action'}: {update.action_title}
-                              </p>
-                              <p className="mt-1 text-sm text-[#4d6660]">
-                                Reported progress: {update.progress_percent}%
-                              </p>
-                              <p className="mt-1 text-xs text-[#65857e]">
-                                Submitted: {update.created_at
-                                  ? new Date(update.created_at).toLocaleString()
-                                  : 'Date unavailable'}
-                              </p>
-                              {update.notes && (
-                                <p className="mt-2 whitespace-pre-wrap text-sm text-[#4d6660]">
-                                  {update.notes}
-                                </p>
-                              )}
-                              {update.review_notes && (
-                                <p className="mt-2 text-sm text-[#4d6660]">
-                                  Review feedback: {update.review_notes}
-                                </p>
-                              )}
-                            </div>
-                            <span className="rounded-full bg-[#edf2f0] px-3 py-1 text-xs font-semibold text-[#2e4a44]">
-                              {prettyStatus(update.validation_status)}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const action = actions.find(
-                                (item) => item.id === update.action_id
-                              );
-                              if (action) {
-                                if (progressActionId !== action.id) {
-                                  openProgress(action);
-                                }
-                                window.setTimeout(() => {
-                                  document.getElementById(`progress-action-${action.id}`)
-                                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                }, 150);
-                              }
-                            }}
-                            className="mt-3 rounded-lg border border-[#087f73] px-3 py-2 text-sm text-[#087f73]"
-                          >
-                            {progressActionId === update.action_id
-                              ? 'View Opened Action'
-                              : 'Open Action Progress'}
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
 
           {(actionsError || actionsLoadError) && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionsError || actionsLoadError}</p>}
           {actionMessage && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{actionMessage}</p>}
@@ -977,11 +697,6 @@ export default function CQIPlans({
                     <p className="mt-2 text-sm text-[#4d6660]">
                       Objective: {savedObjectives.find((obj) => obj.id === item.objective_id)?.statement || 'Not linked'}
                     </p>
-                    {actionSection === 'validate' && item.latest_progress_validation_status === 'pending' && (
-                      <span className="mt-2 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                        Pending Review
-                      </span>
-                    )}
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#4d6660]">
                       <span>Assigned to: {assignees.find((u) => u.id === item.assigned_to)?.full_name || (item.assigned_to ? 'Assigned user' : 'Not assigned')}</span>
                       <span>Due: {item.due_date ? String(item.due_date).slice(0, 10) : 'Not set'}</span>
@@ -1016,127 +731,6 @@ export default function CQIPlans({
                     )}
                   </div>
                 </div>
-                {(actionSection === 'report' || (actionSection === 'validate' && canReviewProgress(selectedPlan))) && (
-                  <button type="button" onClick={() => openProgress(item)}
-                    className="rounded-lg border border-[#087f73] px-3 py-2 text-sm text-[#087f73]">
-                    {progressActionId === item.id
-                      ? 'Close Progress'
-                      : actionSection === 'validate' ? 'Review Progress' : 'View / Update Progress'}
-                  </button>
-                )}
-                {progressActionId === item.id && (
-                  <div className="space-y-3 rounded-lg bg-[#f7faf9] p-4">
-                    {actionSection === 'report' && canSubmitProgress(selectedPlan, item) && (
-                      <form onSubmit={saveProgress} className="space-y-3">
-                        <div className="grid gap-3 md:grid-cols-2">
-                          <label className="block text-sm font-medium">Progress (%)
-                            <input type="number" min="0" max="100" step="1" required
-                              value={progressForm.progress_percent}
-                              onChange={(e) => setProgressForm((p) => ({ ...p, progress_percent: e.target.value }))}
-                              className={`${fieldClass} mt-2`} />
-                          </label>
-                          {canUpdateActivityStatus(selectedPlan) && (
-                          <label className="block text-sm font-medium">Update Status (optional)
-                            <select value={progressForm.status}
-                              onChange={(e) => setProgressForm((p) => ({ ...p, status: e.target.value }))}
-                              className={`${fieldClass} mt-2`}>
-                              <option value="">Keep current status</option>
-                              {actionStatuses.map((status) => <option key={status} value={status}>{prettyStatus(status)}</option>)}
-                            </select>
-                          </label>
-                          )}
-                        </div>
-                        <label className="block text-sm font-medium">Progress Notes
-                          <textarea rows={2} value={progressForm.notes}
-                            onChange={(e) => setProgressForm((p) => ({ ...p, notes: e.target.value }))}
-                            placeholder="Describe what was achieved or what is blocking progress"
-                            className={`${fieldClass} mt-2`} />
-                        </label>
-                        <button type="submit" disabled={actionBusy}
-                          className="rounded-lg bg-[#087f73] px-4 py-2 text-sm text-white disabled:opacity-50">
-                          {actionBusy ? 'Saving...' : 'Save Progress Update'}
-                        </button>
-                      </form>
-                    )}
-                    <h5 className="text-sm font-semibold">Progress History</h5>
-                    {progressLoading && <p className="text-sm text-[#65857e]">Loading updates...</p>}
-                    {!progressLoading && progressHistory.length === 0 &&
-                      <p className="text-sm text-[#65857e]">No progress updates recorded yet.</p>}
-                    {progressHistory.map((update) => (
-                      <div key={update.id} className="rounded-lg border border-[#dde7e4] bg-white p-3 text-sm">
-                        <p className="font-medium">{update.progress_percent}%
-                          {update.created_at ? ` · ${new Date(update.created_at).toLocaleString()}` : ''}
-                        </p>
-                        {update.notes && <p className="mt-1 whitespace-pre-wrap text-[#4d6660]">{update.notes}</p>}
-                        <p className="mt-2 text-xs font-semibold text-[#2e4a44]">
-                          Validation: {{
-                            pending: 'Pending Review',
-                            validated: 'Validated',
-                            returned: 'Returned',
-                            self_reported: 'Self Reported',
-                          }[update.validation_status] || 'Not Available'}
-                        </p>
-                        {update.review_notes && (
-                          <p className="mt-1 whitespace-pre-wrap text-sm text-[#4d6660]">
-                            Review feedback: {update.review_notes}
-                          </p>
-                        )}
-                        {update.reviewed_at && (
-                          <p className="mt-1 text-xs text-[#65857e]">
-                            Reviewed: {new Date(update.reviewed_at).toLocaleString()}
-                          </p>
-                        )}
-                        {actionSection === 'validate'
-                          && canReviewProgress(selectedPlan)
-                          && update.validation_status === 'pending'
-                          && Boolean(currentUserId)
-                          && String(update.updated_by) !== String(currentUserId) && (
-                            <div className="mt-3 space-y-2 border-t border-[#dde7e4] pt-3">
-                              <label className="block text-sm font-medium">
-                                Review Feedback
-                                <textarea
-                                  rows={2}
-                                  value={reviewFeedback[update.id] || ''}
-                                  onChange={(e) => setReviewFeedback((previous) => ({
-                                    ...previous,
-                                    [update.id]: e.target.value,
-                                  }))}
-                                  placeholder="Required when returning progress for correction"
-                                  className={`${fieldClass} mt-2`}
-                                />
-                              </label>
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  disabled={actionBusy}
-                                  onClick={() => reviewProgress(
-                                    update.id,
-                                    'validated',
-                                    reviewFeedback[update.id]
-                                  )}
-                                  className="rounded-lg bg-[#087f73] px-3 py-2 text-sm text-white disabled:opacity-50"
-                                >
-                                  Validate Progress
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={actionBusy || !reviewFeedback[update.id]?.trim()}
-                                  onClick={() => reviewProgress(
-                                    update.id,
-                                    'returned',
-                                    reviewFeedback[update.id]
-                                  )}
-                                  className="rounded-lg border border-amber-600 px-3 py-2 text-sm text-amber-800 disabled:opacity-50"
-                                >
-                                  Return with Feedback
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             ))}
           </div>
