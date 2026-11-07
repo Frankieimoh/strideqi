@@ -9,8 +9,7 @@ import {
   TrendingUp,
   UserRound
 } from 'lucide-react';
-
-const BASE = 'http://localhost:4000/api';
+import { useApi } from '../lib/api.js';
 
 function MetricCard({ label, value, description, Icon }) {
   return (
@@ -79,32 +78,11 @@ export default function Dashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const api = useCallback(async (path, signal) => {
-    const response = await fetch(`${BASE}${path}`, {
-      signal,
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    });
-
-    if (response.status === 401) {
-      onSessionExpired();
-      throw new Error('Your session has expired. Please log in again.');
-    }
-
-    const data = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      throw new Error(
-        data?.error ||
-        (response.status === 403
-          ? 'You do not have permission to view this information.'
-          : `Request failed (${response.status})`)
-      );
-    }
-
-    return data;
-  }, [token, onSessionExpired]);
+  const request = useApi(token, onSessionExpired);
+  const api = useCallback(
+    (path, signal) => request(path, { signal }),
+    [request]
+  );
 
   useEffect(() => {
     const controller = new AbortController();

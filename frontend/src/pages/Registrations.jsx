@@ -12,9 +12,7 @@ import {
   X
 } from 'lucide-react';
 
-const API_BASE =
-  import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:4000/api';
+import { API_BASE, useApi } from '../lib/api.js';
 
 // Mirrors backend/src/modules/shared/permissions.js. The backend enforces
 // these rules; this list only decides what the form offers.
@@ -144,36 +142,7 @@ export default function Registrations({ token, onSessionExpired, isSuperAdmin = 
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  const request = useCallback(async (path, options = {}) => {
-    const response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers
-      }
-    });
-
-    if (response.status === 401) {
-      onSessionExpired?.();
-      throw new Error('Your session has expired. Please sign in again.');
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    const data = contentType.includes('application/json')
-      ? await response.json()
-      : await response.text();
-
-    if (!response.ok) {
-      throw new Error(
-        typeof data === 'object'
-          ? data.error || data.message || `HTTP ${response.status}`
-          : data || `HTTP ${response.status}`
-      );
-    }
-
-    return data;
-  }, [token, onSessionExpired]);
+  const request = useApi(token, onSessionExpired);
 
   const loadRegistrations = useCallback(async () => {
     setLoading(true);

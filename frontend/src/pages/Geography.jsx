@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Building2, MapPinned, Map, Search } from 'lucide-react';
-
-const API = 'http://localhost:4000/api/geography';
+import { useApi } from '../lib/api.js';
 
 export default function Geography({ token, onSessionExpired }) {
   const [states, setStates] = useState([]);
@@ -12,6 +11,7 @@ export default function Geography({ token, onSessionExpired }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const api = useApi(token, onSessionExpired);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -21,19 +21,7 @@ export default function Geography({ token, onSessionExpired }) {
         setLoading(true);
         setError('');
 
-        const response = await fetch(`${API}/states`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
-
-        if (response.status === 401) {
-          onSessionExpired();
-          return;
-        }
-
-        if (!response.ok) throw new Error('Unable to load states');
-
-        const data = await response.json();
+        const data = await api('/geography/states', { signal: controller.signal });
         setStates(data);
 
         const initial = data.find((s) => s.code === 'AK') || data[0];
@@ -47,7 +35,7 @@ export default function Geography({ token, onSessionExpired }) {
 
     load();
     return () => controller.abort();
-  }, [token, onSessionExpired]);
+  }, [api]);
 
   useEffect(() => {
     if (!stateId) return;
@@ -56,22 +44,10 @@ export default function Geography({ token, onSessionExpired }) {
 
     async function loadLgas() {
       try {
-        const response = await fetch(
-          `${API}/lgas?state_id=${encodeURIComponent(stateId)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          }
-        );
-
-        if (response.status === 401) {
-          onSessionExpired();
-          return;
-        }
-
-        if (!response.ok) throw new Error('Unable to load LGAs');
-
-        setLgas(await response.json());
+        setLgas(await api(
+          `/geography/lgas?state_id=${encodeURIComponent(stateId)}`,
+          { signal: controller.signal }
+        ));
       } catch (err) {
         if (err.name !== 'AbortError') setError(err.message);
       }
@@ -79,26 +55,14 @@ export default function Geography({ token, onSessionExpired }) {
 
     loadLgas();
     return () => controller.abort();
-  }, [stateId, token, onSessionExpired]);
+  }, [stateId, api]);
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadFacilities() {
       try {
-        const response = await fetch(`${API}/facilities`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
-
-        if (response.status === 401) {
-          onSessionExpired();
-          return;
-        }
-
-        if (!response.ok) throw new Error('Unable to load facilities');
-
-        setFacilities(await response.json());
+        setFacilities(await api('/geography/facilities', { signal: controller.signal }));
       } catch (err) {
         if (err.name !== 'AbortError') setError(err.message);
       }
@@ -106,7 +70,7 @@ export default function Geography({ token, onSessionExpired }) {
 
     loadFacilities();
     return () => controller.abort();
-  }, [token, onSessionExpired]);
+  }, [api]);
 
   const stateLgaIds = new Set(lgas.map((l) => l.id));
 

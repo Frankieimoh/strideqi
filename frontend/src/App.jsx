@@ -23,6 +23,7 @@ import Register from './pages/Register';
 import Geography from './pages/Geography';
 import CQIPlans from './pages/CQIPlans';
 import Registrations from './pages/Registrations';
+import { API_BASE } from './lib/api.js';
 
 // ============================================
 // ROLE LABELS
@@ -113,11 +114,7 @@ export default function App() {
           return;
         }
 
-        const apiBase =
-          import.meta.env.VITE_API_BASE_URL ||
-          'http://localhost:4000/api';
-
-        const response = await fetch(`${apiBase}/auth/me`, {
+        const response = await fetch(`${API_BASE}/auth/me`, {
           headers: {
             Authorization: `Bearer ${savedSession.accessToken}`
           }

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useApi } from '../lib/api.js';
 
-const BASE = 'http://localhost:4000/api';
 
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
 const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
@@ -143,54 +143,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
   const [busy, setBusy] = useState(false);
 
-  const api = useCallback(async (path, options = {}) => {
-
-    const response = await fetch(`${BASE}${path}`, {
-
-      ...options,
-
-      headers: {
-
-        Authorization: `Bearer ${token}`,
-
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-
-        ...options.headers,
-
-      },
-
-    });
-
-    if (response.status === 401) {
-
-      onSessionExpired();
-
-      throw new Error('Your session has expired. Please log in again.');
-
-    }
-
-    const data = await response.json().catch(() => null);
-
-    if (!response.ok) {
-
-      throw new Error(
-
-        data?.error ||
-        (data?.fieldErrors ? Object.entries(data.fieldErrors).filter(([, values]) => values?.length).map(([field, values]) => `${field}: ${values.join(', ')}`).join('; ') : null) ||
-
-        (response.status === 403
-
-          ? 'You do not have permission for this operation.'
-
-          : `Request failed (${response.status})`)
-
-      );
-
-    }
-
-    return data;
-
-  }, [token, onSessionExpired]);
+  const api = useApi(token, onSessionExpired);
 
   const blankObjective = () => ({ statement: '', baseline: '', target: '', unit: 'Percent', target_date: '', feasibility_evidence: '', relevance_rationale: '' });
 
