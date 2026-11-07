@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useApi } from '../lib/api.js';
 import { usePlanActions, useValidationQueue } from '../hooks/usePlanActions.js';
 
@@ -6,7 +7,17 @@ import { usePlanActions, useValidationQueue } from '../hooks/usePlanActions.js';
 // Must match PROGRESS_REPORTING_STATUSES in backend/src/modules/cqi/routes.js
 const PROGRESS_REPORTING_STATUSES = ['draft', 'revision_required', 'approved'];
 
-export default function CQIPlans({ token, roles = [], currentUserId, onSessionExpired }) {
+// Transitional page: until the plan workspace tabs are built, this page
+// handles /plans/new (mode "new") and /plans/:reference (mode "plan").
+export default function CQIPlans({
+  token,
+  roles = [],
+  currentUserId,
+  onSessionExpired,
+  mode,
+  openReference,
+  onPlanCreated
+}) {
   const canEditPlan = (plan) => {
     if (!plan || !['draft', 'revision_required'].includes(plan.approval_status)) {
       return false;
@@ -63,9 +74,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
     Boolean(plan) && hasFacilityRole('facility_focal', plan.facility_id);
   const [facilities, setFacilities] = useState([]);
 
-  const [lgas, setLgas] = useState([]);
 
-  const [selectedLga, setSelectedLga] = useState('');
 
   const [plans, setPlans] = useState([]);
 
@@ -219,65 +228,33 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
     try {
 
-      // Load available states first
-
-      const states = await api('/geography/states');
-
-
-
-      if (!active) return;
-
-
-
-      const akwaIbom = states.find(
-
-        (state) => state.code === 'AK'
-
-      );
-
-
-
-      if (!akwaIbom) {
-
-        throw new Error(
-
-          'Akwa Ibom State was not found in the database.'
-
-        );
-
-      }
-
-
-
-      // Load LGAs using the correct state UUID
-
-      const [lgaData, facilityData, planData, templateData] =
-
+      const [facilityData, planData, templateData] =
         await Promise.all([
-
-          api(`/geography/lgas?state_id=${akwaIbom.id}`),
-
           api('/geography/facilities'),
-
           api('/cqi/plans'),
-
           api('/cqi/templates')
-
         ]);
 
-
-
       if (!active) return;
 
 
-
-      setLgas(lgaData);
 
       setFacilities(facilityData);
 
       setPlans(planData);
 
       setTemplates(templateData);
+
+      if (openReference) {
+        const match = planData.find((plan) => plan.reference_no === openReference);
+
+        if (match) {
+          setObjectivesLoading(true);
+          setSelectedPlan(match);
+        } else {
+          setError(`CQI plan ${openReference} was not found, or you do not have access to it.`);
+        }
+      }
 
 
 
@@ -305,7 +282,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
   };
 
-}, [api]);
+}, [api, openReference]);
 
   async function createPlan(event) {
 
@@ -349,11 +326,11 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
       setProgressActionId(null);
       setProgressHistory([]);
       setSelectedPlan(created);
+      onPlanCreated?.(created);
       setObjectiveSaved(false);
       setObjective(blankObjective());
       setReview(null);
       setEditingObjectiveId(null);
-      setSelectedLga('');
 
       setMessage('Draft CQI plan created successfully.');
 
@@ -604,15 +581,21 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
     <div className="space-y-6">
 
-      <div>
+      <div className="space-y-2">
 
-        <h2 className="text-2xl font-bold">CQI Plan Management</h2>
+        <Link to="/plans" className="text-sm font-semibold text-[#087f73] hover:underline">
+          ← All CQI plans
+        </Link>
 
-        <p className="mt-1 text-slate-500">
+        <h2 className="text-2xl font-bold">
+          {mode === 'new' ? 'New CQI Plan' : selectedPlan?.title || 'CQI Plan'}
+        </h2>
 
-          Create improvement plans and define SMART objectives.
-
-        </p>
+        {mode === 'plan' && selectedPlan && (
+          <p className="text-sm font-semibold tracking-wide text-[#087f73]">
+            {selectedPlan.reference_no} · {selectedPlan.facility_name}
+          </p>
+        )}
 
       </div>
 
@@ -636,7 +619,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
       )}
 
-      {canCreatePlans && (
+      {canCreatePlans && mode === 'new' && (
       <form
 
         onSubmit={createPlan}
@@ -649,31 +632,20 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
 
 
 
-<div className="grid gap-4 md:grid-cols-2">
-          <label className="block text-sm font-medium">
-            Local Government Area (LGA)
-            <select required value={selectedLga}
-              onChange={(e) => {
-                setSelectedLga(e.target.value);
-                setForm((prev) => ({ ...prev, facility_id: '' }));
-              }}
-              className={`${fieldClass} mt-2`}>
-              <option value="">Select an LGA</option>
-              {lgas.map((lga) => <option key={lga.id} value={lga.id}>{lga.name}</option>)}
-            </select>
-          </label>
-          <label className="block text-sm font-medium">
-            Health Facility
-            <select required disabled={!selectedLga} value={form.facility_id}
-              onChange={(e) => setForm((prev) => ({ ...prev, facility_id: e.target.value }))}
-              className={`${fieldClass} mt-2 disabled:bg-slate-100`}>
-              <option value="">{selectedLga ? 'Select a health facility' : 'Select an LGA first'}</option>
-              {facilities.filter((f) => f.lga_id === selectedLga && isFocalForFacility(f.id)).map((f) => (
-                <option key={f.id} value={f.id}>{f.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <label className="block text-sm font-medium">
+          Health Facility
+          <select required value={form.facility_id}
+            onChange={(e) => setForm((prev) => ({ ...prev, facility_id: e.target.value }))}
+            className={`${fieldClass} mt-2`}>
+            <option value="">Select your facility</option>
+            {facilities.filter((f) => isFocalForFacility(f.id)).map((f) => (
+              <option key={f.id} value={f.id}>{f.name} · {f.lga_name}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs text-slate-500">
+            Only facilities where you are the Facility CQI Focal Person are listed.
+          </span>
+        </label>
 
         <label className="block text-sm font-medium">
 
@@ -1457,6 +1429,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
         </section>
       )}
 
+      {!mode && (
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
 
         <h3 className="mb-4 text-lg font-semibold">Existing CQI Plans</h3>
@@ -1526,6 +1499,7 @@ export default function CQIPlans({ token, roles = [], currentUserId, onSessionEx
         )}
 
       </section>
+      )}
 
     </div>
 

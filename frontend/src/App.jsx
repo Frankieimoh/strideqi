@@ -22,9 +22,17 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Geography from './pages/Geography';
 import CQIPlans from './pages/CQIPlans';
+import PlansList from './pages/PlansList';
 import Registrations from './pages/Registrations';
 import { API_BASE } from './lib/api.js';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+
+// Opens one plan by its reference, e.g. /plans/CQI-AK-2026-00006. The key
+// makes the page start fresh when moving from one plan to another.
+function PlanRoute(props) {
+  const { reference } = useParams();
+  return <CQIPlans key={reference} {...props} mode="plan" openReference={reference} />;
+}
 
 // ============================================
 // ROLE LABELS
@@ -546,11 +554,38 @@ export default function App() {
               }
             />
 
-            {/* /plans/* also covers the plan workspace addresses added next */}
             <Route
-              path="/plans/*"
+              path="/plans"
+              element={
+                <PlansList
+                  token={session.accessToken}
+                  roles={roles}
+                  onSessionExpired={handleLogout}
+                />
+              }
+            />
+
+            <Route
+              path="/plans/new"
               element={
                 <CQIPlans
+                  token={session.accessToken}
+                  roles={roles}
+                  currentUserId={user.id}
+                  onSessionExpired={handleLogout}
+                  mode="new"
+                  onPlanCreated={(plan) =>
+                    navigate(`/plans/${encodeURIComponent(plan.reference_no)}`, { replace: true })
+                  }
+                />
+              }
+            />
+
+            {/* The plan workspace tabs will live under /plans/:reference/... */}
+            <Route
+              path="/plans/:reference/*"
+              element={
+                <PlanRoute
                   token={session.accessToken}
                   roles={roles}
                   currentUserId={user.id}

@@ -334,11 +334,79 @@ router.post('/templates', asyncRoute(async (req, res) => {
 // shared/permissions.js: plan viewers see their scope, and a GON
 // Administrator sees plans waiting at the GON step in their state.
 router.get('/plans', asyncRoute(async (req, res) => {
+  // Each plan comes with what the Plans list needs to say where it is now:
+  // its location, current review stage and how long it has waited there,
+  // activity counts, accepted progress, reports waiting for validation and
+  // the latest return comment.
   const { rows } = await pool.query(
-    `SELECT p.*
+    `SELECT p.*,
+            f.name AS facility_name,
+            f.lga_id,
+            l.name AS lga_name,
+            l.state_id,
+            s.name AS state_name,
+            stage.role_code AS review_role,
+            stage.step_order AS review_step,
+            stage.due_days AS review_due_days,
+            stage.since AS review_since,
+            (SELECT count(*) FROM cqi_objectives o WHERE o.plan_id = p.id)::int AS objectives_count,
+            act.actions_count,
+            act.overdue_actions,
+            act.accepted_progress,
+            act.pending_validations,
+            ret.comments AS last_return_comments,
+            ret.created_at AS last_returned_at
      FROM cqi_plans p
      JOIN facilities f ON f.id = p.facility_id
      JOIN lgas l ON l.id = f.lga_id
+     JOIN states s ON s.id = l.state_id
+     LEFT JOIN LATERAL (
+       SELECT step.role_code, step.step_order, step.due_days,
+              coalesce(
+                (SELECT max(pa.created_at) FROM plan_approval_actions pa WHERE pa.instance_id = i.id),
+                i.started_at
+              ) AS since
+       FROM cqi_plan_versions v
+       JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
+       CROSS JOIN LATERAL (
+         SELECT st ->> 'role_code' AS role_code,
+                (st ->> 'step_order')::int AS step_order,
+                coalesce((st ->> 'due_days')::int, 5) AS due_days
+         FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') st
+         WHERE (st ->> 'step_order')::int = i.current_step
+       ) step
+       WHERE v.plan_id = p.id
+       ORDER BY i.started_at DESC
+       LIMIT 1
+     ) stage ON true
+     LEFT JOIN LATERAL (
+       SELECT count(*)::int AS actions_count,
+              count(*) FILTER (
+                WHERE a.due_date < CURRENT_DATE AND a.status NOT IN ('completed', 'cancelled')
+              )::int AS overdue_actions,
+              round(avg(coalesce(acc.progress_percent, 0)))::int AS accepted_progress,
+              coalesce(sum(pend.pending), 0)::int AS pending_validations
+       FROM action_plans a
+       LEFT JOIN LATERAL (
+         SELECT u.progress_percent FROM action_updates u
+         WHERE u.action_plan_id = a.id AND u.validation_status IN ('validated', 'self_reported')
+         ORDER BY u.created_at DESC, u.id DESC LIMIT 1
+       ) acc ON true
+       LEFT JOIN LATERAL (
+         SELECT count(*) AS pending FROM action_updates u
+         WHERE u.action_plan_id = a.id AND u.validation_status = 'pending'
+       ) pend ON true
+       WHERE a.plan_id = p.id
+     ) act ON true
+     LEFT JOIN LATERAL (
+       SELECT pa.comments, pa.created_at
+       FROM cqi_plan_versions v
+       JOIN plan_approval_instances i ON i.plan_version_id = v.id
+       JOIN plan_approval_actions pa ON pa.instance_id = i.id AND pa.action = 'request_revision'
+       WHERE v.plan_id = p.id AND p.approval_status = 'revision_required'
+       ORDER BY pa.created_at DESC
+       LIMIT 1
+     ) ret ON true
      WHERE ${PLAN_VIEW_SQL}
         OR ${GON_REVIEW_SQL}
      ORDER BY p.created_at DESC
