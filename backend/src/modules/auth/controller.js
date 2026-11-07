@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { z } from 'zod';
 import { pool } from '../../config/db.js';
 
 import {
@@ -26,6 +27,38 @@ function publicUser(user, assignments) {
     accountStatus: user.account_status,
     roles: assignments
   };
+}
+
+// Why a correct password still cannot sign in. Only reached after the
+// password has been checked, so it never reveals anything to a stranger.
+async function accessRefusal(user) {
+  if (user.account_status === 'suspended') {
+    return { error: 'Your account is suspended. Contact your State CQI Coordinator.', code: 'suspended' };
+  }
+  if (user.account_status === 'pending') {
+    const r = await pool.query(
+      `SELECT rr.clarification_note, rr.requested_state_id, rr.requested_lga_id, rr.requested_facility_id,
+         s.name AS state_name, l.name AS lga_name, f.name AS facility_name
+       FROM user_registration_requests rr JOIN states s ON s.id = rr.requested_state_id
+       LEFT JOIN lgas l ON l.id = rr.requested_lga_id LEFT JOIN facilities f ON f.id = rr.requested_facility_id
+       WHERE rr.user_id = $1 AND rr.reviewed_at IS NULL ORDER BY rr.created_at DESC LIMIT 1`,
+      [user.id]
+    );
+    const request = r.rows[0];
+    if (request?.clarification_note) {
+      return {
+        error: 'Your registration was returned for clarification.',
+        code: 'clarification_requested',
+        note: request.clarification_note,
+        request: {
+          stateId: request.requested_state_id, lgaId: request.requested_lga_id, facilityId: request.requested_facility_id,
+          stateName: request.state_name, lgaName: request.lga_name, facilityName: request.facility_name
+        }
+      };
+    }
+    return { error: 'Your registration is waiting for approval by your State CQI Coordinator.', code: 'pending' };
+  }
+  return { error: 'Account is not approved for access', code: 'not_approved' };
 }
 
 // Authenticate an existing approved user.
@@ -71,9 +104,7 @@ export async function login(req, res, next) {
     }
 
     if (!user.is_active || user.account_status !== 'approved') {
-      return res.status(403).json({
-        error: 'Account is not approved for access'
-      });
+      return res.status(403).json(await accessRefusal(user));
     }
 
     const assignments = await getUserAssignments(user.id);
@@ -206,5 +237,78 @@ export async function registerUser(req, res, next) {
     });
   } catch (error) {
     next(error);
+  }
+}
+
+// A pending applicant whose registration was returned corrects their state,
+// LGA or facility. They prove who they are with their email and password.
+const clarifySchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+  stateId: uuid,
+  lgaId: uuid.nullish(),
+  facilityId: uuid.nullish()
+}).strict();
+
+export async function answerClarification(req, res, next) {
+  const parsed = clarifySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Email, password and a state are required' });
+  const d = parsed.data;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const u = await client.query(
+      'SELECT id, full_name, password_hash, account_status FROM users WHERE lower(email) = lower($1)', [d.email]);
+    const user = u.rows[0];
+    const valid = await bcrypt.compare(d.password, user?.password_hash || '$2a$12$eImiTXuWVxfM37uY4JANjQe6N.nF0bTY1uV8YtL3rm0P6C1WbQ2Hu');
+    if (!user || !valid) {
+      await client.query('ROLLBACK');
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+    const rr = await client.query(
+      `SELECT id FROM user_registration_requests WHERE user_id = $1 AND reviewed_at IS NULL AND clarification_note IS NOT NULL
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [user.id]);
+    if (user.account_status !== 'pending' || !rr.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'There is nothing to correct on this registration.' });
+    }
+    const geo = await client.query(
+      `SELECT s.id AS state_id,
+         (SELECT l.id FROM lgas l WHERE l.id = $2 AND l.state_id = s.id) AS lga_id,
+         (SELECT f.id FROM facilities f JOIN lgas l ON l.id = f.lga_id
+            WHERE f.id = $3 AND f.is_active = true AND l.state_id = s.id AND ($2::uuid IS NULL OR f.lga_id = $2)) AS facility_id
+       FROM states s WHERE s.id = $1 AND s.is_active = true`,
+      [d.stateId, d.lgaId || null, d.facilityId || null]);
+    const g = geo.rows[0];
+    if (!g || (d.lgaId && !g.lga_id) || (d.facilityId && !g.facility_id)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'The LGA or facility does not belong to the chosen state.' });
+    }
+    await client.query(
+      `UPDATE user_registration_requests
+       SET requested_state_id = $2, requested_lga_id = $3, requested_facility_id = $4,
+           clarification_note = NULL, clarification_requested_at = NULL
+       WHERE id = $1`,
+      [rr.rows[0].id, d.stateId, d.lgaId || null, d.facilityId || null]);
+    const coordinators = await client.query(
+      `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+       WHERE (r.code = 'state_coordinator' AND a.scope_type = 'state' AND a.state_id = $1)`, [d.stateId]);
+    const recipients = coordinators.rowCount ? coordinators.rows : (await client.query(
+      `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id WHERE r.code = 'super_admin'`)).rows;
+    for (const c of recipients) {
+      await client.query(
+        `INSERT INTO notifications (user_id, event_code, title, body, link_path) VALUES ($1, 'registration_clarified', 'Registration corrected', $2, '/users?tab=pending')`,
+        [c.user_id, `${user.full_name} has corrected their registration details. Please review it again.`]);
+    }
+    await client.query(
+      `INSERT INTO audit_logs (actor_id, event_code, entity_type, entity_id, metadata) VALUES ($1, 'registration_clarified', 'user_registration_request', $2, '{}'::jsonb)`,
+      [user.id, rr.rows[0].id]);
+    await client.query('COMMIT');
+    res.json({ message: 'Thank you. Your corrected details have been sent for approval.' });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
   }
 }

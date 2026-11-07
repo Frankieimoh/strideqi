@@ -9,6 +9,7 @@ import {
   canAssignRole,
   isValidRoleScope
 } from '../shared/permissions.js';
+import { startRoleHistory, endRoleHistory } from '../shared/admin.js';
 
 const router=Router();
 router.use(requireAuth);
@@ -78,7 +79,8 @@ router.post('/registrations/:id/approve',async(req,res,next)=>{
   if(d.scopeType!=='national'&&(!targetState||targetState!==record.requested_state_id||!allowed(scope,targetState))){await client.query('ROLLBACK');return sendError(res,400,'Assigned geography must belong to applicant state and administrator scope');}
   const role=await client.query('SELECT id FROM roles WHERE code=$1',[d.roleCode]);
   if(!role.rowCount){await client.query('ROLLBACK');return sendError(res,409,'Role is missing in roles table; configure it first');}
-  await client.query(`INSERT INTO user_role_assignments(user_id,role_id,scope_type,state_id,lga_id,facility_id) VALUES($1,$2,$3,$4,$5,$6)`,[record.user_id,role.rows[0].id,d.scopeType,d.stateId||null,d.lgaId||null,d.facilityId||null]);
+  const created=await client.query(`INSERT INTO user_role_assignments(user_id,role_id,scope_type,state_id,lga_id,facility_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[record.user_id,role.rows[0].id,d.scopeType,d.stateId||null,d.lgaId||null,d.facilityId||null]);
+  await startRoleHistory(client,created.rows[0],d.roleCode,{reason:d.notes||'Registration approved',actorId:req.user.id});
   await client.query(`UPDATE users SET account_status='approved',is_active=true,updated_at=now() WHERE id=$1`,[record.user_id]);
   await client.query(`UPDATE user_registration_requests SET reviewed_at=now(),reviewed_by=$2,review_notes=$3 WHERE id=$1`,[record.id,req.user.id,d.notes||null]);
   await client.query(`INSERT INTO notifications(user_id,event_code,title,body,link_path) VALUES($1,'registration_approved','Registration approved','Your account has been approved. You can now sign in.','/login')`,[record.user_id]);
@@ -502,6 +504,8 @@ router.put(
         ]
       );
 
+      await endRoleHistory(client, req.params.assignmentId, { reason: d.reason, actorId: req.user.id });
+      await startRoleHistory(client, updated.rows[0], d.roleCode, { reason: d.reason, actorId: req.user.id });
       await client.query(
         `INSERT INTO audit_logs
           (actor_id, event_code, entity_type, entity_id, metadata)

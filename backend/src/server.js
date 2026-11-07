@@ -1,4 +1,12 @@
 import 'dotenv/config';
 import app from './app.js';
+import { applyDueMoves } from './modules/redeploy/service.js';
 if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('JWT_SECRET must be at least 32 characters');
 const port=Number(process.env.PORT||4000);app.listen(port,()=>console.log(`ECEWS Bridge CQI API listening on ${port}`));
+
+// Approved moves take effect on their date. Check at start, then every hour.
+const runDueMoves=()=>applyDueMoves()
+  .then(n=>{if(n)console.log(`Applied ${n} redeployment(s) that reached their date`);})
+  .catch(e=>console.error('Redeployment check failed:',e.message));
+runDueMoves();
+setInterval(runDueMoves,60*60*1000).unref();

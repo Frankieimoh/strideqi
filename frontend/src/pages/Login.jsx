@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { API_BASE } from '../lib/api.js';
+import ClarifyRegistration from '../components/users/ClarifyRegistration.jsx';
 
 export default function Login({ onLogin, onCreateAccount }) {
   const [email, setEmail] = useState('');
@@ -20,6 +21,8 @@ export default function Login({ onLogin, onCreateAccount }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [clarify, setClarify] = useState(null);
+  const [notice, setNotice] = useState('');
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -27,6 +30,8 @@ export default function Login({ onLogin, onCreateAccount }) {
     if (loading) return;
 
     setError('');
+    setClarify(null);
+    setNotice('');
     setLoading(true);
 
     try {
@@ -51,8 +56,12 @@ export default function Login({ onLogin, onCreateAccount }) {
         }
 
         if (response.status === 403) {
+          if (data.code === 'clarification_requested') {
+            setClarify({ note: data.note, request: data.request });
+            return;
+          }
           throw new Error(
-            'Your account is not yet approved for access. Please contact your administrator.'
+            data.error || 'Your account is not yet approved for access. Please contact your administrator.'
           );
         }
 
@@ -387,6 +396,22 @@ export default function Login({ onLogin, onCreateAccount }) {
 
                 </div>
               </div>
+
+              {notice && (
+                <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800">
+                  {notice}
+                </div>
+              )}
+
+              {clarify && (
+                <ClarifyRegistration
+                  email={email.trim()}
+                  password={password}
+                  note={clarify.note}
+                  request={clarify.request}
+                  onDone={(text) => { setClarify(null); setNotice(text); }}
+                />
+              )}
 
               {/* Authentication error */}
               {error && (

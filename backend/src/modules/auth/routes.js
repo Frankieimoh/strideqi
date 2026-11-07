@@ -9,7 +9,8 @@ import {
   listRegistrationStates,
   listRegistrationLgas,
   listRegistrationFacilities,
-  registerUser
+  registerUser,
+  answerClarification
 } from './controller.js';
 
 const router = Router();
@@ -25,6 +26,18 @@ router.post(
     legacyHeaders: false
   }),
   login
+);
+
+// CORRECT A REGISTRATION RETURNED FOR CLARIFICATION
+router.post(
+  '/registration/clarify',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false
+  }),
+  answerClarification
 );
 
 // CURRENT AUTHENTICATED USER

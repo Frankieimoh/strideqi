@@ -27,7 +27,7 @@ import PlansList from './pages/PlansList';
 import NewPlan from './pages/NewPlan';
 import Templates from './pages/Templates';
 import { PLAN_TABS } from './lib/planStatus.js';
-import Registrations from './pages/Registrations';
+import Users from './pages/Users';
 import { API_BASE } from './lib/api.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -416,6 +416,11 @@ export default function App() {
   const canReviewRegistrations =
     isSuperAdmin || isStateCoordinator;
 
+  // LGA and facility staff see their own account and a read-only team list.
+  const hasTeamRole = roles.some((assignment) =>
+    ['lga_supervisor', 'facility_focal', 'facility_team_member'].includes(assignment.roleCode));
+  const canOpenUsers = canReviewRegistrations || hasTeamRole;
+
   const primaryAssignment = roles[0];
 
   const roleLabel = primaryAssignment
@@ -456,12 +461,12 @@ export default function App() {
           }
         ]
       : []),
-    ...(canReviewRegistrations
+    ...(canOpenUsers
       ? [
           {
-            id: 'registrations',
-            path: '/registrations',
-            label: 'User Registrations',
+            id: 'users',
+            path: '/users',
+            label: canReviewRegistrations ? 'Users' : 'My account and team',
             icon: UserRoundCheck
           }
         ]
@@ -609,19 +614,17 @@ export default function App() {
             />
 
             <Route
-              path="/registrations"
+              path="/users"
               element={
-                canReviewRegistrations ? (
-                  <Registrations
-                    token={session.accessToken}
-                    onSessionExpired={handleLogout}
-                    isSuperAdmin={isSuperAdmin}
-                  />
+                canOpenUsers ? (
+                  <Users token={session.accessToken} roles={roles} onSessionExpired={handleLogout} />
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )
               }
             />
+
+            <Route path="/registrations" element={<Navigate to="/users?tab=pending" replace />} />
 
             <Route
               path="/templates"
