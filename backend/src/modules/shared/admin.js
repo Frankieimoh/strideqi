@@ -108,6 +108,24 @@ export async function notify(client, userId, eventCode, title, body, linkPath = 
   );
 }
 
+// Tells the State CQI Coordinators of the states where a user works about a
+// change to that user's account. Falls back to the Super Administrator when the
+// user has no state (national roles) or the state has no coordinator.
+// Never notifies the user themselves.
+export async function notifyCoordinatorsOf(client, userId, eventCode, title, body, linkPath = '/users') {
+  const coordinators = await client.query(
+    `SELECT DISTINCT c.user_id
+       FROM user_role_assignments a ${ASSIGNMENT_JOINS_SQL}
+       JOIN user_role_assignments c ON c.scope_type = 'state' AND c.state_id = (${ASSIGNMENT_STATE_SQL})
+       JOIN roles cr ON cr.id = c.role_id AND cr.code = 'state_coordinator'
+      WHERE a.user_id = $1 AND c.user_id <> $1`, [userId]);
+  const recipients = coordinators.rowCount ? coordinators.rows : (await client.query(
+    `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+      WHERE r.code = 'super_admin' AND a.user_id <> $1`, [userId])).rows;
+  for (const r of recipients) await notify(client, r.user_id, eventCode, title, body, linkPath);
+  return recipients.length;
+}
+
 export async function audit(client, actorId, eventCode, entityType, entityId, metadata = {}) {
   await client.query(
     `INSERT INTO audit_logs (actor_id, event_code, entity_type, entity_id, metadata) VALUES ($1, $2, $3, $4, $5::jsonb)`,

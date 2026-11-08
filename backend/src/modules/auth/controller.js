@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { audit } from '../shared/admin.js';
+import { audit, notifyCoordinatorsOf } from '../shared/admin.js';
 import { DUMMY_HASH, PASSWORD_MAX, passwordProblem, setPassword } from '../shared/credentials.js';
 import { pool } from '../../config/db.js';
 
@@ -358,6 +358,9 @@ export async function replaceTemporaryPassword(req, res, next) {
     }
     await setPassword(client, user.id, d.newPassword, { mustChange: false });
     await audit(client, user.id, 'password_changed', 'user', user.id, { via: 'temporary_password' });
+    const named = await client.query('SELECT full_name FROM users WHERE id = $1', [user.id]);
+    await notifyCoordinatorsOf(client, user.id, 'user_password_changed', 'Temporary password replaced',
+      `${named.rows[0].full_name} signed in with their temporary password and chose a new one.`);
     await client.query('COMMIT');
     res.json({ message: 'Your new password is saved.' });
   } catch (error) {

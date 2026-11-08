@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import bcrypt from 'bcryptjs';
-import { ROLE_LABELS, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL, audit } from '../shared/admin.js';
+import { ROLE_LABELS, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL, audit, notifyCoordinatorsOf } from '../shared/admin.js';
 import { PASSWORD_MAX, emailInUse, passwordProblem, setPassword } from '../shared/credentials.js';
 import { scopeLabel } from '../admin/directory.js';
 
@@ -113,6 +113,8 @@ router.put('/password', async (req, res, next) => {
     }
     await setPassword(client, req.user.id, p.data.newPassword);
     await audit(client, req.user.id, 'password_changed', 'user', req.user.id, { via: 'self' });
+    await notifyCoordinatorsOf(client, req.user.id, 'user_password_changed', 'Password changed',
+      `${req.user.full_name} changed their own password. If they did not expect this, suspend the account and contact them.`);
     await client.query('COMMIT');
     res.json({ message: 'Password changed. Sign in again with your new password.' });
   } catch (err) {
@@ -146,6 +148,8 @@ router.put('/email', async (req, res, next) => {
     }
     await client.query('UPDATE users SET email = $2, email_verified_at = NULL, updated_at = now() WHERE id = $1', [req.user.id, p.data.email]);
     await audit(client, req.user.id, 'email_changed', 'user', req.user.id, { via: 'self', from: me.email, to: p.data.email });
+    await notifyCoordinatorsOf(client, req.user.id, 'user_email_changed', 'Email address changed',
+      `${req.user.full_name} changed their sign-in email from ${me.email} to ${p.data.email}.`);
     await client.query('COMMIT');
     res.json({ message: 'Email address changed. Use it the next time you sign in.', email: p.data.email });
   } catch (err) {
