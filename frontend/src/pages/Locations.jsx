@@ -94,11 +94,19 @@ export default function Locations({ token, onSessionExpired }) {
         </div>
         {tab === 'states' && <StatesTab api={api} states={overview.states} onDone={done} onImport={(id) => { setImportState(id); go('import'); }} />}
         {tab === 'facilities' && (
-          <FacilitiesTab key={reloadKey} api={api} overview={overview} params={params} setParams={setParams} onDone={done} onChanged={() => setReloadKey((k) => k + 1)} />
+          <FacilitiesTab key={reloadKey} api={api} overview={overview} params={params} setParams={setParams} onDone={done} onChanged={() => setReloadKey((k) => k + 1)}
+            onLoadGrid3={isSuper ? () => go('import') : null} />
         )}
         {tab === 'map' && (
           <Suspense fallback={<p className="p-4 text-sm text-[#4d6660]">Loading the map…</p>}>
-            <FacilityMap api={api} stateId={params.get('state') || ''} onShowMissing={canEdit ? () => go('facilities', { work: 'location' }) : null} />
+            <FacilityMap api={api} states={overview.states} lgas={overview.lgas} showState={isSuper || overview.states.length > 1}
+              stateId={params.get('state') || ''} lgaId={params.get('lga') || ''} colour={params.get('colour') || 'focal'}
+              onFilter={(change) => {
+                const next = new URLSearchParams(params);
+                for (const [k, val] of Object.entries(change)) { if (val) next.set(k, val); else next.delete(k); }
+                setParams(next);
+              }}
+              onShowMissing={canEdit ? () => go('facilities', { work: 'location', state: params.get('state'), lga: params.get('lga') }) : null} />
           </Suspense>
         )}
         {tab === 'import' && <ImportTab api={api} states={overview.states} grid3={overview.grid3} initialStateId={importState} onDone={done} />}
@@ -207,7 +215,7 @@ function Check({ ok, text }) {
 
 // ---------- Facilities ----------
 
-function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged }) {
+function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, onLoadGrid3 }) {
   const v = overview.viewer;
   const stateId = params.get('state') || '';
   const lgaId = params.get('lga') || '';
@@ -275,7 +283,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged }) 
         </div>
       )}
       {work && (
-        <Worklist api={api} stateId={stateId} lgaId={lgaId} grid3Rows={overview.grid3?.rows || 0} initialFilter={['any', 'code', 'location'].includes(work) ? work : 'any'}
+        <Worklist api={api} stateId={stateId} lgaId={lgaId} grid3Rows={overview.grid3?.rows || 0} onLoadGrid3={onLoadGrid3} initialFilter={['any', 'code', 'location'].includes(work) ? work : 'any'}
           onClose={() => { setParam('work', ''); onChanged(); }} onChanged={() => load()} />
       )}
 

@@ -5,7 +5,7 @@ const FILTERS = [['any', 'Missing anything'], ['code', 'No NHFR code'], ['locati
 
 // Facilities missing an NHFR code or a location, filled in row by row.
 // "Look up in GRID3" suggests matches from the GRID3 data loaded in the app.
-export default function Worklist({ api, stateId, lgaId, grid3Rows, initialFilter = 'any', onClose, onChanged }) {
+export default function Worklist({ api, stateId, lgaId, grid3Rows, onLoadGrid3, initialFilter = 'any', onClose, onChanged }) {
   const [filter, setFilter] = useState(initialFilter);
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -71,13 +71,19 @@ export default function Worklist({ api, stateId, lgaId, grid3Rows, initialFilter
               ? `${lookup.counts.found} of ${lookup.counts.searched} facilities have a possible match, ${lookup.counts.strong} of them strong. Nothing changes until you choose "Use this" and save the row.${usedCount ? ` ${usedCount} chosen.` : ''}`
               : grid3Rows
                 ? 'Searches the GRID3 Nigeria health facilities data kept in the app, by name within the same LGA. Where the GRID3 record carries an NHFR code, it is offered too.'
-                : 'No GRID3 data is loaded yet. The Super Administrator loads the GRID3 file on the Import tab.'}
+                : onLoadGrid3
+                  ? 'GRID3 data is not loaded yet, so there is nothing to look up. Load the GRID3 file once on the Import tab; after that this button works for you and the coordinators.'
+                  : 'GRID3 data is not loaded yet, so there is nothing to look up. The Super Administrator loads it once on the Import tab. Until then, type the details in by hand.'}
           </p>
           {lookupError && <p role="alert" className="mt-1 text-sm text-red-700">{lookupError}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!grid3Rows || looking} onClick={runLookup} className={ui.outline}>{looking ? 'Looking up…' : lookup ? 'Look up again' : 'Look up in GRID3'}</button>
-          {lookup && <button type="button" onClick={useAllStrong} className={ui.primary}>Use all strong matches</button>}
+          {grid3Rows ? (
+            <button type="button" disabled={looking} onClick={runLookup} className={ui.primary}>{looking ? 'Looking up…' : lookup ? 'Look up again' : 'Look up in GRID3'}</button>
+          ) : onLoadGrid3 ? (
+            <button type="button" onClick={onLoadGrid3} className={ui.primary}>Load GRID3 data</button>
+          ) : null}
+          {lookup && <button type="button" onClick={useAllStrong} className={ui.outline}>Use all strong matches</button>}
         </div>
       </div>
 

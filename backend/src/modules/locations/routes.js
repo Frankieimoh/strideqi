@@ -184,17 +184,19 @@ router.get('/map', (req, res, next) => withClient(res, next, async (client) => {
   const v = await requireViewer(client, req, res);
   if (!v) return;
   const stateId = uuid.safeParse(req.query.stateId).success ? req.query.stateId : null;
+  const lgaId = uuid.safeParse(req.query.lgaId).success ? req.query.lgaId : null;
   const rows = (await client.query(
     `SELECT f.id, f.name, f.latitude, f.longitude, f.coordinate_source, l.name AS lga_name, s.name AS state_name,
             EXISTS (SELECT 1 FROM user_role_assignments a JOIN roles r ON r.id = a.role_id JOIN users u ON u.id = a.user_id
                      WHERE a.facility_id = f.id AND r.code = 'facility_focal' AND u.is_active AND u.account_status = 'approved') AS has_focal
        FROM facilities f JOIN lgas l ON l.id = f.lga_id JOIN states s ON s.id = l.state_id
-      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NOT NULL AND ($4::uuid IS NULL OR s.id = $4)`,
-    [...visibleArgs(v), stateId])).rows;
+      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NOT NULL AND ($4::uuid IS NULL OR s.id = $4) AND ($5::uuid IS NULL OR l.id = $5)
+      ORDER BY f.name`,
+    [...visibleArgs(v), stateId, lgaId])).rows;
   const missing = (await client.query(
     `SELECT count(*)::int AS n FROM facilities f JOIN lgas l ON l.id = f.lga_id
-      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NULL AND ($4::uuid IS NULL OR l.state_id = $4)`,
-    [...visibleArgs(v), stateId])).rows[0].n;
+      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NULL AND ($4::uuid IS NULL OR l.state_id = $4) AND ($5::uuid IS NULL OR l.id = $5)`,
+    [...visibleArgs(v), stateId, lgaId])).rows[0].n;
   res.json({
     points: rows.map((r) => ({ id: r.id, name: r.name, lga: r.lga_name, state: r.state_name, lat: Number(r.latitude), lon: Number(r.longitude), verified: r.coordinate_source === 'Field verified', has_focal: r.has_focal })),
     missing
