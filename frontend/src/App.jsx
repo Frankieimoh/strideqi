@@ -21,7 +21,7 @@ import Header from './components/layout/Header';
 import AccountDropdown from './components/layout/AccountDropdown';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import Geography from './pages/Geography';
+import Locations from './pages/Locations';
 import CQIPlans from './pages/CQIPlans';
 import PlansList from './pages/PlansList';
 import NewPlan from './pages/NewPlan';
@@ -426,6 +426,9 @@ export default function App() {
     ['lga_supervisor', 'facility_focal', 'facility_team_member'].includes(assignment.roleCode));
   const canOpenUsers = canReviewRegistrations || hasTeamRole;
 
+  // Locations: national, state and LGA roles. Facility staff see their facility on My Profile.
+  const canOpenLocations = roles.some((assignment) => ['national', 'state', 'lga'].includes(assignment.scopeType));
+
   const primaryAssignment = roles[0];
 
   const roleLabel = primaryAssignment
@@ -444,12 +447,16 @@ export default function App() {
       label: 'Dashboard',
       icon: LayoutDashboard
     },
-    {
-      id: 'geography',
-      path: '/geography',
-      label: 'Geography',
-      icon: MapPinned
-    },
+    ...(canOpenLocations
+      ? [
+          {
+            id: 'locations',
+            path: '/locations',
+            label: 'Locations',
+            icon: MapPinned
+          }
+        ]
+      : []),
     {
       id: 'cqi',
       path: '/plans',
@@ -577,14 +584,20 @@ export default function App() {
             />
 
             <Route
-              path="/geography"
+              path="/locations"
               element={
-                <Geography
-                  token={session.accessToken}
-                  onSessionExpired={handleLogout}
-                />
+                canOpenLocations ? (
+                  <Locations
+                    token={session.accessToken}
+                    onSessionExpired={handleLogout}
+                  />
+                ) : (
+                  <Navigate to="/users" replace />
+                )
               }
             />
+
+            <Route path="/geography" element={<Navigate to="/locations" replace />} />
 
             <Route
               path="/plans"
