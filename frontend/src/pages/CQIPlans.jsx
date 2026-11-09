@@ -9,6 +9,8 @@ import PlanReview from '../components/plan/PlanReview.jsx';
 import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 import ProgressTab from '../components/plan/ProgressTab.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
+import RootCausesTab from '../components/plan/RootCausesTab.jsx';
+import { BookOpen } from 'lucide-react';
 
 
 
@@ -61,6 +63,12 @@ export default function CQIPlans({
 
   const [message, setMessage] = useState('');
 
+  const [causes, setCauses] = useState([]);
+  const [causesLoading, setCausesLoading] = useState(false);
+  const [causesError, setCausesError] = useState('');
+  const [causesReload, setCausesReload] = useState(0);
+  const [examplePath, setExamplePath] = useState(null);
+
   const [error, setError] = useState('');
 
 
@@ -81,8 +89,9 @@ export default function CQIPlans({
 
   // Reloads the plan's row (status, counts, progress) after a change.
   async function refreshSelectedPlan() {
-    const data = await api('/cqi/plans');
-    const fresh = data.find((plan) => plan.id === selectedPlan?.id);
+    if (!selectedPlan) return;
+    const data = await api(`/cqi/plans?reference=${encodeURIComponent(selectedPlan.reference_no)}`);
+    const fresh = data.find((plan) => plan.id === selectedPlan.id);
     if (fresh) setSelectedPlan(fresh);
     reloadApproval();
   }
@@ -93,6 +102,27 @@ export default function CQIPlans({
       body: JSON.stringify({ title: selectedPlan.title, description })
     });
     await refreshSelectedPlan();
+    // The "repeats the problem" hints depend on the problem statement.
+    setCausesReload((key) => key + 1);
+  }
+
+  async function saveGapSource(gapSource, note) {
+    await api(`/cqi/plans/${selectedPlan.id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title: selectedPlan.title,
+        description: selectedPlan.description,
+        gap_source: gapSource || null,
+        gap_source_note: note || null
+      })
+    });
+    await refreshSelectedPlan();
+  }
+
+  function causesChanged() {
+    setCausesReload((key) => key + 1);
+    refreshActions();
+    reloadApproval();
   }
 
   async function submitPlan() {
@@ -111,10 +141,10 @@ export default function CQIPlans({
     }
   }
 
-  async function decide(action, comments) {
+  async function decide(action, comments, rootCauseId) {
     const result = await api(`/cqi/plans/${selectedPlan.id}/decision`, {
       method: 'POST',
-      body: JSON.stringify({ action, comments })
+      body: JSON.stringify({ action, comments, root_cause_id: rootCauseId || null })
     });
     setMessage({
       approve: result.approval_status === 'approved' ? 'Plan approved. The team can now report progress.' : 'Approved and sent to the next reviewer.',
@@ -126,8 +156,13 @@ export default function CQIPlans({
 
   const planBase = selectedPlan ? `/plans/${encodeURIComponent(selectedPlan.reference_no)}` : '/plans';
   const commentCount = (approval?.timeline || []).filter((event) => event.comments).length;
+  const priorityCauses = causes.filter((cause) => cause.is_priority).length;
+  const lastReturn = selectedPlan?.approval_status === 'revision_required'
+    ? [...(approval?.timeline || [])].reverse().find((event) => event.type === 'request_revision')
+    : null;
   const planTabs = [
     { path: `${planBase}/overview`, label: 'Overview' },
+    { path: `${planBase}/causes`, label: 'Root Causes', count: causes.length ? `${priorityCauses} priority` : null },
     { path: `${planBase}/objectives`, label: 'SMART Objectives', count: savedObjectives.length },
     { path: `${planBase}/actions`, label: 'Action Plans', count: actions.length },
     { path: `${planBase}/progress`, label: 'Progress' },
@@ -144,6 +179,24 @@ export default function CQIPlans({
       .finally(() => { if (active) setObjectivesLoading(false); });
     return () => { active = false; };
   }, [selectedPlan?.id, api, objectivesReload]);
+
+  useEffect(() => {
+    if (!selectedPlan?.id) return;
+    let active = true;
+    api(`/cqi/plans/${selectedPlan.id}/root-causes`)
+      .then((data) => { if (active) { setCauses(Array.isArray(data) ? data : []); setCausesError(''); } })
+      .catch((err) => { if (active) setCausesError(err.message); })
+      .finally(() => { if (active) setCausesLoading(false); });
+    return () => { active = false; };
+  }, [selectedPlan?.id, api, causesReload]);
+
+  useEffect(() => {
+    let active = true;
+    api('/cqi/example-plan')
+      .then((data) => { if (active && data?.reference_no) setExamplePath(`/plans/${encodeURIComponent(data.reference_no)}/overview`); })
+      .catch(() => { if (active) setExamplePath(null); });
+    return () => { active = false; };
+  }, [api]);
 
   useEffect(() => {
     let active = true;
@@ -171,15 +224,18 @@ export default function CQIPlans({
 
     try {
 
-      const planData = await api('/cqi/plans');
+      if (!openReference) return;
+
+      const planData = await api(`/cqi/plans?reference=${encodeURIComponent(openReference)}`);
 
       if (!active) return;
 
-      if (openReference) {
+      {
         const match = planData.find((plan) => plan.reference_no === openReference);
 
         if (match) {
           setObjectivesLoading(true);
+          setCausesLoading(true);
           setSelectedPlan(match);
         } else {
           setError(`CQI plan ${openReference} was not found, or you do not have access to it.`);
@@ -235,6 +291,19 @@ export default function CQIPlans({
 
       </div>
 
+      {selectedPlan?.is_example && (
+        <div role="note" className="flex items-start gap-3 rounded-xl border border-[#c8daf3] bg-[#f2f7fd] p-4 text-sm text-[#1d4f91]">
+          <BookOpen aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Worked example: a complete CQI plan to learn from</p>
+            <p className="mt-0.5">
+              Read it tab by tab: the problem, the root causes on the fishbone, the SMART objective, and the activities that fix each
+              priority cause. It is read-only, is not a real facility, and is left out of every count and report.
+            </p>
+          </div>
+        </div>
+      )}
+
       {error && (
 
         <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">
@@ -268,7 +337,10 @@ export default function CQIPlans({
           canEdit={canEditPlan(selectedPlan)}
           canSubmit={canEditPlan(selectedPlan)}
           reviewPath={`${planBase}/review`}
+          causesPath={`${planBase}/causes`}
+          causes={causes}
           onSaveDescription={saveDescription}
+          onSaveGapSource={saveGapSource}
           onSubmit={submitPlan}
           submitting={submitting}
           submitError={submitError}
@@ -276,7 +348,22 @@ export default function CQIPlans({
       )}
 
       {selectedPlan && tab === 'review' && (
-        <PlanReview plan={selectedPlan} approval={approval} onDecide={decide} />
+        <PlanReview plan={selectedPlan} approval={approval} causes={causes} actions={actions} causesPath={`${planBase}/causes`} onDecide={decide} />
+      )}
+
+      {selectedPlan && tab === 'causes' && (
+        <RootCausesTab
+          api={api}
+          plan={selectedPlan}
+          causes={causes}
+          loading={causesLoading}
+          error={causesError}
+          actions={actions}
+          canEdit={canEditPlan(selectedPlan)}
+          examplePath={examplePath}
+          pointedCauseId={lastReturn?.root_cause_id ?? null}
+          onChanged={causesChanged}
+        />
       )}
 
 
@@ -319,11 +406,13 @@ export default function CQIPlans({
           loading={actionsLoading}
           error={actionsLoadError}
           objectives={savedObjectives}
+          causes={causes}
           assignees={assignees}
           assigneesError={assigneesError}
           canEdit={canEditPlan(selectedPlan)}
           objectivesPath={`${planBase}/objectives`}
-          onChanged={() => { refreshActions(); reloadApproval(); }}
+          causesPath={`${planBase}/causes`}
+          onChanged={() => { refreshActions(); reloadApproval(); setCausesReload((key) => key + 1); }}
         />
       )}
 

@@ -466,16 +466,12 @@ export default function App() {
       label: 'CQI Plans',
       icon: ClipboardList
     },
-    ...(isSuperAdmin
-      ? [
-          {
-            id: 'templates',
-            path: '/templates',
-            label: 'CQI Templates',
-            icon: LayoutTemplate
-          }
-        ]
-      : []),
+    {
+      id: 'templates',
+      path: '/templates',
+      label: 'CQI Templates',
+      icon: LayoutTemplate
+    },
     ...(canOpenUsers
       ? [
           {
@@ -667,11 +663,7 @@ export default function App() {
             <Route
               path="/templates"
               element={
-                isSuperAdmin ? (
-                  <Templates token={session.accessToken} onSessionExpired={handleLogout} />
-                ) : (
-                  <Navigate to="/dashboard" replace />
-                )
+                <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
               }
             />
 

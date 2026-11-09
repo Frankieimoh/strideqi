@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Download, Plus, Trash2 } from 'lucide-react';
 import { useApi } from '../lib/api.js';
+import { CAUSE_CATEGORIES, FREQUENCIES } from '../lib/rootCauses.js';
+import { templateModel } from '../lib/templateDownload.js';
 
-// Super Administrator: review, edit, publish and switch off CQI templates.
+// CQI templates. Everyone can read the published templates and download them
+// as a printable PDF or Word form (requirements section 10.4). The Super
+// Administrator also reviews, edits, publishes and switches off templates.
 // Editing a published template starts a new draft version; plans keep the
 // version they were created from.
 
@@ -18,9 +22,102 @@ const emptyContent = () => ({
   summary: '',
   suggested_title: '',
   problem_prompt: '',
+  causes: [],
   objectives: [{ key: 'o1', statement: '', unit: 'Percent', relevance_rationale: '', guidance: '' }],
   activities: []
 });
+
+function nextCauseKey(causes) {
+  let n = causes.length + 1;
+  const used = new Set(causes.map((c) => c.key));
+  while (used.has(`c${n}`)) n += 1;
+  return `c${n}`;
+}
+
+function DownloadButtons({ template }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  async function download(kind) {
+    setBusy(kind);
+    setError('');
+    try {
+      const lib = await import('../lib/templateDownload.js');
+      await (kind === 'pdf' ? lib.downloadTemplatePdf(template) : lib.downloadTemplateDocx(template));
+    } catch (err) {
+      setError(`The ${kind === 'pdf' ? 'PDF' : 'Word file'} could not be made: ${err.message}`);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {['pdf', 'docx'].map((kind) => (
+        <button
+          key={kind}
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => download(kind)}
+          aria-label={`Download ${template.title} as ${kind === 'pdf' ? 'PDF' : 'Word'}`}
+          className={`${secondaryButton} inline-flex items-center gap-1.5`}
+        >
+          <Download aria-hidden="true" className="h-4 w-4" />
+          {busy === kind ? 'Preparing…' : kind === 'pdf' ? 'PDF' : 'Word'}
+        </button>
+      ))}
+      {error && <p role="alert" className="basis-full text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+// What a template holds, numbered the way the printed form numbers it.
+function TemplateDetails({ template }) {
+  const m = templateModel(template);
+  return (
+    <details className="mt-2 text-sm">
+      <summary className="cursor-pointer font-semibold text-[#087f73]">Show what is in it</summary>
+      <div className="mt-3 space-y-4">
+        {m.categories.some((c) => c.causes.length) && (
+          <div>
+            <p className="font-semibold text-[#17322d]">Suggested root causes</p>
+            <div className="mt-1 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+              {m.categories.filter((c) => c.causes.length).map((cat) => (
+                <div key={cat.label}>
+                  <p className="text-xs font-semibold text-[#65857e]">{cat.label}</p>
+                  <ul className="text-[#2e4a44]">
+                    {cat.causes.map((c) => <li key={c.code}><span className="text-xs font-semibold text-[#4d6660]">{c.code}</span> {c.statement}</li>)}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <p className="font-semibold text-[#17322d]">Suggested objectives</p>
+          <ul className="mt-1 space-y-1 text-[#2e4a44]">
+            {m.objectives.map((o) => <li key={o.n}><span className="text-xs font-semibold text-[#4d6660]">O{o.n}</span> {o.statement}</li>)}
+          </ul>
+        </div>
+        <div>
+          <p className="font-semibold text-[#17322d]">Suggested activities</p>
+          <ul className="mt-1 space-y-1.5 text-[#2e4a44]">
+            {m.activities.map((a) => (
+              <li key={a.n}>
+                {a.title}
+                <span className="block text-xs text-[#65857e]">
+                  {[a.objective && `For ${a.objective}`, a.causes && `Fixes ${a.causes}`, a.output && `Output: ${a.output}`, a.often].filter(Boolean).join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+const reviewBadge = 'rounded-full bg-[#e8f0fb] px-2 py-0.5 text-xs font-semibold text-[#1d4f91]';
 
 function nextKey(objectives) {
   let n = objectives.length + 1;
@@ -47,6 +144,21 @@ function Editor({ api, template, onSaved, onCancel }) {
     set('objectives', content.objectives.map((o, i) => (i === index ? { ...o, [key]: value } : o)));
   const setActivity = (index, key, value) =>
     set('activities', content.activities.map((a, i) => (i === index ? { ...a, [key]: value } : a)));
+  const causes = content.causes || [];
+  const setCause = (index, key, value) =>
+    set('causes', causes.map((c, i) => (i === index ? { ...c, [key]: value } : c)));
+  const removeCause = (index) => {
+    const key = causes[index].key;
+    setContent((prev) => ({
+      ...prev,
+      causes: (prev.causes || []).filter((_, i) => i !== index),
+      activities: prev.activities.map((a) => ({ ...a, cause_keys: (a.cause_keys || []).filter((k) => k !== key) }))
+    }));
+  };
+  const toggleActivityCause = (index, key) => {
+    const current = content.activities[index].cause_keys || [];
+    setActivity(index, 'cause_keys', current.includes(key) ? current.filter((k) => k !== key) : [...current, key]);
+  };
   const removeObjective = (index) => {
     const key = content.objectives[index].key;
     setContent((prev) => ({
@@ -98,6 +210,31 @@ function Editor({ api, template, onSaved, onCancel }) {
       </label>
 
       <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold text-[#17322d]">Suggested root causes</legend>
+        <p className="text-xs text-[#65857e]">
+          Common reasons for this problem. Facilities keep, change or delete them; none are marked priority for them.
+        </p>
+        {causes.map((c, i) => (
+          <div key={c.key} className="grid gap-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4 sm:grid-cols-[220px_minmax(0,1fr)_auto] sm:items-end">
+            <label className={label}>Category
+              <select value={c.category} onChange={(e) => setCause(i, 'category', e.target.value)} className={field}>
+                {CAUSE_CATEGORIES.map((cat) => <option key={cat.value} value={cat.value}>{cat.label}</option>)}
+              </select>
+            </label>
+            <label className={label}>Cause {i + 1}
+              <input maxLength={500} value={c.statement} onChange={(e) => setCause(i, 'statement', e.target.value)} className={field} />
+            </label>
+            <button type="button" onClick={() => removeCause(i)} aria-label={`Remove cause ${i + 1}`} className="inline-flex items-center gap-1 pb-2 text-xs font-semibold text-[#8f2b1c] hover:underline">
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Remove
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => set('causes', [...causes, { key: nextCauseKey(causes), category: 'processes', statement: '' }])} className={`${secondaryButton} inline-flex items-center gap-1.5`}>
+          <Plus aria-hidden="true" className="h-4 w-4" /> Add cause
+        </button>
+      </fieldset>
+
+      <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-[#17322d]">Suggested objectives</legend>
         <p className="text-xs text-[#65857e]">Wording only. Facilities add their own baseline, target and date.</p>
         {content.objectives.map((o, i) => (
@@ -134,22 +271,48 @@ function Editor({ api, template, onSaved, onCancel }) {
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-[#17322d]">Suggested activities</legend>
         {content.activities.map((a, i) => (
-          <div key={i} className="grid gap-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end">
-            <label className={label}>Activity {i + 1}
-              <input maxLength={250} value={a.title} onChange={(e) => setActivity(i, 'title', e.target.value)} className={field} />
-            </label>
-            <label className={label}>For objective
-              <select value={a.objective_key || ''} onChange={(e) => setActivity(i, 'objective_key', e.target.value || null)} className={field}>
-                <option value="">Not linked</option>
-                {content.objectives.map((o, oi) => <option key={o.key} value={o.key}>Objective {oi + 1}</option>)}
-              </select>
-            </label>
-            <button type="button" onClick={() => set('activities', content.activities.filter((_, ai) => ai !== i))} aria-label={`Remove activity ${i + 1}`} className="inline-flex items-center gap-1 pb-2 text-xs font-semibold text-[#8f2b1c] hover:underline">
-              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Remove
-            </button>
+          <div key={i} className="space-y-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
+              <label className={label}>Activity {i + 1}
+                <input maxLength={250} value={a.title} onChange={(e) => setActivity(i, 'title', e.target.value)} className={field} />
+              </label>
+              <label className={label}>For objective
+                <select value={a.objective_key || ''} onChange={(e) => setActivity(i, 'objective_key', e.target.value || null)} className={field}>
+                  <option value="">Not linked</option>
+                  {content.objectives.map((o, oi) => <option key={o.key} value={o.key}>Objective {oi + 1}</option>)}
+                </select>
+              </label>
+              <button type="button" onClick={() => set('activities', content.activities.filter((_, ai) => ai !== i))} aria-label={`Remove activity ${i + 1}`} className="inline-flex items-center gap-1 pb-2 text-xs font-semibold text-[#8f2b1c] hover:underline">
+                <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Remove
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+              <label className={label}>Expected output
+                <input maxLength={500} value={a.expected_output || ''} onChange={(e) => setActivity(i, 'expected_output', e.target.value)} className={field} />
+              </label>
+              <label className={label}>How often
+                <select value={a.frequency || ''} onChange={(e) => setActivity(i, 'frequency', e.target.value || null)} className={field}>
+                  <option value="">Not set</option>
+                  {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+              </label>
+            </div>
+            {causes.length > 0 && (
+              <fieldset>
+                <legend className="text-xs font-semibold text-[#2e4a44]">Causes it fixes</legend>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {causes.map((c, ci) => (
+                    <label key={c.key} className="flex items-center gap-1.5 rounded-md border border-[#dde7e4] bg-white px-2 py-1 text-xs">
+                      <input type="checkbox" checked={(a.cause_keys || []).includes(c.key)} onChange={() => toggleActivityCause(i, c.key)} className="accent-[#087f73]" />
+                      {ci + 1}. {c.statement.length > 50 ? `${c.statement.slice(0, 50)}…` : c.statement || '(empty)'}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
           </div>
         ))}
-        <button type="button" onClick={() => set('activities', [...content.activities, { title: '', description: '', objective_key: content.objectives[0]?.key || null }])} className={`${secondaryButton} inline-flex items-center gap-1.5`}>
+        <button type="button" onClick={() => set('activities', [...content.activities, { title: '', description: '', objective_key: content.objectives[0]?.key || null, cause_keys: [], expected_output: '', frequency: null }])} className={`${secondaryButton} inline-flex items-center gap-1.5`}>
           <Plus aria-hidden="true" className="h-4 w-4" /> Add activity
         </button>
       </fieldset>
@@ -188,10 +351,11 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-semibold text-[#17322d]">{template.title}</p>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.text}</span>
+            {template.needs_review && <span className={reviewBadge}>Needs CQI Coordinator review</span>}
           </div>
           {template.content?.summary && <p className="mt-1 text-sm text-[#4d6660]">{template.content.summary}</p>}
           <p className="mt-1 text-xs text-[#65857e]">
-            {template.counts.objectives} objective{template.counts.objectives === 1 ? '' : 's'} · {template.counts.activities} activit{template.counts.activities === 1 ? 'y' : 'ies'} · used by {template.plans_count} plan{template.plans_count === 1 ? '' : 's'}
+            {template.counts.causes} suggested cause{template.counts.causes === 1 ? '' : 's'} · {template.counts.objectives} objective{template.counts.objectives === 1 ? '' : 's'} · {template.counts.activities} activit{template.counts.activities === 1 ? 'y' : 'ies'} · used by {template.plans_count} plan{template.plans_count === 1 ? '' : 's'}
             {template.last_published_at ? ` · last published ${formatDate(template.last_published_at)}` : ''}
           </p>
           {template.draft && template.is_active && template.publish_problems.length > 0 && (
@@ -199,6 +363,7 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
               {template.publish_problems.map((p) => <li key={p}>{p}</li>)}
             </ul>
           )}
+          <TemplateDetails template={template} />
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={disabled || busy} onClick={onEdit} className={secondaryButton}>Edit</button>
@@ -220,15 +385,81 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
           >
             {template.is_active ? 'Switch off' : 'Switch on'}
           </button>
+          <button
+            type="button"
+            disabled={disabled || busy}
+            onClick={() => run(`/cqi/templates/${template.id}`, 'PATCH', { needs_review: !template.needs_review }, template.needs_review ? 'Marked as checked by the CQI Coordinator.' : 'Marked as needing the CQI Coordinator\'s review.')}
+            className={secondaryButton}
+          >
+            {template.needs_review ? 'Mark as reviewed' : 'Ask for review'}
+          </button>
         </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#edf2f0] pt-3">
+        <span className="text-xs font-semibold text-[#65857e]">Printable form{template.draft ? ' (this draft)' : ''}:</span>
+        <DownloadButtons template={template} />
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     </li>
   );
 }
 
-export default function Templates({ token, onSessionExpired }) {
+// Everyone else: the published templates, read-only, to print and use on visits.
+function TemplateLibrary({ api }) {
+  const [templates, setTemplates] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api('/cqi/templates')
+      .then((data) => { if (active) setTemplates(data); })
+      .catch((err) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [api]);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-2xl font-bold text-[#17322d]">CQI Templates</h2>
+        <p className="text-sm text-[#65857e]">
+          Standard starting points for CQI plans. Download a template as a printable form to fill in with the facility team, for example
+          on a supervisory visit, then enter the plan in the system.
+        </p>
+      </div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {templates === null && !error && <p role="status" className="text-sm text-[#65857e]">Loading templates…</p>}
+      {templates?.length === 0 && <p className="text-sm text-[#65857e]">No templates are published yet.</p>}
+      <ul className="space-y-3">
+        {(templates || []).map((t) => (
+          <li key={t.id} className="rounded-xl border border-[#dde7e4] bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-[#17322d]">{t.title}</p>
+                  {t.needs_review && <span className={reviewBadge}>Suggested causes not yet reviewed</span>}
+                </div>
+                {t.content?.summary && <p className="mt-1 text-sm text-[#4d6660]">{t.content.summary}</p>}
+                <p className="mt-1 text-xs text-[#65857e]">
+                  {t.counts.causes} suggested causes · {t.counts.objectives} objectives · {t.counts.activities} activities · version {t.version_no}
+                </p>
+                <TemplateDetails template={t} />
+              </div>
+              <DownloadButtons template={t} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export default function Templates({ token, onSessionExpired, isSuperAdmin = true }) {
   const api = useApi(token, onSessionExpired);
+  if (!isSuperAdmin) return <TemplateLibrary api={api} />;
+  return <ManageTemplates api={api} />;
+}
+
+function ManageTemplates({ api }) {
   const [templates, setTemplates] = useState(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');

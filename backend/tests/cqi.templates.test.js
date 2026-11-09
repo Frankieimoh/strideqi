@@ -55,6 +55,27 @@ test('plan rows copy wording and links but no facility facts', () => {
 });
 
 test('counts', () => {
-  assert.deepEqual(templateCounts(content), { objectives: 2, activities: 3 });
-  assert.deepEqual(templateCounts('not content'), { objectives: 0, activities: 0 });
+  assert.deepEqual(templateCounts(content), { causes: 0, objectives: 2, activities: 3 });
+  assert.deepEqual(templateCounts('not content'), { causes: 0, objectives: 0, activities: 0 });
+});
+
+test('template causes: activities must point to causes that exist, and copy to plan rows', () => {
+  const withCauses = {
+    ...content,
+    causes: [{ key: 'c1', category: 'processes', statement: 'Due list not printed' }],
+    activities: content.activities.map((a, i) => ({ ...a, cause_keys: i === 0 ? ['c1'] : [], expected_output: 'Output', frequency: 'weekly' }))
+  };
+  const rows = planRowsFromTemplate(withCauses);
+  assert.deepEqual(rows.causes, [{ key: 'c1', category: 'processes', statement: 'Due list not printed' }]);
+  assert.deepEqual(rows.activities[0].cause_keys, ['c1']);
+  assert.equal(rows.activities[0].frequency, 'weekly');
+  assert.equal(templateCounts(withCauses).causes, 1);
+
+  const broken = { ...withCauses, activities: [{ ...withCauses.activities[0], cause_keys: ['c9'] }] };
+  const parsed = templateContentSchema.safeParse(broken);
+  assert.equal(parsed.success, false);
+  assert.match(JSON.stringify(parsed.error.issues), /points to cause \\"c9\\"/);
+
+  const badCategory = { ...withCauses, causes: [{ key: 'c1', category: 'weather', statement: 'Rain' }] };
+  assert.equal(templateContentSchema.safeParse(badCategory).success, false);
 });

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, FilePlus2, LayoutTemplate } from 'lucide-react';
 import { useApi } from '../lib/api.js';
+import { CAUSE_CATEGORIES, GAP_SOURCES } from '../lib/rootCauses.js';
 
 const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
@@ -40,12 +41,24 @@ function ChoiceCard({ selected, onSelect, eyebrow, title, text, icon: Icon }) {
 }
 
 function TemplatePreview({ template }) {
-  const { objectives = [], activities = [] } = template.content || {};
+  const { causes = [], objectives = [], activities = [] } = template.content || {};
   return (
     <details className="rounded-xl border border-[#dde7e4] bg-white p-4 text-sm">
       <summary className="cursor-pointer font-semibold text-[#087f73]">
-        What the template adds: {plural(objectives.length, 'objective', 'objectives')} and {plural(activities.length, 'activity', 'activities')}
+        What the template adds: {causes.length ? `${plural(causes.length, 'suggested cause', 'suggested causes')}, ` : ''}
+        {plural(objectives.length, 'objective', 'objectives')} and {plural(activities.length, 'activity', 'activities')}
       </summary>
+      {causes.length > 0 && (
+        <div className="mt-3">
+          <p className="font-semibold text-[#17322d]">Suggested root causes</p>
+          <ul className="mt-1 grid gap-x-6 gap-y-1 text-[#2e4a44] sm:grid-cols-2">
+            {CAUSE_CATEGORIES.flatMap((cat) => causes.filter((c) => c.category === cat.value).map((c) => (
+              <li key={c.key}><span className="text-xs text-[#65857e]">{cat.label}:</span> {c.statement}</li>
+            )))}
+          </ul>
+          <p className="mt-1 text-xs text-[#65857e]">Keep, change or delete them with your team, then tick the priority ones.</p>
+        </div>
+      )}
       <ol className="mt-3 space-y-3">
         {objectives.map((o, i) => (
           <li key={o.key}>
@@ -71,7 +84,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
   const [templates, setTemplates] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [choice, setChoice] = useState(null); // template version id, or 'custom'
-  const [form, setForm] = useState({ facility_id: '', title: '', description: '' });
+  const [form, setForm] = useState({ facility_id: '', title: '', description: '', gap_source: '', gap_source_note: '' });
   const [titleTouched, setTitleTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -112,7 +125,9 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           facility_id: form.facility_id,
           template_version_id: template ? template.version_id : null,
           title: form.title.trim(),
-          description: form.description.trim() || null
+          description: form.description.trim() || null,
+          gap_source: form.gap_source || null,
+          gap_source_note: form.gap_source === 'other' ? form.gap_source_note.trim() || null : null
         })
       });
       navigate(`/plans/${encodeURIComponent(created.reference_no)}/overview`, { replace: true });
@@ -149,7 +164,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           <p className="text-xs font-semibold uppercase tracking-wide text-[#087f73]">Step 1 of 2</p>
           <h3 id="start-title" className="text-lg font-semibold text-[#17322d]">How do you want to start?</h3>
           <p className="text-sm text-[#65857e]">
-            A standard template fills in the problem area, suggested SMART objectives and common activities. You can change all of it
+            A standard template fills in the problem area, suggested root causes, SMART objectives and common activities. You can change all of it
             before you submit. A custom plan starts empty.
           </p>
         </div>
@@ -220,6 +235,21 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
             </span>
             <textarea rows={4} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} className={field} />
           </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className={label}>
+              How was this gap found?
+              <select value={form.gap_source} onChange={(e) => setForm((p) => ({ ...p, gap_source: e.target.value }))} className={field}>
+                <option value="">Choose one (you can also do this later)</option>
+                {GAP_SOURCES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+              </select>
+            </label>
+            {form.gap_source === 'other' && (
+              <label className={label}>
+                Say how
+                <input maxLength={300} value={form.gap_source_note} onChange={(e) => setForm((p) => ({ ...p, gap_source_note: e.target.value }))} className={field} />
+              </label>
+            )}
+          </div>
           <p className="rounded-lg bg-[#f7faf9] p-3 text-xs text-[#4d6660]">
             A reference such as CQI-AK-2026-00012 is given when you save. It never changes, even when the plan is revised.
           </p>

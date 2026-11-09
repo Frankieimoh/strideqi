@@ -1,4 +1,5 @@
 import { smartReview } from './smart.js';
+import { causeCodes, CATEGORY_LABELS } from './rootCauses.js';
 
 // Database numerics arrive as strings; smartReview expects numbers.
 const toNumber = (value) => (value === null || value === undefined || value === '' ? null : Number(value));
@@ -43,9 +44,10 @@ export const MIN_PROBLEM_STATEMENT = 20;
 /**
  * The checks a plan must pass before the Focal Person can submit it.
  * Objectives must be in the same order the objectives endpoint returns them,
- * so "Objective 2" means the same thing on every screen.
+ * so "Objective 2" means the same thing on every screen; causes likewise, so
+ * "RC3" matches the Root Causes tab. Actions carry root_cause_ids.
  */
-export function planChecklist(plan, objectives = [], actions = []) {
+export function planChecklist(plan, objectives = [], actions = [], causes = []) {
   const labelFor = new Map(objectives.map((o, index) => [String(o.id), `Objective ${index + 1}`]));
 
   const smartIssues = objectives.flatMap((o) => {
@@ -63,10 +65,20 @@ export function planChecklist(plan, objectives = [], actions = []) {
 
   const activityIssues = actions.flatMap((a) => {
     const gaps = [];
-    if (!a.assigned_to) gaps.push('an owner');
+    if (!a.assigned_to) gaps.push('a responsible person');
     if (!a.due_date) gaps.push('a due date');
-    return gaps.length ? [`"${a.title}": add ${gaps.join(' and ')}`] : [];
+    if (!(a.expected_output || '').trim()) gaps.push('an expected output');
+    if (!gaps.length) return [];
+    const list = gaps.length > 1 ? `${gaps.slice(0, -1).join(', ')} and ${gaps.at(-1)}` : gaps[0];
+    return [`"${a.title}": add ${list}`];
   });
+
+  const codes = causeCodes(causes);
+  const priority = causes.filter((c) => c.is_priority);
+  const addressed = new Set(actions.flatMap((a) => (a.root_cause_ids || []).map(String)));
+  const unaddressed = priority
+    .filter((c) => !addressed.has(String(c.id)))
+    .map((c) => `${codes.get(String(c.id))} ${c.statement} has no activity`);
 
   const checks = [
     {
@@ -75,6 +87,23 @@ export function planChecklist(plan, objectives = [], actions = []) {
       issues: (plan?.description || '').trim().length >= MIN_PROBLEM_STATEMENT
         ? []
         : ['Describe the gap: which clients, how big, and since when']
+    },
+    {
+      key: 'gap_source',
+      label: 'How the gap was found chosen',
+      issues: plan?.gap_source ? [] : ['Choose how the gap was found']
+    },
+    {
+      key: 'has_priority_cause',
+      label: 'At least one priority root cause',
+      issues: priority.length
+        ? []
+        : [causes.length ? 'Tick Priority on the causes your team will work on' : 'List the root causes on the Root Causes tab']
+    },
+    {
+      key: 'causes_have_activities',
+      label: 'Every priority root cause has an activity',
+      issues: unaddressed
     },
     {
       key: 'has_objective',
@@ -87,7 +116,11 @@ export function planChecklist(plan, objectives = [], actions = []) {
       label: 'Every objective has an activity',
       issues: actions.length || !objectives.length ? unlinkedObjectives : ['Add at least one activity']
     },
-    { key: 'activities_complete', label: 'Every activity has an owner and due date', issues: activityIssues }
+    {
+      key: 'activities_complete',
+      label: 'Every activity has a responsible person, due date and expected output',
+      issues: activityIssues
+    }
   ].map((check) => ({ ...check, ok: check.issues.length === 0 }));
 
   const passed = checks.filter((check) => check.ok).length;
@@ -135,6 +168,24 @@ export function compareVersions(previous, current) {
   });
   for (const old of before.values()) changes.push(`Objective removed: "${old.statement}".`);
 
+  // Root causes (versions submitted before root causes existed have none).
+  const oldCauses = new Map((previous.root_causes || []).map((c) => [String(c.id), c]));
+  for (const cause of current.root_causes || []) {
+    const old = oldCauses.get(String(cause.id));
+    const where = CATEGORY_LABELS[cause.category] ?? cause.category;
+    if (!old) {
+      changes.push(`Root cause added under ${where}: "${cause.statement}"${cause.is_priority ? ' (priority)' : ''}.`);
+      continue;
+    }
+    if (old.statement !== cause.statement) changes.push(`Root cause "${old.statement}" reworded to "${cause.statement}".`);
+    if (old.category !== cause.category) changes.push(`Root cause "${cause.statement}" moved to ${where}.`);
+    if (Boolean(old.is_priority) !== Boolean(cause.is_priority)) {
+      changes.push(`Root cause "${cause.statement}" ${cause.is_priority ? 'marked as priority' : 'no longer a priority'}.`);
+    }
+    oldCauses.delete(String(cause.id));
+  }
+  for (const old of oldCauses.values()) changes.push(`Root cause removed: "${old.statement}".`);
+
   const oldActions = new Map((previous.actions || []).map((a) => [String(a.id), a]));
   for (const a of current.actions || []) {
     const old = oldActions.get(String(a.id));
@@ -150,6 +201,14 @@ export function compareVersions(previous, current) {
       changes.push(`Activity "${a.title}": due date ${old.due_date ? 'changed' : 'added'} (now ${show(dateText(a.due_date))}).`);
     }
     if (show(old.objective_id) !== show(a.objective_id)) changes.push(`Activity "${a.title}" linked to a different objective.`);
+    if ((old.expected_output || '') !== (a.expected_output || '')) {
+      changes.push(`Activity "${a.title}": expected output ${old.expected_output ? 'changed' : 'added'}.`);
+    }
+    if (previous.root_causes && current.root_causes) {
+      const before = [...(old.root_cause_ids || [])].map(String).sort().join(',');
+      const after = [...(a.root_cause_ids || [])].map(String).sort().join(',');
+      if (before !== after) changes.push(`Activity "${a.title}" now addresses different root causes.`);
+    }
     oldActions.delete(String(a.id));
   }
   for (const old of oldActions.values()) changes.push(`Activity "${old.title}" removed.`);

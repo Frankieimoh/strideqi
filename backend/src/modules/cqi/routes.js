@@ -14,6 +14,13 @@ import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
 import { planRowsFromTemplate } from './templates.js';
+import {
+  CAUSE_CATEGORIES,
+  FREQUENCIES,
+  GAP_SOURCES,
+  causeCodes,
+  repeatsProblem
+} from './rootCauses.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -56,7 +63,23 @@ const actionSchema = z.object({
   objective_id: uuid.nullable().optional(),
   assigned_to: uuid.nullable().optional(),
   due_date: dateField.nullable().optional(),
-  status: z.enum(actionStatuses).default('pending')
+  status: z.enum(actionStatuses).default('pending'),
+  expected_output: z.string().trim().max(500).nullable().optional(),
+  frequency: z.enum(FREQUENCIES).nullable().optional(),
+  // The root causes this activity addresses. Left out = keep the current links.
+  root_cause_ids: z.array(uuid).max(40).optional()
+});
+
+const gapSourceFields = {
+  gap_source: z.enum(GAP_SOURCES).nullable().optional(),
+  gap_source_note: z.string().trim().max(300).nullable().optional()
+};
+
+const rootCauseSchema = z.object({
+  category: z.enum(CAUSE_CATEGORIES),
+  statement: z.string().trim().min(3).max(500),
+  gap_note: z.string().trim().max(1000).nullable().optional(),
+  is_priority: z.boolean().optional().default(false)
 });
 
 const progressSchema = z.object({
@@ -144,6 +167,13 @@ async function checkPlanAccess(req, res, plan, write = false) {
   }
 
   if (write) {
+    if (plan.is_example) {
+      res.status(403).json({
+        error: 'This is the training example plan. It cannot be changed.'
+      });
+      return false;
+    }
+
     const roles = await rolesFor(req.user.id);
 
     const isFacilityFocal = roles.some(
@@ -193,7 +223,8 @@ async function getAction(actionId, client = pool, forUpdate = false) {
     `SELECT
        a.*,
        p.facility_id,
-       p.approval_status
+       p.approval_status,
+       p.is_example
      FROM action_plans a
      JOIN cqi_plans p ON p.id = a.plan_id
      WHERE a.id = $1
@@ -202,6 +233,28 @@ async function getAction(actionId, client = pool, forUpdate = false) {
   );
 
   return result.rows[0] || null;
+}
+
+// The plan's causes, with the given ids checked to belong to it.
+async function causesBelongToPlan(ids, planId, client = pool) {
+  if (!ids?.length) return true;
+  const unique = [...new Set(ids)];
+  const r = await client.query(
+    `SELECT count(*)::int AS n FROM cqi_root_causes WHERE plan_id = $1 AND id = ANY($2::uuid[])`,
+    [planId, unique]
+  );
+  return r.rows[0].n === unique.length;
+}
+
+async function setActionCauses(client, actionId, planId, ids) {
+  await client.query('DELETE FROM action_root_causes WHERE action_plan_id = $1', [actionId]);
+  const unique = [...new Set(ids || [])];
+  if (!unique.length) return;
+  await client.query(
+    `INSERT INTO action_root_causes (action_plan_id, root_cause_id, plan_id)
+     SELECT $1, unnest($2::uuid[]), $3`,
+    [actionId, unique, planId]
+  );
 }
 
 async function getActionUpdates(actionId) {
@@ -304,6 +357,11 @@ router.post('/plans/:id/smart-ai', asyncRoute(async (req, res) => {
 // shared/permissions.js: plan viewers see their scope, and a GON
 // Administrator sees plans waiting at the GON step in their state.
 router.get('/plans', asyncRoute(async (req, res) => {
+  // ?reference=CQI-AK-2026-00012 returns just that plan, and is how the
+  // training example plan (left out of the normal list) is opened.
+  const reference = typeof req.query.reference === 'string' && req.query.reference.length <= 40
+    ? req.query.reference
+    : null;
   // Each plan comes with what the Plans list needs to say where it is now:
   // its location, current review stage and how long it has waited there,
   // activity counts, accepted progress, reports waiting for validation and
@@ -377,14 +435,33 @@ router.get('/plans', asyncRoute(async (req, res) => {
        ORDER BY pa.created_at DESC
        LIMIT 1
      ) ret ON true
-     WHERE ${PLAN_VIEW_SQL}
-        OR ${GON_REVIEW_SQL}
+     WHERE (
+         $2::text IS NULL
+         AND NOT p.is_example
+         AND (${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+       )
+       OR (
+         p.reference_no = $2::text
+         AND (p.is_example OR ${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+       )
      ORDER BY p.created_at DESC
      LIMIT 500`,
-    [req.user.id]
+    [req.user.id, reference]
   );
 
   return res.json(rows);
+}));
+
+// =====================================================
+// THE TRAINING EXAMPLE PLAN
+// =====================================================
+
+router.get('/example-plan', asyncRoute(async (_req, res) => {
+  const r = await pool.query(
+    'SELECT id, reference_no, title FROM cqi_plans WHERE is_example LIMIT 1'
+  );
+  if (!r.rowCount) return res.status(404).json({ error: 'The example plan is not set up yet.' });
+  return res.json(r.rows[0]);
 }));
 
 // =====================================================
@@ -417,7 +494,8 @@ router.post('/plans', asyncRoute(async (req, res) => {
     program_id: uuid.nullable().optional(),
     template_version_id: uuid.nullable().optional(),
     title: z.string().min(3).max(250),
-    description: z.string().nullable().optional()
+    description: z.string().nullable().optional(),
+    ...gapSourceFields
   }).safeParse(req.body);
 
   if (!p.success) {
@@ -473,9 +551,11 @@ router.post('/plans', asyncRoute(async (req, res) => {
          template_version_id,
          title,
          description,
-         created_by
+         created_by,
+         gap_source,
+         gap_source_note
        )
-       VALUES ($1, $2, $3, $4, $5, $6)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
       [
         p.data.facility_id,
@@ -483,17 +563,32 @@ router.post('/plans', asyncRoute(async (req, res) => {
         p.data.template_version_id ?? null,
         p.data.title,
         p.data.description ?? null,
-        req.user.id
+        req.user.id,
+        p.data.gap_source ?? null,
+        p.data.gap_source === 'other' ? (p.data.gap_source_note || null) : null
       ]
     );
 
     const plan = r.rows[0];
-    const copied = { objectives: 0, activities: 0 };
+    const copied = { causes: 0, objectives: 0, activities: 0 };
 
-    // Copy the template's suggested objectives and activities as editable
-    // drafts. Baselines, targets, dates and owners are left for the facility.
+    // Copy the template's suggested causes, objectives and activities as
+    // editable drafts. Causes start unticked; baselines, targets, dates and
+    // owners are left for the facility.
     if (template) {
       const objectiveIds = new Map();
+      const causeIds = new Map();
+
+      for (const [index, cause] of template.causes.entries()) {
+        const row = await c.query(
+          `INSERT INTO cqi_root_causes (plan_id, category, statement, position, created_by)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id`,
+          [plan.id, cause.category, cause.statement, index + 1, req.user.id]
+        );
+        causeIds.set(cause.key, row.rows[0].id);
+        copied.causes += 1;
+      }
 
       for (const o of template.objectives) {
         const row = await c.query(
@@ -507,10 +602,24 @@ router.post('/plans', asyncRoute(async (req, res) => {
       }
 
       for (const a of template.activities) {
-        await c.query(
-          `INSERT INTO action_plans (plan_id, objective_id, title, description)
-           VALUES ($1, $2, $3, $4)`,
-          [plan.id, a.objective_key ? objectiveIds.get(a.objective_key) ?? null : null, a.title, a.description]
+        const row = await c.query(
+          `INSERT INTO action_plans (plan_id, objective_id, title, description, expected_output, frequency)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id`,
+          [
+            plan.id,
+            a.objective_key ? objectiveIds.get(a.objective_key) ?? null : null,
+            a.title,
+            a.description,
+            a.expected_output,
+            a.frequency
+          ]
+        );
+        await setActionCauses(
+          c,
+          row.rows[0].id,
+          plan.id,
+          a.cause_keys.map((key) => causeIds.get(key)).filter(Boolean)
         );
         copied.activities += 1;
       }
@@ -538,7 +647,8 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
 
   const p = z.object({
     title: z.string().min(3).max(250),
-    description: z.string().nullable().optional()
+    description: z.string().nullable().optional(),
+    ...gapSourceFields
   }).safeParse(req.body);
 
   if (!p.success) {
@@ -551,10 +661,19 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
     return;
   }
 
+  // How the gap was found is only changed when it is sent.
+  const sendsGapSource = Object.hasOwn(p.data, 'gap_source');
+  const gapSource = sendsGapSource ? p.data.gap_source ?? null : plan.gap_source;
+  const gapNote = gapSource === 'other'
+    ? (sendsGapSource ? p.data.gap_source_note || null : plan.gap_source_note)
+    : null;
+
   const r = await pool.query(
     `UPDATE cqi_plans
      SET title = $1,
          description = $2,
+         gap_source = $4,
+         gap_source_note = $5,
          updated_at = now()
      WHERE id = $3
        AND approval_status IN ('draft', 'revision_required')
@@ -562,7 +681,9 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
     [
       p.data.title,
       p.data.description ?? null,
-      plan.id
+      plan.id,
+      gapSource,
+      gapNote
     ]
   );
 
@@ -573,6 +694,152 @@ router.put('/plans/:id', asyncRoute(async (req, res) => {
   }
 
   return res.json(r.rows[0]);
+}));
+
+// =====================================================
+// ROOT CAUSES (fishbone, requirements section 10.2)
+// =====================================================
+
+async function listRootCauses(planId, problem, client = pool) {
+  const r = await client.query(
+    `SELECT rc.id, rc.plan_id, rc.category, rc.statement, rc.gap_note,
+            rc.is_priority, rc.position, rc.created_at, rc.updated_at,
+            coalesce(
+              (SELECT array_agg(arc.action_plan_id ORDER BY a.created_at, a.id)
+               FROM action_root_causes arc
+               JOIN action_plans a ON a.id = arc.action_plan_id
+               WHERE arc.root_cause_id = rc.id),
+              '{}'
+            ) AS action_ids
+     FROM cqi_root_causes rc
+     WHERE rc.plan_id = $1
+     ORDER BY rc.position, rc.created_at, rc.id`,
+    [planId]
+  );
+  const codes = causeCodes(r.rows);
+  return r.rows.map((row) => ({
+    ...row,
+    code: codes.get(String(row.id)),
+    repeats_problem: repeatsProblem(row.statement, problem)
+  }));
+}
+
+async function getRootCause(id, client = pool) {
+  const r = await client.query('SELECT * FROM cqi_root_causes WHERE id = $1', [id]);
+  return r.rows[0] || null;
+}
+
+router.get('/plans/:id/root-causes', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+  const plan = await getPlan(req.params.id);
+  if (!await checkPlanAccess(req, res, plan)) return;
+  return res.json(await listRootCauses(plan.id, plan.description));
+}));
+
+router.post('/plans/:id/root-causes', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+  const p = rootCauseSchema.safeParse(req.body);
+  if (!p.success) return res.status(400).json(p.error.flatten());
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const plan = await getPlan(req.params.id, c, true);
+    if (!await checkPlanAccess(req, res, plan, true)) {
+      await c.query('ROLLBACK');
+      return;
+    }
+    const r = await c.query(
+      `INSERT INTO cqi_root_causes (plan_id, category, statement, gap_note, is_priority, position, created_by)
+       VALUES ($1, $2, $3, $4, $5,
+         (SELECT coalesce(max(position), 0) + 1 FROM cqi_root_causes WHERE plan_id = $1), $6)
+       RETURNING id`,
+      [plan.id, p.data.category, p.data.statement, p.data.gap_note || null, p.data.is_priority, req.user.id]
+    );
+    await c.query('UPDATE cqi_plans SET updated_at = now() WHERE id = $1', [plan.id]);
+    await c.query('COMMIT');
+    const causes = await listRootCauses(plan.id, plan.description);
+    return res.status(201).json({
+      message: 'Root cause added.',
+      cause: causes.find((cause) => cause.id === r.rows[0].id)
+    });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
+
+router.put('/root-causes/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+  const p = rootCauseSchema.safeParse(req.body);
+  if (!p.success) return res.status(400).json(p.error.flatten());
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const existing = await getRootCause(req.params.id, c);
+    if (!existing) {
+      await c.query('ROLLBACK');
+      return res.sendStatus(404);
+    }
+    const plan = await getPlan(existing.plan_id, c, true);
+    if (!await checkPlanAccess(req, res, plan, true)) {
+      await c.query('ROLLBACK');
+      return;
+    }
+    await c.query(
+      `UPDATE cqi_root_causes
+       SET category = $2, statement = $3, gap_note = $4, is_priority = $5, updated_at = now()
+       WHERE id = $1`,
+      [existing.id, p.data.category, p.data.statement, p.data.gap_note || null, p.data.is_priority]
+    );
+    await c.query('UPDATE cqi_plans SET updated_at = now() WHERE id = $1', [plan.id]);
+    await c.query('COMMIT');
+    const causes = await listRootCauses(plan.id, plan.description);
+    return res.json({ message: 'Root cause saved.', cause: causes.find((cause) => cause.id === existing.id) });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
+
+// Deleting a cause also removes its links to activities; the activities stay.
+router.delete('/root-causes/:id', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const existing = await getRootCause(req.params.id, c);
+    if (!existing) {
+      await c.query('ROLLBACK');
+      return res.sendStatus(404);
+    }
+    const plan = await getPlan(existing.plan_id, c, true);
+    if (!await checkPlanAccess(req, res, plan, true)) {
+      await c.query('ROLLBACK');
+      return;
+    }
+    const links = await c.query('SELECT count(*)::int AS n FROM action_root_causes WHERE root_cause_id = $1', [existing.id]);
+    await c.query('DELETE FROM cqi_root_causes WHERE id = $1', [existing.id]);
+    await c.query('UPDATE cqi_plans SET updated_at = now() WHERE id = $1', [plan.id]);
+    await c.query(
+      `INSERT INTO audit_logs (actor_id, event_code, entity_type, entity_id, metadata)
+       VALUES ($1, 'cqi.root_cause.deleted', 'cqi_plan', $2, $3::jsonb)`,
+      [req.user.id, plan.id, JSON.stringify({ statement: existing.statement, linked_activities: links.rows[0].n })]
+    );
+    await c.query('COMMIT');
+    return res.json({ message: 'Root cause deleted.' });
+  } catch (err) {
+    await c.query('ROLLBACK');
+    throw err;
+  } finally {
+    c.release();
+  }
 }));
 
 // =====================================================
@@ -861,6 +1128,15 @@ router.get(
            AS due_date,
          a.status,
          a.created_at,
+         a.expected_output,
+         a.frequency,
+         coalesce(
+           (SELECT array_agg(arc.root_cause_id ORDER BY rc.position, rc.created_at)
+            FROM action_root_causes arc
+            JOIN cqi_root_causes rc ON rc.id = arc.root_cause_id
+            WHERE arc.action_plan_id = a.id),
+           '{}'
+         ) AS root_cause_ids,
          o.statement AS objective_statement,
          latest.progress_percent,
          latest.notes AS latest_progress_notes,
@@ -973,6 +1249,11 @@ router.post(
         });
       }
 
+      if (!await causesBelongToPlan(a.root_cause_ids, plan.id, c)) {
+        await c.query('ROLLBACK');
+        return res.status(400).json({ error: 'One of the selected root causes does not belong to this CQI plan.' });
+      }
+
       const r = await c.query(
         `INSERT INTO action_plans
          (
@@ -982,9 +1263,11 @@ router.post(
            description,
            assigned_to,
            due_date,
-           status
+           status,
+           expected_output,
+           frequency
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *,
            to_char(due_date, 'YYYY-MM-DD')
              AS due_date`,
@@ -995,9 +1278,13 @@ router.post(
           a.description ?? null,
           a.assigned_to ?? null,
           a.due_date ?? null,
-          a.status
+          a.status,
+          a.expected_output || null,
+          a.frequency ?? null
         ]
       );
+
+      await setActionCauses(c, r.rows[0].id, plan.id, a.root_cause_ids);
 
       await c.query('COMMIT');
 
@@ -1083,6 +1370,12 @@ router.put(
         });
       }
 
+      if (!await causesBelongToPlan(a.root_cause_ids, plan.id, c)) {
+        await c.query('ROLLBACK');
+        return res.status(400).json({ error: 'One of the selected root causes does not belong to this CQI plan.' });
+      }
+
+      // Expected output and how often are kept when an older screen leaves them out.
       const r = await c.query(
         `UPDATE action_plans
          SET
@@ -1091,7 +1384,9 @@ router.put(
            description = $3,
            assigned_to = $4,
            due_date = $5,
-           status = $6
+           status = $6,
+           expected_output = CASE WHEN $9 THEN $10 ELSE expected_output END,
+           frequency = CASE WHEN $11 THEN $12 ELSE frequency END
          WHERE id = $7
            AND plan_id = $8
          RETURNING *,
@@ -1105,13 +1400,21 @@ router.put(
           a.due_date ?? null,
           a.status,
           req.params.id,
-          plan.id
+          plan.id,
+          Object.hasOwn(a, 'expected_output'),
+          a.expected_output || null,
+          Object.hasOwn(a, 'frequency'),
+          a.frequency ?? null
         ]
       );
 
       if (!r.rowCount) {
         await c.query('ROLLBACK');
         return res.sendStatus(404);
+      }
+
+      if (a.root_cause_ids) {
+        await setActionCauses(c, req.params.id, plan.id, a.root_cause_ids);
       }
 
       await c.query('COMMIT');

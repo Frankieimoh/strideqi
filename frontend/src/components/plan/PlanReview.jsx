@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { STAGE_LABELS } from '../../lib/planStatus.js';
+import { CATEGORY_LABEL } from '../../lib/rootCauses.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const formatDate = (value) =>
@@ -28,8 +30,58 @@ function nextReviewerText(stage, steps) {
   return next ? `Approve and send to ${STAGE_LABELS[next.role_code] ?? 'the next reviewer'}` : 'Give final approval';
 }
 
-function DecisionPanel({ approval, onDecide }) {
+// Each priority cause with the activities linked to it: the reviewer's main
+// question is whether the activities fix the real causes.
+function CauseCoverage({ causes, actions, causesPath }) {
+  const priority = causes.filter((c) => c.is_priority);
+  const others = causes.length - priority.length;
+  const activitiesFor = (cause) => actions.filter((a) => (a.root_cause_ids || []).map(String).includes(String(cause.id)));
+
+  return (
+    <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+      <h3 className="font-semibold text-[#17322d]">Do the activities fix the real causes?</h3>
+      <p className="text-sm text-[#65857e]">
+        Each priority cause and the activities linked to it. <Link to={causesPath} className="font-semibold text-[#087f73] hover:underline">See the full fishbone</Link>.
+      </p>
+      {priority.length ? (
+        <div className="mt-3 overflow-x-auto rounded-lg border border-[#edf2f0]">
+          <table className="w-full min-w-[560px] text-sm">
+            <thead>
+              <tr className="bg-[#f4f8f7] text-left text-xs text-[#4d6660]">
+                <th scope="col" className="px-3 py-2 font-semibold">Priority cause</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Category</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Activities</th>
+              </tr>
+            </thead>
+            <tbody>
+              {priority.map((cause) => {
+                const list = activitiesFor(cause);
+                return (
+                  <tr key={cause.id} className="border-t border-[#edf2f0] align-top">
+                    <td className="px-3 py-2.5"><strong className="text-[#4d6660]">{cause.code}</strong> {cause.statement}</td>
+                    <td className="px-3 py-2.5 text-xs text-[#4d6660]">{CATEGORY_LABEL[cause.category]}</td>
+                    <td className="px-3 py-2.5">
+                      {list.length
+                        ? <ul className="space-y-0.5">{list.map((a) => <li key={a.id}>{a.title}</li>)}</ul>
+                        : <span className="font-semibold text-[#8a4b08]">No activity. Consider returning the plan.</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-[#8a4b08]">No priority causes recorded{causes.length ? '' : ' (this plan was written before root causes were added)'}.</p>
+      )}
+      {others > 0 && <p className="mt-2 text-xs text-[#65857e]">{others} other {others === 1 ? 'cause was' : 'causes were'} listed but not chosen as priority.</p>}
+    </section>
+  );
+}
+
+function DecisionPanel({ approval, causes, onDecide }) {
   const [comments, setComments] = useState('');
+  const [aboutCause, setAboutCause] = useState('');
   const [confirming, setConfirming] = useState(null);
   const [showReject, setShowReject] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,8 +104,9 @@ function DecisionPanel({ approval, onDecide }) {
     setBusy(true);
     setError('');
     try {
-      await onDecide(action, comments.trim());
+      await onDecide(action, comments.trim(), action === 'approve' ? null : aboutCause || null);
       setComments('');
+      setAboutCause('');
       setConfirming(null);
     } catch (err) {
       setError(err.message);
@@ -77,6 +130,24 @@ function DecisionPanel({ approval, onDecide }) {
       <p className="text-sm text-[#65857e]">
         Stage {stage.step_order} of {steps.length} · due by {formatDate(stage.due_at)} ({stage.due_days ?? 5}-day review period)
       </p>
+      {causes.length > 0 && (
+        <>
+          <label htmlFor="decision-cause" className="mt-4 block text-sm font-semibold text-[#2e4a44]">
+            About a root cause? <span className="font-normal text-[#65857e]">(optional, when returning)</span>
+          </label>
+          <select
+            id="decision-cause"
+            value={aboutCause}
+            onChange={(e) => setAboutCause(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white p-2.5 text-sm focus:border-[#087f73] focus:outline-none"
+          >
+            <option value="">The whole plan</option>
+            {causes.map((c) => (
+              <option key={c.id} value={c.id}>{c.code} {c.statement.length > 70 ? `${c.statement.slice(0, 70)}…` : c.statement}</option>
+            ))}
+          </select>
+        </>
+      )}
       <label htmlFor="decision-comments" className="mt-4 block text-sm font-semibold text-[#2e4a44]">
         Comments <span className="font-normal text-[#65857e]">(required to return or reject)</span>
       </label>
@@ -146,7 +217,7 @@ function DecisionPanel({ approval, onDecide }) {
   );
 }
 
-export default function PlanReview({ plan, approval, onDecide }) {
+export default function PlanReview({ plan, approval, causes = [], actions = [], causesPath, onDecide }) {
   if (!approval) return <p role="status" className="text-sm text-[#65857e]">Loading review history…</p>;
 
   const { stage, changes, timeline, version_no: versionNo, can_review: canReview } = approval;
@@ -156,6 +227,8 @@ export default function PlanReview({ plan, approval, onDecide }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-5">
+        <CauseCoverage causes={causes} actions={actions} causesPath={causesPath} />
+
         {stage && (
           <section className={`rounded-xl border p-5 ${overdue ? 'border-[#f3c3ba] bg-[#fdf3f1]' : 'border-[#c8daf3] bg-[#f2f7fd]'}`}>
             <p className="font-semibold text-[#17322d]">
@@ -197,6 +270,9 @@ export default function PlanReview({ plan, approval, onDecide }) {
                         {event.type === 'submitted' ? ' (Focal Person)' : event.role_code ? ` (${STAGE_LABELS[event.role_code]})` : ''}
                       </span>
                     </p>
+                    {event.root_cause_statement && (
+                      <p className="mt-1 text-xs font-semibold text-[#8a4b08]">About the root cause: {event.root_cause_statement}</p>
+                    )}
                     {event.comments && (
                       <p className="mt-1 whitespace-pre-line rounded-lg bg-[#f7faf9] p-3 text-sm text-[#2e4a44]">{event.comments}</p>
                     )}
@@ -206,7 +282,9 @@ export default function PlanReview({ plan, approval, onDecide }) {
             </ol>
           ) : (
             <p className="mt-2 text-sm text-[#65857e]">
-              {plan.approval_status === 'draft' ? 'Not submitted yet. History starts when the Focal Person submits the plan.' : 'No review activity yet.'}
+              {plan.is_example
+                ? 'The example plan was not sent through review. In a real plan, every submission and decision is listed here.'
+                : plan.approval_status === 'draft' ? 'Not submitted yet. History starts when the Focal Person submits the plan.' : 'No review activity yet.'}
             </p>
           )}
         </section>
@@ -214,7 +292,7 @@ export default function PlanReview({ plan, approval, onDecide }) {
 
       <div>
         {canReview && stage ? (
-          <DecisionPanel key={`${versionNo}-${stage.step_order}`} approval={approval} onDecide={onDecide} />
+          <DecisionPanel key={`${versionNo}-${stage.step_order}`} approval={approval} causes={causes} onDecide={onDecide} />
         ) : (
           <section className="rounded-xl border border-[#dde7e4] bg-white p-5 text-sm text-[#4d6660]">
             <h3 className="font-semibold text-[#17322d]">Decisions</h3>

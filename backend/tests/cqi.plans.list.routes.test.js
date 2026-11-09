@@ -61,12 +61,15 @@ test('plan list filters by user scope in SQL before applying the limit', async (
     assert.equal(queries.length, 1, 'Plan list must use a single query, not one per plan');
 
     const [{ sql, params }] = queries;
-    assert.deepEqual(params, [userId]);
+    // The second parameter is the optional ?reference= lookup.
+    assert.deepEqual(params, [userId, null]);
     assert.match(sql, /user_role_assignments/);
+    assert.match(sql, /NOT p\.is_example/, 'The training example plan stays out of the normal list');
 
-    const whereAt = sql.search(/WHERE\s+EXISTS/);
+    const whereAt = sql.search(/WHERE \(\s+\$2::text IS NULL/);
+    const scopeAt = sql.indexOf('user_role_assignments', whereAt);
     const limitAt = sql.lastIndexOf('LIMIT');
-    assert.ok(whereAt > -1 && limitAt > whereAt, 'Scope filter must come before LIMIT');
+    assert.ok(whereAt > -1 && scopeAt > whereAt && limitAt > scopeAt, 'Scope filter must come before LIMIT');
     assert.match(sql, /gon_administrator/, 'GON Administrators must see plans at their review step');
   } finally {
     await new Promise(resolve => server.close(resolve));

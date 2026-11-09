@@ -61,6 +61,8 @@ export async function canAccessFacility(userId, facilityId, { write = false } = 
  * @returns {Promise<boolean>}
  */
 export async function canViewPlan(userId, plan) {
+  // The training example plan is open to everyone signed in, read-only.
+  if (plan?.is_example) return true;
   const facility = await facilityLocation(plan.facility_id);
   if (!facility) return false;
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CATEGORY_LABEL, FREQUENCIES, FREQUENCY_LABEL } from '../../lib/rootCauses.js';
 
 const STATUSES = [
   ['pending', 'Not started'],
@@ -27,15 +28,68 @@ const smallButton = 'inline-flex items-center gap-1.5 rounded-lg border border-[
 const formatDate = (value) =>
   value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 
-function Editor({ api, plan, item, objectives, defaultObjectiveId, assignees, assigneesError, onCancel, onSaved }) {
+function CausePicker({ causes, picked, onToggle, causesPath }) {
+  const priority = causes.filter((c) => c.is_priority);
+  const others = causes.filter((c) => !c.is_priority);
+  const box = (c) => {
+    const on = picked.includes(String(c.id));
+    return (
+      <label
+        key={c.id}
+        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm leading-snug ${on ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'}`}
+      >
+        <input type="checkbox" checked={on} onChange={() => onToggle(String(c.id))} className="mt-0.5 h-4 w-4 shrink-0 accent-[#087f73]" />
+        <span>
+          <strong className="text-[#4d6660]">{c.code}</strong> <span className="text-[#17322d]">{c.statement}</span>{' '}
+          <span className="text-xs text-[#65857e]">({CATEGORY_LABEL[c.category]})</span>
+        </span>
+      </label>
+    );
+  };
+
+  return (
+    <fieldset>
+      <legend className={label}>
+        Which root causes does it fix? <span className="font-normal text-[#65857e]">Tick one or more.</span>
+      </legend>
+      {!causes.length ? (
+        <p className="mt-1 rounded-lg border border-dashed border-[#f1d6a4] bg-[#fffaf1] p-3 text-sm text-[#8a4b08]">
+          No root causes yet. <Link to={causesPath} className="font-semibold underline">List them on the Root Causes tab</Link> first, then link this activity.
+        </p>
+      ) : (
+        <div className="mt-1 space-y-1.5">
+          {priority.map(box)}
+          {!priority.length && (
+            <p className="text-xs text-[#8a4b08]">No cause is marked priority yet. Tick Priority on the Root Causes tab.</p>
+          )}
+          {others.length > 0 && (
+            <details className="pt-1" open={others.some((c) => picked.includes(String(c.id)))}>
+              <summary className="cursor-pointer text-xs font-semibold text-[#087f73]">Other causes ({others.length})</summary>
+              <div className="mt-1.5 space-y-1.5">{others.map(box)}</div>
+            </details>
+          )}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function Editor({ api, plan, item, objectives, causes, causesPath, defaultObjectiveId, assignees, assigneesError, onCancel, onSaved }) {
   const [form, setForm] = useState({
     title: item?.title || '',
     objective_id: item ? item.objective_id || '' : defaultObjectiveId || '',
     description: item?.description || '',
     assigned_to: item?.assigned_to || '',
     due_date: item?.due_date ? String(item.due_date).slice(0, 10) : '',
-    status: item?.status || 'pending'
+    status: item?.status || 'pending',
+    expected_output: item?.expected_output || '',
+    frequency: item?.frequency || '',
+    root_cause_ids: (item?.root_cause_ids || []).map(String)
   });
+  const toggleCause = (id) => setForm((prev) => ({
+    ...prev,
+    root_cause_ids: prev.root_cause_ids.includes(id) ? prev.root_cause_ids.filter((x) => x !== id) : [...prev.root_cause_ids, id]
+  }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
@@ -53,7 +107,10 @@ function Editor({ api, plan, item, objectives, defaultObjectiveId, assignees, as
           objective_id: form.objective_id || null,
           assigned_to: form.assigned_to || null,
           due_date: form.due_date || null,
-          status: form.status
+          status: form.status,
+          expected_output: form.expected_output.trim() || null,
+          frequency: form.frequency || null,
+          root_cause_ids: form.root_cause_ids
         })
       });
       onSaved(item ? 'Activity updated.' : 'Activity added.');
@@ -81,13 +138,19 @@ function Editor({ api, plan, item, objectives, defaultObjectiveId, assignees, as
             ))}
           </select>
         </label>
+        <CausePicker causes={causes} picked={form.root_cause_ids} onToggle={toggleCause} causesPath={causesPath} />
+        <label className={label}>
+          Expected output
+          <span className="block text-xs font-normal text-[#65857e]">What will show it is done, for example &ldquo;Validated contact line list&rdquo;.</span>
+          <input maxLength={500} value={form.expected_output} onChange={set('expected_output')} className={field} />
+        </label>
         <label className={label}>
           Details <span className="font-normal text-[#65857e]">(optional)</span>
           <textarea rows={2} value={form.description} onChange={set('description')} className={field} />
         </label>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className={label}>
-            Owner
+            Responsible person
             <select value={form.assigned_to} onChange={set('assigned_to')} className={field}>
               <option value="">Not assigned yet</option>
               {assignees.map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
@@ -96,6 +159,13 @@ function Editor({ api, plan, item, objectives, defaultObjectiveId, assignees, as
             {!assigneesError && !assignees.length && (
               <span className="mt-1 block text-xs font-normal text-[#65857e]">No one is assigned to this facility yet.</span>
             )}
+          </label>
+          <label className={label}>
+            How often
+            <select value={form.frequency} onChange={set('frequency')} className={field}>
+              <option value="">Choose</option>
+              {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
           </label>
           <label className={label}>
             Due date
@@ -120,7 +190,8 @@ function Editor({ api, plan, item, objectives, defaultObjectiveId, assignees, as
   );
 }
 
-function ActivityCard({ api, item, canEdit, showProgress, onEdit, onDeleted }) {
+function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdit, onDeleted }) {
+  const linked = causes.filter((c) => (item.root_cause_ids || []).map(String).includes(String(c.id)));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -148,10 +219,26 @@ function ActivityCard({ api, item, canEdit, showProgress, onEdit, onDeleted }) {
           </p>
           <p className="mt-1 font-semibold text-[#17322d]">{item.title}</p>
           {item.description && <p className="mt-0.5 whitespace-pre-wrap text-sm text-[#4d6660]">{item.description}</p>}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-[#4d6660]">Fixes:</span>
+            {linked.length ? linked.map((c) => (
+              <span key={c.id} className="rounded-md border border-[#b9ddd4] bg-[#e6f4f0] px-2 py-0.5 text-xs text-[#064b3e]">
+                <strong>{c.code}</strong> {c.statement}
+              </span>
+            )) : (
+              <span className="text-xs font-semibold text-[#8a4b08]">No root cause linked yet</span>
+            )}
+          </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {item.expected_output
+              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Expected output</span> {item.expected_output}</span>
+              : <span className="font-semibold text-[#8a4b08]">No expected output yet</span>}
+            {item.frequency && <span className="text-[#2e4a44]"><span className="text-[#65857e]">How often</span> {FREQUENCY_LABEL[item.frequency]}</span>}
+          </p>
+          <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {item.assigned_to
-              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Owner</span> {item.assigned_to_name || 'Assigned'}</span>
-              : <span className="font-semibold text-[#8a4b08]">No owner yet</span>}
+              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Responsible</span> {item.assigned_to_name || 'Assigned'}</span>
+              : !example && <span className="font-semibold text-[#8a4b08]">No responsible person yet</span>}
             {item.due_date
               ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Due</span> {formatDate(item.due_date)}</span>
               : <span className="font-semibold text-[#8a4b08]">No due date yet</span>}
@@ -188,8 +275,10 @@ function ActivityCard({ api, item, canEdit, showProgress, onEdit, onDeleted }) {
 }
 
 export default function ActionsTab({
-  api, plan, actions, loading, error, objectives, assignees, assigneesError, canEdit, objectivesPath, onChanged
+  api, plan, actions, loading, error, objectives, causes = [], assignees, assigneesError, canEdit, objectivesPath, causesPath, onChanged
 }) {
+  const covered = new Set(actions.flatMap((a) => (a.root_cause_ids || []).map(String)));
+  const unaddressed = causes.filter((c) => c.is_priority && !covered.has(String(c.id)));
   // null = closed; { id } = editing that activity; { objectiveId } = adding under that objective ('' = unlinked).
   const [editing, setEditing] = useState(null);
   const [message, setMessage] = useState('');
@@ -222,7 +311,7 @@ export default function ActionsTab({
     }
   ].filter((g) => g.key !== 'unlinked' || g.items.length || editing?.objectiveId === '');
 
-  const editorProps = { api, plan, objectives, assignees, assigneesError, onCancel: () => setEditing(null), onSaved: done };
+  const editorProps = { api, plan, objectives, causes, causesPath, assignees, assigneesError, onCancel: () => setEditing(null), onSaved: done };
 
   return (
     <div className="space-y-5">
@@ -230,7 +319,8 @@ export default function ActionsTab({
         <div>
           <h3 className="text-lg font-semibold text-[#17322d]">Action Plans</h3>
           <p className="text-sm text-[#65857e]">
-            The activities that will reach each SMART objective. Every activity needs an owner and a due date before the plan is submitted.
+            Each activity is a change idea: it serves one SMART objective and fixes one or more root causes. Every activity needs a
+            responsible person, a due date and an expected output before the plan is submitted.
           </p>
         </div>
         {canEdit && editing === null && (
@@ -241,6 +331,19 @@ export default function ActionsTab({
       </div>
 
       {message && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{message}</p>}
+      {unaddressed.length > 0 && (
+        <div role="note" className="flex items-start gap-2 rounded-xl border border-[#f1d6a4] bg-[#fff8ec] p-4 text-sm text-[#6b3a06]">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">
+              {unaddressed.length === 1 ? '1 priority cause has no activity yet:' : `${unaddressed.length} priority causes have no activity yet:`}
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              {unaddressed.map((c) => <li key={c.id}><strong>{c.code}</strong> {c.statement}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {loading && <p role="status" className="text-sm text-[#65857e]">Loading activities…</p>}
 
@@ -283,6 +386,8 @@ export default function ActionsTab({
                 key={item.id}
                 api={api}
                 item={item}
+                causes={causes}
+                example={Boolean(plan.is_example)}
                 canEdit={canEdit && editing === null}
                 showProgress={showProgress}
                 onEdit={() => open({ id: item.id })}

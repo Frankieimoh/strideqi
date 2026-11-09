@@ -18,4 +18,4 @@ export const statusLabel = (status, { short = false } = {}) =>
   (short && STATUS[status]?.short) || STATUS[status]?.label || status;
 
 // The plan workspace tabs, in order. Each one is a URL: /plans/:reference/:tab
-export const PLAN_TABS = ['overview', 'objectives', 'actions', 'progress', 'review'];
+export const PLAN_TABS = ['overview', 'causes', 'objectives', 'actions', 'progress', 'review'];

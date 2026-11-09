@@ -35,7 +35,7 @@ async function requireSuperAdmin(req, res) {
 // Published, active templates for the New Plan page.
 router.get('/templates', asyncRoute(async (_req, res) => {
   const r = await pool.query(`
-    SELECT t.id, t.title, t.program_id, v.id AS version_id, v.version_no, v.content
+    SELECT t.id, t.title, t.program_id, t.needs_review, v.id AS version_id, v.version_no, v.content
     FROM cqi_templates t
     JOIN LATERAL (
       SELECT * FROM cqi_template_versions v
@@ -51,7 +51,7 @@ router.get('/templates', asyncRoute(async (_req, res) => {
 router.get('/templates/manage', asyncRoute(async (req, res) => {
   if (!await requireSuperAdmin(req, res)) return;
   const r = await pool.query(`
-    SELECT t.id, t.title, t.is_active,
+    SELECT t.id, t.title, t.is_active, t.needs_review,
       latest.id AS version_id, latest.version_no, latest.content, latest.published_at,
       pub.version_no AS published_version_no, pub.published_at AS last_published_at,
       (SELECT count(*)::int FROM cqi_plans p
@@ -192,11 +192,27 @@ router.post('/templates/:id/publish', asyncRoute(async (req, res) => {
 router.patch('/templates/:id', asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
   if (!await requireSuperAdmin(req, res)) return;
-  const p = z.object({ is_active: z.boolean() }).safeParse(req.body);
-  if (!p.success) return res.status(400).json({ error: 'is_active must be true or false.' });
-  const r = await pool.query('UPDATE cqi_templates SET is_active = $1 WHERE id = $2 RETURNING id, is_active', [p.data.is_active, req.params.id]);
+  // Switch a template on or off, or record that the CQI Coordinator has
+  // checked its suggested content (needs_review false).
+  const p = z.object({
+    is_active: z.boolean().optional(),
+    needs_review: z.boolean().optional()
+  }).refine((b) => b.is_active !== undefined || b.needs_review !== undefined).safeParse(req.body);
+  if (!p.success) return res.status(400).json({ error: 'Send is_active or needs_review as true or false.' });
+  const r = await pool.query(
+    `UPDATE cqi_templates
+     SET is_active = coalesce($1, is_active), needs_review = coalesce($2, needs_review)
+     WHERE id = $3
+     RETURNING id, is_active, needs_review`,
+    [p.data.is_active ?? null, p.data.needs_review ?? null, req.params.id]
+  );
   if (!r.rowCount) return res.sendStatus(404);
-  await audit(pool, req.user.id, p.data.is_active ? 'cqi.template.activated' : 'cqi.template.deactivated', req.params.id);
+  if (p.data.is_active !== undefined) {
+    await audit(pool, req.user.id, p.data.is_active ? 'cqi.template.activated' : 'cqi.template.deactivated', req.params.id);
+  }
+  if (p.data.needs_review !== undefined) {
+    await audit(pool, req.user.id, p.data.needs_review ? 'cqi.template.review_requested' : 'cqi.template.reviewed', req.params.id);
+  }
   res.json(r.rows[0]);
 }));
 

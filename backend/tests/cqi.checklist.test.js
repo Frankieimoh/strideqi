@@ -14,21 +14,42 @@ const goodObjective = {
   feasibility_evidence: 'Sample transport is in place',
   relevance_rationale: 'National 95-95-95 target'
 };
-const goodAction = { id: 'a1', objective_id: 'o1', title: 'Audit VL register', assigned_to: 'u1', due_date: future };
-const plan = { description: 'Only 72% of adults on ART were suppressed last quarter.' };
+const goodAction = {
+  id: 'a1', objective_id: 'o1', title: 'Audit VL register', assigned_to: 'u1', due_date: future,
+  expected_output: 'Audited register', root_cause_ids: ['rc1']
+};
+const plan = { description: 'Only 72% of adults on ART were suppressed last quarter.', gap_source: 'self_assessment' };
+const causes = [
+  { id: 'rc1', category: 'processes', statement: 'Unsuppressed clients are not line-listed', is_priority: true },
+  { id: 'rc2', category: 'clients_community', statement: 'Pill burden', is_priority: false }
+];
 
 test('complete plan passes every check', () => {
-  const result = planChecklist(plan, [goodObjective], [goodAction]);
+  const result = planChecklist(plan, [goodObjective], [goodAction], causes);
   assert.equal(result.ready, true);
-  assert.equal(result.passed, 5);
+  assert.equal(result.passed, 8);
+  assert.equal(result.total, 8);
 });
 
-test('empty plan fails only the problem statement and objective checks', () => {
-  const result = planChecklist({ description: '' }, [], []);
+test('empty plan fails the problem, gap source, cause and objective checks', () => {
+  const result = planChecklist({ description: '' }, [], [], []);
   assert.equal(result.ready, false);
   const failed = result.checks.filter((c) => !c.ok).map((c) => c.key);
-  assert.deepEqual(failed, ['problem_statement', 'has_objective']);
+  assert.deepEqual(failed, ['problem_statement', 'gap_source', 'has_priority_cause', 'has_objective']);
   assert.equal(result.checks.find((c) => c.key === 'objectives_smart').ok, true);
+  assert.deepEqual(result.checks.find((c) => c.key === 'has_priority_cause').issues, ['List the root causes on the Root Causes tab']);
+});
+
+test('causes listed but none ticked asks for priority causes', () => {
+  const result = planChecklist(plan, [goodObjective], [goodAction], [{ ...causes[0], is_priority: false }]);
+  assert.deepEqual(result.checks.find((c) => c.key === 'has_priority_cause').issues, ['Tick Priority on the causes your team will work on']);
+});
+
+test('names each priority cause with no activity, using its RC number', () => {
+  const third = { id: 'rc3', category: 'tools_supplies', statement: 'Sample bottles run out', is_priority: true };
+  const result = planChecklist(plan, [goodObjective], [goodAction], [...causes, third]);
+  assert.deepEqual(result.checks.find((c) => c.key === 'causes_have_activities').issues, ['RC3 Sample bottles run out has no activity']);
+  assert.equal(result.ready, false);
 });
 
 test('names the objective that needs a baseline, using screen order', () => {
@@ -42,10 +63,12 @@ test('names the objective that needs a baseline, using screen order', () => {
 test('flags objectives without activities and activities without owner or due date', () => {
   const second = { ...goodObjective, id: 'o2' };
   const loose = { id: 'a2', objective_id: 'o1', title: 'Phone reminders', assigned_to: null, due_date: null };
-  const result = planChecklist(plan, [goodObjective, second], [goodAction, loose]);
+  const result = planChecklist(plan, [goodObjective, second], [goodAction, loose], causes);
   assert.deepEqual(result.checks.find((c) => c.key === 'objectives_have_activities').issues, ['Objective 2 has no activity']);
-  assert.deepEqual(result.checks.find((c) => c.key === 'activities_complete').issues, ['"Phone reminders": add an owner and a due date']);
-  assert.equal(result.passed, 3);
+  assert.deepEqual(result.checks.find((c) => c.key === 'activities_complete').issues, [
+    '"Phone reminders": add a responsible person, a due date and an expected output'
+  ]);
+  assert.equal(result.passed, 6);
 });
 
 test('objectives with no activities at all asks for an activity', () => {
@@ -83,4 +106,34 @@ test('compareVersions reads old timestamp snapshots as the same local day', () =
   const v1 = { plan: {}, objectives: [{ ...goodObjective, target_date: midnight.toISOString() }], actions: [] };
   const v2 = { plan: {}, objectives: [{ ...goodObjective, target_date: '2027-06-30' }], actions: [] };
   assert.deepEqual(compareVersions(v1, v2), []);
+});
+
+test('compareVersions describes root cause changes', () => {
+  const base = { plan: {}, objectives: [], actions: [{ ...goodAction, root_cause_ids: ['rc1'] }] };
+  const v1 = { ...base, root_causes: causes };
+  const v2 = {
+    ...base,
+    root_causes: [
+      { ...causes[0], statement: 'Unsuppressed clients are not line-listed weekly' },
+      { ...causes[1], is_priority: true },
+      { id: 'rc4', category: 'tools_supplies', statement: 'Reagents run out', is_priority: true }
+    ],
+    actions: [{ ...goodAction, root_cause_ids: ['rc1', 'rc4'], expected_output: 'Weekly line list' }]
+  };
+  assert.deepEqual(compareVersions(v1, v2), [
+    'Root cause "Unsuppressed clients are not line-listed" reworded to "Unsuppressed clients are not line-listed weekly".',
+    'Root cause "Pill burden" marked as priority.',
+    'Root cause added under Tools, supplies and equipment: "Reagents run out" (priority).',
+    'Activity "Audit VL register": expected output changed.',
+    'Activity "Audit VL register" now addresses different root causes.'
+  ]);
+});
+
+test('compareVersions does not report cause links against a version from before root causes', () => {
+  const v1 = { plan: {}, objectives: [], actions: [{ ...goodAction, root_cause_ids: undefined }] };
+  const v2 = { plan: {}, objectives: [], actions: [goodAction], root_causes: causes };
+  assert.deepEqual(compareVersions(v1, v2), [
+    'Root cause added under Processes and methods: "Unsuppressed clients are not line-listed" (priority).',
+    'Root cause added under Clients and community: "Pill burden".'
+  ]);
 });

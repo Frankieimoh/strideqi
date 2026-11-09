@@ -22,6 +22,7 @@ const VISIBLE_PLANS = `
     JOIN lgas l ON l.id = f.lga_id
     JOIN states s ON s.id = l.state_id
     WHERE (${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+      AND NOT p.is_example
       AND ${FILTERS}
       AND ($5::date IS NULL OR p.created_at >= $5::date)
       AND ($6::date IS NULL OR p.created_at < $6::date)

@@ -10,7 +10,9 @@ router.use(requireAuth);
 const uuid = z.string().uuid();
 const decisionSchema = z.object({
   action: z.enum(['approve', 'request_revision', 'reject']),
-  comments: z.string().trim().max(5000).optional().default('')
+  comments: z.string().trim().max(5000).optional().default(''),
+  // A return comment can point at one of the plan's root causes.
+  root_cause_id: z.string().uuid().nullable().optional()
 });
 const ROLE_ORDER = ['lga_supervisor', 'state_coordinator', 'gon_administrator'];
 
@@ -42,10 +44,15 @@ async function planContent(client, planId) {
   const objectives=await client.query(`SELECT id,statement,baseline,target,unit,to_char(target_date,'YYYY-MM-DD') AS target_date,
       feasibility_evidence,relevance_rationale
     FROM cqi_objectives WHERE plan_id=$1 ORDER BY target_date ASC NULLS LAST,id`,[planId]);
-  const actions=await client.query(`SELECT id,objective_id,title,description,assigned_to,
-      to_char(due_date,'YYYY-MM-DD') AS due_date,status
-    FROM action_plans WHERE plan_id=$1 ORDER BY created_at,id`,[planId]);
-  return {objectives:objectives.rows,actions:actions.rows};
+  const actions=await client.query(`SELECT a.id,a.objective_id,a.title,a.description,a.assigned_to,
+      to_char(a.due_date,'YYYY-MM-DD') AS due_date,a.status,a.expected_output,a.frequency,
+      coalesce((SELECT array_agg(arc.root_cause_id ORDER BY arc.root_cause_id) FROM action_root_causes arc
+        WHERE arc.action_plan_id=a.id),'{}') AS root_cause_ids
+    FROM action_plans a WHERE a.plan_id=$1 ORDER BY a.created_at,a.id`,[planId]);
+  // Same order as GET /cqi/plans/:id/root-causes, so "RC3" matches the screen.
+  const causes=await client.query(`SELECT id,category,statement,gap_note,is_priority
+    FROM cqi_root_causes WHERE plan_id=$1 ORDER BY position,created_at,id`,[planId]);
+  return {objectives:objectives.rows,actions:actions.rows,root_causes:causes.rows};
 }
 async function recordEvent(client, actor, event, planId, metadata={}) {
   await client.query(`INSERT INTO audit_logs(actor_id,event_code,entity_type,entity_id,metadata)
@@ -70,8 +77,9 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
       FROM cqi_plan_versions v LEFT JOIN users u ON u.id=v.submitted_by
       WHERE v.plan_id=$1 ORDER BY v.version_no`,[plan.id])).rows;
     const actions=(await c.query(`SELECT a.step_order,a.action,a.comments,a.created_at,u.full_name AS actor_name,
-        v.version_no,i.workflow_snapshot
+        v.version_no,i.workflow_snapshot,a.root_cause_id,rc.statement AS root_cause_statement
       FROM plan_approval_actions a JOIN users u ON u.id=a.actor_id
+      LEFT JOIN cqi_root_causes rc ON rc.id=a.root_cause_id
       JOIN plan_approval_instances i ON i.id=a.instance_id JOIN cqi_plan_versions v ON v.id=i.plan_version_id
       WHERE v.plan_id=$1 ORDER BY a.created_at,a.id`,[plan.id])).rows;
     const timeline=[
@@ -90,7 +98,7 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const latest=versions.at(-1);
     const changes=versions.length>1?compareVersions(versions.at(-2).snapshot,latest.snapshot):[];
     const content=await planContent(c,plan.id);
-    const checklist=planChecklist(plan,content.objectives,content.actions);
+    const checklist=planChecklist(plan,content.objectives,content.actions,content.root_causes);
     await c.query('COMMIT');
     res.json({approval_status:plan.approval_status,instance,steps,stage,history,timeline,
       version_no:latest?.version_no||null,changes,checklist,can_review:canReview});
@@ -121,14 +129,15 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     if(st.rows.length!==3 || st.rows.some((s,i)=>s.role_code!==ROLE_ORDER[i]||s.step_order!==i+1)){
       await c.query('ROLLBACK');return res.status(409).json({error:'Approval workflow steps are not configured correctly'});
     }
-    const {objectives,actions}=await planContent(c,plan.id);
-    const checklist=planChecklist(plan,objectives,actions);
+    const {objectives,actions,root_causes}=await planContent(c,plan.id);
+    const checklist=planChecklist(plan,objectives,actions,root_causes);
     if(!checklist.ready){
       await c.query('ROLLBACK');
       return res.status(400).json({error:'This plan is not ready to submit. Fix the items on the checklist first.',checklist});
     }
     const version=await c.query(`SELECT COALESCE(MAX(version_no),0)+1 AS n FROM cqi_plan_versions WHERE plan_id=$1`,[plan.id]);
-    const snapshot={plan:{id:plan.id,facility_id:plan.facility_id,title:plan.title,description:plan.description,program_id:plan.program_id},objectives,actions};
+    const snapshot={plan:{id:plan.id,facility_id:plan.facility_id,title:plan.title,description:plan.description,program_id:plan.program_id,
+      gap_source:plan.gap_source,gap_source_note:plan.gap_source_note},objectives,actions,root_causes};
     const v=await c.query(`INSERT INTO cqi_plan_versions(plan_id,version_no,snapshot,submitted_by)
       VALUES($1,$2,$3::jsonb,$4) RETURNING id,version_no`,[plan.id,version.rows[0].n,JSON.stringify(snapshot),req.user.id]);
     await c.query(`INSERT INTO plan_approval_instances(plan_version_id,workflow_id,workflow_snapshot,current_step)
@@ -144,6 +153,7 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
   const parsed=decisionSchema.safeParse(req.body);
   if(!parsed.success)return res.status(400).json({error:'Invalid decision',details:parsed.error.flatten()});
   const {action,comments}=parsed.data;
+  const rootCauseId=parsed.data.root_cause_id||null;
   if(action!=='approve'&&!comments)return res.status(400).json({error:'Comments are required when returning or rejecting a plan'});
   const c=await pool.connect();
   try{
@@ -160,8 +170,12 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
     if(!current||!roles.some(r=>matchesRole(r,current.role_code,plan))){
       await c.query('ROLLBACK');return res.status(403).json({error:'This approval step is not assigned to your role and geographic scope'});
     }
-    await c.query(`INSERT INTO plan_approval_actions(instance_id,step_order,actor_id,action,comments)
-      VALUES($1,$2,$3,$4,$5)`,[instance.id,instance.current_step,req.user.id,action,comments||null]);
+    if(rootCauseId){
+      const rc=await c.query('SELECT 1 FROM cqi_root_causes WHERE id=$1 AND plan_id=$2',[rootCauseId,plan.id]);
+      if(!rc.rowCount){await c.query('ROLLBACK');return res.status(400).json({error:'That root cause is not part of this plan'});}
+    }
+    await c.query(`INSERT INTO plan_approval_actions(instance_id,step_order,actor_id,action,comments,root_cause_id)
+      VALUES($1,$2,$3,$4,$5,$6)`,[instance.id,instance.current_step,req.user.id,action,comments||null,rootCauseId]);
     let newStatus='under_review',newStep=instance.current_step,instanceStatus='pending';
     if(action==='request_revision'){newStatus='revision_required';instanceStatus='revision_required';}
     else if(action==='reject'){newStatus='rejected';instanceStatus='rejected';}
