@@ -40,6 +40,7 @@ function mockDatabase(roles) {
     if (sql.includes('NOT EXISTS (SELECT 1 FROM user_role_assignments a WHERE a.user_id = u.id)')) {
       return { rows: [{ users: 1 }] };
     }
+    if (sql.includes("account_status = 'suspended'")) return { rows: [{ users: 0 }] };
     return { rows: [] };
   });
 
@@ -61,6 +62,14 @@ async function getSummary(query = '') {
   }
 }
 
+test('year and quarter become a period', async () => {
+  const { periodOf } = await import('../src/modules/dashboard/service.js');
+  assert.deepEqual(periodOf(2026, 4), ['2026-10-01', '2027-01-01']);
+  assert.deepEqual(periodOf(2026, 1), ['2026-01-01', '2026-04-01']);
+  assert.deepEqual(periodOf(2026), ['2026-01-01', '2027-01-01']);
+  assert.deepEqual(periodOf(undefined, 2), [null, null]);
+});
+
 test('dashboard summary rejects an invalid filter', async () => {
   mockDatabase([{ code: 'super_admin', scope_type: 'national' }]);
   try {
@@ -77,15 +86,28 @@ test('dashboard figures are scoped by user and filters in every plan query', asy
     const { status, body } = await getSummary(`?state_id=${STATE_ID}`);
     assert.equal(status, 200);
 
-    const planQueries = queries.filter(q => q.sql.includes('visible_plans AS'));
+    const planQueries = queries.filter(q =>
+      q.sql.includes('visible_plans AS') && !q.sql.includes('AS first_year'));
     assert.ok(planQueries.length >= 4, 'KPIs, status, pipeline, facilities and trend use visible_plans');
     for (const { sql, params } of planQueries) {
       assert.match(sql, /user_role_assignments/);
-      assert.deepEqual(params, [USER_ID, STATE_ID, null, null]);
+      // user, state, LGA, facility, period start, period end (and, for the
+      // activity query, whether to show every event)
+      assert.deepEqual(params.slice(0, 6), [USER_ID, STATE_ID, null, null, null, null]);
     }
 
+    // Filter choices list everything the user may see, so they are never
+    // narrowed by the filter that is applied now.
+    const years = queries.find(q => q.sql.includes('AS first_year'));
+    assert.deepEqual(years.params, [USER_ID, null, null, null, null, null]);
+    const places = queries.find(q => q.sql.includes('AS facility_name') && q.sql.includes('ORDER BY s.name, l.name, f.name'));
+    assert.deepEqual(places.params, [USER_ID]);
+    assert.ok(Array.isArray(body.options.years) && body.options.years[0] === new Date().getFullYear());
+
     assert.equal(body.users_by_role, null, 'LGA supervisors get no user administration figures');
-    assert.equal(body.recent_activity, null, 'LGA supervisors get no audit activity');
+    const activity = queries.find(q => q.sql.includes('FROM audit_logs'));
+    assert.equal(activity.params[6], false, 'LGA supervisors see activity on their own plans only');
+    assert.match(activity.sql, /entity_id IN \(SELECT id FROM visible_plans\)/);
     assert.equal(body.attention.pending_registrations, null);
   } finally {
     mock.restoreAll();
@@ -97,7 +119,7 @@ test('State CQI Coordinator gets user administration figures for their state onl
   try {
     const { body } = await getSummary();
     assert.equal(body.attention.pending_registrations, 2);
-    assert.equal(body.recent_activity, null);
+    assert.equal(queries.find(q => q.sql.includes('FROM audit_logs')).params[6], false, 'coordinators see plan activity in scope, not every event');
 
     const registrations = queries.find(q => q.sql.includes('min(rr.created_at)'));
     assert.deepEqual(registrations.params, [false, [STATE_ID]]);
@@ -112,7 +134,7 @@ test('Super Admin gets user administration figures and recent activity', async (
     const { body } = await getSummary();
     assert.equal(body.attention.pending_registrations, 2);
     assert.deepEqual(body.recent_activity, []);
-    assert.ok(queries.some(q => q.sql.includes('FROM audit_logs')));
+    assert.equal(queries.find(q => q.sql.includes('FROM audit_logs')).params[6], true, 'Super Admin sees every event');
   } finally {
     mock.restoreAll();
   }

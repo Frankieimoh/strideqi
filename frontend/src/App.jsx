@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,7 +17,8 @@ import {
   UserRoundCheck,
 } from 'lucide-react';
 
-import Dashboard from './pages/Dashboard';
+// The dashboard brings in the chart library, so it loads only when opened.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import AccountDropdown from './components/layout/AccountDropdown';
@@ -572,14 +575,14 @@ export default function App() {
             <Route
               path="/dashboard"
               element={
-                <Dashboard
-                  user={user}
-                  roleLabel={roleLabel}
-                  locationLabel={getLocationLabel(primaryAssignment)}
-                  token={session.accessToken}
-                  roles={roles}
-                  onSessionExpired={handleLogout}
-                />
+                <Suspense fallback={<p className="py-16 text-center text-sm text-[#65857e]">Loading your dashboard…</p>}>
+                  <Dashboard
+                    user={user}
+                    token={session.accessToken}
+                    roles={roles}
+                    onSessionExpired={handleLogout}
+                  />
+                </Suspense>
               }
             />
 

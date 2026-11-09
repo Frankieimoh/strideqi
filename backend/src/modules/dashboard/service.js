@@ -1,8 +1,10 @@
 import { pool } from '../../config/db.js';
 import { PLAN_VIEW_SQL, GON_REVIEW_SQL, ROLES } from '../shared/permissions.js';
 
-// Every query takes the same four parameters:
-//   $1 user id, $2 state filter, $3 LGA filter, $4 facility filter.
+// Queries on plans take six parameters:
+//   $1 user id, $2 state filter, $3 LGA filter, $4 facility filter,
+//   $5 period start and $6 period end (plans started in that period).
+// Queries on facilities take only the first four.
 // Plans are limited to what the user may see (shared/permissions.js);
 // the filters only narrow that further.
 const FILTERS = `
@@ -21,6 +23,8 @@ const VISIBLE_PLANS = `
     JOIN states s ON s.id = l.state_id
     WHERE (${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
       AND ${FILTERS}
+      AND ($5::date IS NULL OR p.created_at >= $5::date)
+      AND ($6::date IS NULL OR p.created_at < $6::date)
   )`;
 
 // Each activity with its latest accepted progress (validated or
@@ -76,11 +80,54 @@ async function facilitiesInScope(params) {
      FROM facilities f
      JOIN lgas l ON l.id = f.lga_id
      JOIN states s ON s.id = l.state_id
-     WHERE ${PLAN_VIEW_SQL} AND ${FILTERS}
+     WHERE ${PLAN_VIEW_SQL} AND ${FILTERS} AND f.is_active
      GROUP BY l.state_id, s.name, f.lga_id, l.name`,
-    params
+    params.slice(0, 4)
   );
   return rows;
+}
+
+// The places the user may filter by: every active facility they can
+// see, whatever filter is applied now, plus the years that have plans.
+async function filterOptions(userId) {
+  const [{ rows }, years] = await Promise.all([
+    pool.query(
+      `SELECT l.state_id, s.name AS state_name, f.lga_id, l.name AS lga_name,
+              f.id AS facility_id, f.name AS facility_name
+       FROM facilities f
+       JOIN lgas l ON l.id = f.lga_id
+       JOIN states s ON s.id = l.state_id
+       WHERE ${PLAN_VIEW_SQL} AND f.is_active
+       ORDER BY s.name, l.name, f.name`,
+      [userId]
+    ),
+    pool.query(
+      `WITH ${VISIBLE_PLANS}
+       SELECT min(extract(year FROM created_at))::int AS first_year
+       FROM visible_plans`,
+      [userId, null, null, null, null, null]
+    )
+  ]);
+
+  const states = new Map();
+  const lgas = new Map();
+  for (const row of rows) {
+    states.set(row.state_id, { id: row.state_id, name: row.state_name });
+    lgas.set(row.lga_id, { id: row.lga_id, name: row.lga_name, state_id: row.state_id });
+  }
+  const thisYear = new Date().getFullYear();
+  const firstYear = Math.min(years.rows[0]?.first_year ?? thisYear, thisYear);
+  const yearList = [];
+  for (let y = thisYear; y >= firstYear; y -= 1) yearList.push(y);
+
+  return {
+    states: [...states.values()],
+    lgas: [...lgas.values()],
+    facilities: rows.map(row => ({
+      id: row.facility_id, name: row.facility_name, lga_id: row.lga_id
+    })),
+    years: yearList
+  };
 }
 
 async function planStatus(params) {
@@ -151,8 +198,12 @@ async function trend(params) {
   const { rows } = await pool.query(
     `WITH ${VISIBLE_PLANS},
      months AS (
-       SELECT (date_trunc('month', now()) - make_interval(months => n))::date AS month_start
-       FROM generate_series(0, 11) n
+       -- The months of the chosen period up to today, or the last 12 months.
+       SELECT gs::date AS month_start
+       FROM generate_series(
+         date_trunc('month', coalesce($5::date, (now() - interval '11 months')::date)),
+         date_trunc('month', least(coalesce(($6::date - 1), now()::date), now()::date)),
+         interval '1 month') gs
      )
      SELECT to_char(m.month_start, 'YYYY-MM') AS month,
             count(a.id)::int AS actions,
@@ -220,11 +271,29 @@ async function awaitingMyReview(userId) {
   return rows[0].plans;
 }
 
+// Plans and activities started this calendar quarter and last (objectives
+// carry no date of their own),
+// in the user's scope and filters (the Year/Quarter filter is ignored here).
+async function quarterCounts(params) {
+  const { rows } = await pool.query(
+    `WITH ${VISIBLE_PLANS},
+     q AS (SELECT date_trunc('quarter', now()) AS this_start,
+                  date_trunc('quarter', now()) - interval '3 months' AS last_start)
+     SELECT
+       (SELECT count(*) FROM visible_plans, q WHERE created_at >= q.this_start)::int AS plans_this,
+       (SELECT count(*) FROM visible_plans, q WHERE created_at >= q.last_start AND created_at < q.this_start)::int AS plans_last,
+       (SELECT count(*) FROM action_plans a JOIN visible_plans vp ON vp.id = a.plan_id, q WHERE a.created_at >= q.this_start)::int AS actions_this,
+       (SELECT count(*) FROM action_plans a JOIN visible_plans vp ON vp.id = a.plan_id, q WHERE a.created_at >= q.last_start AND a.created_at < q.this_start)::int AS actions_last`,
+    [...params.slice(0, 4), null, null]
+  );
+  return rows[0] ?? { plans_this: 0, plans_last: 0, actions_this: 0, actions_last: 0 };
+}
+
 // User administration figures for Super Admin (all states) and State CQI
 // Coordinator (own states).
 async function userAdministration(admin) {
   const states = [...admin.coordinatorStates];
-  const [pending, unassigned, byRole] = await Promise.all([
+  const [pending, unassigned, byRole, suspended] = await Promise.all([
     pool.query(
       `SELECT count(*)::int AS pending,
               min(rr.created_at) AS oldest
@@ -253,6 +322,16 @@ async function userAdministration(admin) {
        GROUP BY r.code, r.name
        ORDER BY r.name`,
       [admin.superAdmin, states]
+    ),
+    pool.query(
+      `SELECT count(DISTINCT u.id)::int AS users
+       FROM users u
+       LEFT JOIN user_role_assignments a ON a.user_id = u.id
+       LEFT JOIN facilities f ON f.id = a.facility_id
+       LEFT JOIN lgas l ON l.id = coalesce(a.lga_id, f.lga_id)
+       WHERE u.account_status = 'suspended'
+         AND ($1::boolean OR coalesce(a.state_id, l.state_id) = ANY($2::uuid[]))`,
+      [admin.superAdmin, states]
     )
   ]);
 
@@ -260,20 +339,66 @@ async function userAdministration(admin) {
     pending_registrations: pending.rows[0].pending,
     oldest_pending_registration: pending.rows[0].oldest,
     users_without_role: unassigned.rows[0].users,
-    users_by_role: byRole.rows
+    users_by_role: byRole.rows,
+    suspended_users: suspended.rows[0]?.users ?? 0
   };
 }
 
-async function recentActivity() {
+// Latest events, newest first. The Super Administrator sees every event;
+// everyone else sees events and progress updates on plans they can open.
+// Never includes metadata (reasons, emails) beyond what the screen shows.
+async function recentActivity(params, everything) {
   const { rows } = await pool.query(
-    `SELECT al.event_code, al.entity_type, al.entity_id, al.metadata,
-            al.created_at, u.full_name AS actor_name
-     FROM audit_logs al
-     LEFT JOIN users u ON u.id = al.actor_id
-     ORDER BY al.created_at DESC
-     LIMIT 8`
+    `WITH ${VISIBLE_PLANS},
+     events AS (
+       SELECT al.event_code, al.entity_type, al.created_at, u.full_name AS actor_name,
+              coalesce(p.reference_no, ap.reference_no) AS reference,
+              CASE WHEN al.event_code IN ('cqi.plan.submitted', 'cqi.approval.approve', 'cqi.approval.request_revision', 'cqi.approval.reject')
+                   THEN al.metadata ->> 'role' END AS detail
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.actor_id
+       LEFT JOIN cqi_plans p ON al.entity_type = 'cqi_plan' AND p.id = al.entity_id
+       LEFT JOIN action_plans ap ON al.entity_type = 'action_plan' AND ap.id = al.entity_id
+       WHERE $7::boolean
+          OR (al.entity_type = 'cqi_plan' AND al.entity_id IN (SELECT id FROM visible_plans))
+          OR (al.entity_type = 'action_plan' AND ap.plan_id IN (SELECT id FROM visible_plans))
+       ORDER BY al.created_at DESC
+       LIMIT 8
+     ),
+     progress AS (
+       SELECT 'progress.updated'::text AS event_code, 'action_plan'::text AS entity_type, au.created_at,
+              u.full_name AS actor_name, a.reference_no AS reference, au.progress_percent::text AS detail
+       FROM action_updates au
+       JOIN action_plans a ON a.id = au.action_plan_id
+       JOIN visible_plans vp ON vp.id = a.plan_id
+       LEFT JOIN users u ON u.id = au.updated_by
+       ORDER BY au.created_at DESC
+       LIMIT 8
+     )
+     SELECT * FROM (SELECT * FROM events UNION ALL SELECT * FROM progress) x
+     ORDER BY created_at DESC
+     LIMIT 8`,
+    [...params, everything]
   );
   return rows;
+}
+
+// Totals per state, for ranking states when no state is chosen.
+function groupByState(lgas) {
+  const states = new Map();
+  for (const l of lgas) {
+    const s = states.get(l.state_id) ?? { state_id: l.state_id, state_name: l.state_name, facilities: 0, facilities_with_plans: 0, plans: 0, actions: 0, progress_total: 0 };
+    s.facilities += l.facilities;
+    s.facilities_with_plans += l.facilities_with_plans;
+    s.plans += l.plans;
+    s.actions += l.actions;
+    s.progress_total += (l.accepted_progress ?? 0) * l.actions;
+    states.set(l.state_id, s);
+  }
+  return [...states.values()].map(({ progress_total, ...s }) => ({
+    ...s,
+    accepted_progress: s.actions ? Math.round(progress_total / s.actions) : null
+  })).sort((a, b) => (b.accepted_progress ?? -1) - (a.accepted_progress ?? -1) || a.state_name.localeCompare(b.state_name));
 }
 
 function groupByLga(facilityTotals, facilities) {
@@ -329,14 +454,28 @@ function groupByLga(facilityTotals, facilities) {
  *
  * @param {string} userId
  * @param {Array} roles - from rolesFor(userId)
- * @param {{ stateId?: string, lgaId?: string, facilityId?: string }} filters
+ * @param {{ stateId?: string, lgaId?: string, facilityId?: string, year?: number, quarter?: number }} filters
  */
+export function periodOf(year, quarter) {
+  if (!year) return [null, null];
+  const startMonth = quarter ? (quarter - 1) * 3 : 0;
+  const months = quarter ? 3 : 12;
+  const pad = (n) => String(n).padStart(2, '0');
+  const start = `${year}-${pad(startMonth + 1)}-01`;
+  const endMonth = startMonth + months;
+  const end = endMonth >= 12 ? `${year + 1}-01-01` : `${year}-${pad(endMonth + 1)}-01`;
+  return [start, end];
+}
+
 export async function dashboardSummary(userId, roles, filters = {}) {
+  const [periodStart, periodEnd] = periodOf(filters.year, filters.quarter);
   const params = [
     userId,
     filters.stateId ?? null,
     filters.lgaId ?? null,
-    filters.facilityId ?? null
+    filters.facilityId ?? null,
+    periodStart,
+    periodEnd
   ];
 
   const admin = {
@@ -351,7 +490,7 @@ export async function dashboardSummary(userId, roles, filters = {}) {
 
   const [
     totals, facilityTotals, statuses, stages, facilities, monthly,
-    validations, myReviews, users, activity
+    validations, myReviews, users, activity, quarters, options
   ] = await Promise.all([
     kpis(params),
     facilitiesInScope(params),
@@ -362,16 +501,23 @@ export async function dashboardSummary(userId, roles, filters = {}) {
     pendingValidations(userId),
     awaitingMyReview(userId),
     isUserAdmin ? userAdministration(admin) : null,
-    admin.superAdmin ? recentActivity() : null
+    recentActivity(params, admin.superAdmin),
+    quarterCounts(params),
+    filterOptions(userId)
   ]);
+  const byLga = groupByLga(facilityTotals, facilities);
 
   return {
     generated_at: new Date().toISOString(),
     filters: {
       state_id: params[1],
       lga_id: params[2],
-      facility_id: params[3]
+      facility_id: params[3],
+      year: filters.year ?? null,
+      quarter: filters.quarter ?? null
     },
+    options,
+    quarters,
     kpis: {
       ...totals,
       facilities_in_scope: facilityTotals.reduce((sum, row) => sum + row.facilities, 0),
@@ -387,10 +533,12 @@ export async function dashboardSummary(userId, roles, filters = {}) {
     },
     plan_status: statuses,
     pipeline: stages,
-    by_lga: groupByLga(facilityTotals, facilities),
+    by_lga: byLga,
+    by_state: groupByState(byLga),
     facilities,
     trend: monthly,
     users_by_role: users?.users_by_role ?? null,
+    suspended_users: users?.suspended_users ?? null,
     recent_activity: activity
   };
 }

@@ -12,17 +12,21 @@ const optionalUuid = z.string().uuid().optional();
 const filtersSchema = z.object({
   state_id: optionalUuid,
   lga_id: optionalUuid,
-  facility_id: optionalUuid
+  facility_id: optionalUuid,
+  year: z.coerce.number().int().min(2020).max(2100).optional(),
+  quarter: z.coerce.number().int().min(1).max(4).optional()
 });
 
-// GET /api/dashboard/summary?state_id=&lga_id=&facility_id=
+// GET /api/dashboard/summary?state_id=&lga_id=&facility_id=&year=&quarter=
 // All figures are limited to what the signed-in user may see; the optional
 // filters narrow that further and never widen it.
 router.get('/summary', asyncRoute(async (req, res) => {
   const parsed = filtersSchema.safeParse({
     state_id: req.query.state_id || undefined,
     lga_id: req.query.lga_id || undefined,
-    facility_id: req.query.facility_id || undefined
+    facility_id: req.query.facility_id || undefined,
+    year: req.query.year || undefined,
+    quarter: req.query.quarter || undefined
   });
 
   if (!parsed.success) {
@@ -33,7 +37,9 @@ router.get('/summary', asyncRoute(async (req, res) => {
   const summary = await dashboardSummary(req.user.id, roles, {
     stateId: parsed.data.state_id,
     lgaId: parsed.data.lga_id,
-    facilityId: parsed.data.facility_id
+    facilityId: parsed.data.facility_id,
+    year: parsed.data.year,
+    quarter: parsed.data.year ? parsed.data.quarter : undefined
   });
 
   return res.json(summary);
