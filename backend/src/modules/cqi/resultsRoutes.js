@@ -205,6 +205,7 @@ router.post('/objectives/:id/results', asyncRoute(async (req, res) => {
     }
     await audit(c, req.user.id, 'cqi.result.recorded', 'objective_result', row.id,
       { plan_id: plan.id, objective_id: objective.id, kind: body.kind });
+    await tellMe(c, plan.facility_id, objective.reference_no, body.kind, false);
     await c.query('COMMIT');
     const result = (await pool.query(`${RESULT_SELECT} WHERE r.id = $1`, [row.id])).rows[0];
     res.status(201).json({ result, message: 'Saved. An M&E Officer will verify it.' });
@@ -215,6 +216,27 @@ router.post('/objectives/:id/results', asyncRoute(async (req, res) => {
     c.release();
   }
 }));
+
+// Tell the M&E Officers who cover the facility that a result waits for them.
+// The closest level answers: LGA M&E if the LGA has one, otherwise state,
+// otherwise national, so national officers are not told about every number.
+async function tellMe(client, facilityId, referenceNo, kind, resent) {
+  const officers = (await client.query(
+    `WITH f AS (SELECT f.lga_id, l.state_id FROM facilities f JOIN lgas l ON l.id = f.lga_id WHERE f.id = $1),
+     m AS (
+       SELECT a.user_id, CASE a.scope_type WHEN 'lga' THEN 1 WHEN 'state' THEN 2 ELSE 3 END AS level
+         FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+         JOIN users u ON u.id = a.user_id AND u.is_active = true, f
+        WHERE r.code = 'me_officer' AND (a.scope_type = 'national'
+          OR (a.scope_type = 'state' AND a.state_id = f.state_id) OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)))
+     SELECT DISTINCT user_id FROM m WHERE level = (SELECT min(level) FROM m)`,
+    [facilityId])).rows;
+  for (const o of officers) {
+    await notify(client, o.user_id, 'cqi.result.waiting', `Result to verify: ${referenceNo}`,
+      resent ? `A returned ${kind} result was corrected and sent back.` : `A new ${kind} result is waiting for verification.`,
+      '/verification');
+  }
+}
 
 async function loadResult(client, id, lock = false) {
   return (await client.query(
@@ -278,6 +300,7 @@ router.put('/results/:id', asyncRoute(async (req, res) => {
     }
     await audit(c, req.user.id, 'cqi.result.corrected', 'objective_result', current.id,
       { plan_id: plan.id, kind: current.kind, was: current.status });
+    if (current.status === 'returned') await tellMe(c, plan.facility_id, current.reference_no, current.kind, true);
     await c.query('COMMIT');
     const result = (await pool.query(`${RESULT_SELECT} WHERE r.id = $1`, [current.id])).rows[0];
     res.json({ result, message: current.status === 'returned' ? 'Corrected and sent back for verification.' : 'Saved.' });

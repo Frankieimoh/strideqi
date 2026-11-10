@@ -98,8 +98,8 @@ export async function createRegistration(d) {
     await client.query('BEGIN');
     transactionOpen = true;
 
-    // Validate selected state.
-    const state = await client.query(
+    // Validate selected state. National level applicants name no state.
+    const state = d.nationalLevel ? null : await client.query(
       `
       SELECT id
       FROM states
@@ -109,7 +109,7 @@ export async function createRegistration(d) {
       [d.stateId]
     );
 
-    if (!state.rowCount) {
+    if (state && !state.rowCount) {
       return {
         error: 'Invalid state',
         status: 400
@@ -198,20 +198,23 @@ export async function createRegistration(d) {
         user_id,
         requested_state_id,
         requested_lga_id,
-        requested_facility_id
+        requested_facility_id,
+        requested_national
       )
-      VALUES ($1, $2, $3, $4)
+      VALUES ($1, $2, $3, $4, $5)
       `,
       [
         user.rows[0].id,
-        d.stateId,
-        d.lgaId ?? null,
-        d.facilityId ?? null
+        d.nationalLevel ? null : d.stateId,
+        d.nationalLevel ? null : d.lgaId ?? null,
+        d.nationalLevel ? null : d.facilityId ?? null,
+        Boolean(d.nationalLevel)
       ]
     );
 
     // Notify the State CQI Coordinators for the applicant's state.
-    // If the state has none, notify the Super Administrators instead.
+    // If the state has none, or the applicant works at national level
+    // (no state, so no coordinators match), notify the Super Administrators.
     await client.query(
       `
       WITH coordinators AS (
@@ -244,12 +247,14 @@ export async function createRegistration(d) {
         'user_registration',
         'New user registration',
         $1,
-        '/admin/registrations'
+        '/users?tab=pending'
       FROM recipients
       `,
       [
-        `${d.fullName} has registered and awaits role assignment.`,
-        d.stateId
+        d.nationalLevel
+          ? `${d.fullName} has registered at national level and awaits role assignment.`
+          : `${d.fullName} has registered and awaits role assignment.`,
+        d.nationalLevel ? null : d.stateId
       ]
     );
 

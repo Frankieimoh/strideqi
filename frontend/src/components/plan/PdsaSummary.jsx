@@ -28,11 +28,11 @@ export default function PdsaSummary({ actions, cycles, actionsPath }) {
     <section aria-labelledby="pdsa-summary-title" className="space-y-2">
       <div>
         <h4 id="pdsa-summary-title" className="font-semibold text-[#17322d]">Changes being tested</h4>
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Activities with a PDSA log, and where each test stands. Open the <Link to={actionsPath} className="font-semibold text-[#087f73] underline">Action Plans tab</Link> to see every cycle.
         </p>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-[#dde7e4] bg-white">
+      <div className="overflow-x-auto rounded-xl border border-[#cddcd7] bg-white">
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
             <tr className="bg-[#f4f8f7] text-left text-xs text-[#4d6660]">
@@ -47,20 +47,20 @@ export default function PdsaSummary({ actions, cycles, actionsPath }) {
             {rows.map(({ action, list, last, counted, decided }) => (
               <tr key={action.id} className="border-t border-[#eaf0ee] align-top">
                 <td className="px-3.5 py-3">
-                  <span className="block font-mono text-xs text-[#65857e]">{action.reference_no}</span>
+                  <span className="block font-mono text-xs text-[#4a6660]">{action.reference_no}</span>
                   <span className="font-semibold text-[#17322d]">{action.title}</span>
                 </td>
                 <td className="px-3.5 py-3">{list.length}</td>
                 <td className="px-3.5 py-3">{nowAt(last)}</td>
                 <td className="px-3.5 py-3">
-                  {counted ? `${countText(counted)} in cycle ${counted.cycle_no}` : <span className="text-[#65857e]">Not studied yet</span>}
+                  {counted ? `${countText(counted)} in cycle ${counted.cycle_no}` : <span className="text-[#4a6660]">Not studied yet</span>}
                 </td>
                 <td className="px-3.5 py-3">
                   {decided ? (
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${DECISIONS[decided.decision].style}`}>
                       {DECISIONS[decided.decision].label} (cycle {decided.cycle_no})
                     </span>
-                  ) : <span className="text-[#65857e]">None yet</span>}
+                  ) : <span className="text-[#4a6660]">None yet</span>}
                 </td>
               </tr>
             ))}

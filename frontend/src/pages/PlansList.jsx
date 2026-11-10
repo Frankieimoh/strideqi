@@ -185,7 +185,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-[#123f3a]">CQI Plans</h2>
-          <p className="mt-1 text-sm text-[#65857e]">
+          <p className="mt-1 text-sm text-[#4a6660]">
             Plans for the facilities in your scope.
           </p>
         </div>
@@ -219,7 +219,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
               <h3 id="plan-guide-title" className="text-base font-bold text-[#123f3a]">
                 How a CQI plan works
               </h3>
-              <p className="text-sm text-[#65857e]">
+              <p className="text-sm text-[#4a6660]">
                 Five steps from finding a gap to tracking results. Every plan follows the same path.
               </p>
             </div>
@@ -271,7 +271,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
 
         <label className="relative ml-auto flex items-center">
           <span className="sr-only">Search plans</span>
-          <Search size={16} className="pointer-events-none absolute left-3 text-[#65857e]" aria-hidden="true" />
+          <Search size={16} className="pointer-events-none absolute left-3 text-[#4a6660]" aria-hidden="true" />
           <input
             type="search"
             value={search}
@@ -287,13 +287,13 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
       )}
 
       {plans === null && !error && (
-        <p role="status" className="rounded-xl border border-[#dce9e4] bg-white p-6 text-sm text-[#65857e]">
+        <p role="status" className="rounded-xl border border-[#cddcd7] bg-white p-6 text-sm text-[#4a6660]">
           Loading CQI plans...
         </p>
       )}
 
       {plans !== null && (
-        <section className="overflow-x-auto rounded-2xl border border-[#dce9e4] bg-white">
+        <section className="overflow-x-auto rounded-2xl border border-[#cddcd7] bg-white">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="bg-[#f1f6f4] text-left text-xs text-[#4d6660]">
@@ -327,7 +327,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                     </td>
                     <td className="px-4 py-3.5">
                       {plan.facility_name}
-                      <span className="block text-xs text-[#65857e]">{plan.lga_name} · {plan.state_name}</span>
+                      <span className="block text-xs text-[#4a6660]">{plan.lga_name} · {plan.state_name}</span>
                     </td>
                     <td className="px-4 py-3.5">
                       {['completed', 'closed'].includes(plan.implementation_status) ? (
@@ -348,7 +348,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                     </td>
                     <td className="px-4 py-3.5">
                       {plan.approval_status !== 'approved' ? (
-                        <span className="text-[#65857e]">Starts after approval</span>
+                        <span className="text-[#4a6660]">Starts after approval</span>
                       ) : plan.actions_count > 0 ? (
                         <div className="flex items-center gap-2">
                           <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e1ece8]">
@@ -360,10 +360,10 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                           <b>{plan.accepted_progress ?? 0}%</b>
                         </div>
                       ) : (
-                        <span className="text-[#65857e]">No activities yet</span>
+                        <span className="text-[#4a6660]">No activities yet</span>
                       )}
                     </td>
-                    <td className="px-4 py-3.5 text-[#65857e]">{formatDate(plan.updated_at)}</td>
+                    <td className="px-4 py-3.5 text-[#4a6660]">{formatDate(plan.updated_at)}</td>
                   </tr>
                 );
               })}
@@ -371,7 +371,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
           </table>
 
           {visible.length === 0 && (
-            <p className="p-6 text-sm text-[#65857e]">
+            <p className="p-6 text-sm text-[#4a6660]">
               {rows.length === 0 ? 'No CQI plans in your scope yet.' : 'No plans match this filter.'}
             </p>
           )}
@@ -379,7 +379,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
       )}
 
       {rows.length > 0 && (
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Rows that need your action are highlighted. "Where it is now" shows who holds each plan and what happens next.
         </p>
       )}

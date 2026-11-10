@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApi } from '../../lib/api.js';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
 
 // Shown on the sign-in page after signing in with a temporary password from
 // an administrator. Not a <form> because it sits inside the sign-in form.

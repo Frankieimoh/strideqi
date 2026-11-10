@@ -57,12 +57,12 @@ const ROLES_JSON_SQL = `
 
 const REQUEST_JSON_SQL = `
   (SELECT json_build_object(
-     'id', rr.id, 'state_id', rr.requested_state_id, 'lga_id', rr.requested_lga_id, 'facility_id', rr.requested_facility_id,
+     'id', rr.id, 'national', rr.requested_national, 'state_id', rr.requested_state_id, 'lga_id', rr.requested_lga_id, 'facility_id', rr.requested_facility_id,
      'state_name', rs.name, 'lga_name', rl.name, 'facility_name', rf.name,
      'clarification_note', rr.clarification_note, 'clarification_requested_at', rr.clarification_requested_at,
      'created_at', rr.created_at)
    FROM user_registration_requests rr
-   JOIN states rs ON rs.id = rr.requested_state_id
+   LEFT JOIN states rs ON rs.id = rr.requested_state_id
    LEFT JOIN lgas rl ON rl.id = rr.requested_lga_id
    LEFT JOIN facilities rf ON rf.id = rr.requested_facility_id
    WHERE rr.user_id = u.id AND rr.reviewed_at IS NULL

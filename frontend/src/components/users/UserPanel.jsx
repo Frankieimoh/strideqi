@@ -4,10 +4,10 @@ import AdminCredentials from './AdminCredentials.jsx';
 import MoveRequestForm from './MoveRequestForm.jsx';
 import { ROLE_LABELS, assignableRoles, scopesFor, SCOPE_WORD } from '../../lib/roles.js';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primary = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondary = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondary = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 const danger = 'rounded-lg border border-[#f3c3ba] bg-white px-4 py-2 text-sm font-semibold text-[#8f2b1c] hover:bg-[#fdf3f1] disabled:opacity-60';
 
 const formatDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -79,8 +79,8 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
         setDetail(data);
         const r = data.user.request;
         if (data.user.account_status === 'pending' && r) {
-          const roleCode = r.facility_id ? 'facility_focal' : r.lga_id ? 'lga_supervisor' : '';
-          setEditor({ roleCode, scopeType: roleCode ? scopesFor(roleCode, isSuper)[0] : '', place: { stateId: r.state_id, lgaId: r.lga_id || '', facilityId: r.facility_id || '' } });
+          const roleCode = r.national ? 'national_admin' : r.facility_id ? 'facility_focal' : r.lga_id ? 'lga_supervisor' : '';
+          setEditor({ roleCode, scopeType: roleCode ? scopesFor(roleCode, isSuper)[0] : '', place: { stateId: r.state_id || '', lgaId: r.lga_id || '', facilityId: r.facility_id || '' } });
         }
       })
       .catch((err) => { if (active) setLoadError(err.message); });
@@ -100,12 +100,12 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
   }
 
   if (loadError) return <section className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
-  if (!detail) return <section className="rounded-xl border border-[#dde7e4] bg-white p-5 text-sm text-[#65857e]">Loading…</section>;
+  if (!detail) return <section className="rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4a6660]">Loading…</section>;
 
   const { user, history } = detail;
   const pending = user.account_status === 'pending';
   const r = user.request;
-  const requested = r ? [r.facility_name, r.lga_name && `${r.lga_name} LGA`, r.state_name].filter(Boolean).join(', ') : '';
+  const requested = r?.national ? 'National level' : r ? [r.facility_name, r.lga_name && `${r.lga_name} LGA`, r.state_name].filter(Boolean).join(', ') : '';
   const needsNote = ['return', 'reject', 'suspend', 'reactivate'].includes(mode);
 
   return (
@@ -131,18 +131,18 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
       {pending && user.can_manage && editor && (
         <div className="space-y-3">
           <RoleEditor api={api} isSuper={isSuper} allowedStates={allowedStates} value={editor} onChange={setEditor} idPrefix="approve" />
-          <p className="text-xs text-[#65857e]">Access is limited to this place. What they asked for is a starting point, not permission.</p>
+          <p className="text-xs text-[#4a6660]">Access is limited to this place. What they asked for is a starting point, not permission.</p>
         </div>
       )}
 
       {!pending && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#17322d]">Current roles</h3>
-          {user.roles.length === 0 && <p className="text-sm text-[#65857e]">No role yet.</p>}
+          {user.roles.length === 0 && <p className="text-sm text-[#4a6660]">No role yet.</p>}
           {user.roles.map((a) => (
-            <div key={a.id} className="rounded-lg border border-[#dde7e4] p-3">
+            <div key={a.id} className="rounded-lg border border-[#cddcd7] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm"><b>{a.role_label}</b> · {a.scope_label} <span className="text-[#65857e]">since {formatDate(a.since)}</span></p>
+                <p className="text-sm"><b>{a.role_label}</b> · {a.scope_label} <span className="text-[#4a6660]">since {formatDate(a.since)}</span></p>
                 {user.can_manage && editing !== a.id && a.role_code !== 'super_admin' && (
                   <button type="button" onClick={() => {
                     setMode(null);
@@ -220,7 +220,7 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
               <button type="button" onClick={() => setMode(null)} className={secondary}>Cancel</button>
             </>
           )}
-          <span className="text-xs text-[#65857e]">Every decision is recorded.</span>
+          <span className="text-xs text-[#4a6660]">Every decision is recorded.</span>
         </div>
       )}
 
@@ -229,11 +229,11 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
       {!pending && history.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold text-[#17322d]">Role history</h3>
-          <ol className="mt-2 space-y-1.5 border-l-2 border-[#edf2f0] pl-4 text-sm">
+          <ol className="mt-2 space-y-1.5 border-l-2 border-[#e0e9e6] pl-4 text-sm">
             {history.map((h, i) => (
               <li key={i}>
                 <b>{h.role_label}</b>, {h.scope_label}: {formatDate(h.started_at)} to {h.ended_at ? formatDate(h.ended_at) : 'now'}
-                {(h.end_reason || h.start_reason) && <span className="text-[#65857e]"> · {h.end_reason || h.start_reason}</span>}
+                {(h.end_reason || h.start_reason) && <span className="text-[#4a6660]"> · {h.end_reason || h.start_reason}</span>}
               </li>
             ))}
           </ol>

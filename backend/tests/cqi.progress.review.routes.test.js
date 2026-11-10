@@ -168,6 +168,14 @@ for (const scenario of scenarios) {
           };
         }
 
+        // Notification to the person who reported the progress.
+        if (sql.includes('SELECT reference_no FROM cqi_plans')) {
+          return { rowCount: 1, rows: [{ reference_no: 'CQI-AK-2026-00001' }] };
+        }
+        if (sql.includes('INSERT INTO notifications')) {
+          return { rowCount: 1, rows: [] };
+        }
+
         if (sql.includes('UPDATE action_updates')) {
           return {
             rowCount: 1,

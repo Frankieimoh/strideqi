@@ -11,10 +11,10 @@ import { templateModel } from '../lib/templateDownload.js';
 // version they were created from.
 
 const UNITS = ['Percent', 'Number', 'Minutes', 'Hours', 'Days', 'Weeks', 'Months'];
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
@@ -84,7 +84,7 @@ function TemplateDetails({ template }) {
             <div className="mt-1 grid gap-x-6 gap-y-2 sm:grid-cols-2">
               {m.categories.filter((c) => c.causes.length).map((cat) => (
                 <div key={cat.label}>
-                  <p className="text-xs font-semibold text-[#65857e]">{cat.label}</p>
+                  <p className="text-xs font-semibold text-[#4a6660]">{cat.label}</p>
                   <ul className="text-[#2e4a44]">
                     {cat.causes.map((c) => <li key={c.code}><span className="text-xs font-semibold text-[#4d6660]">{c.code}</span> {c.statement}</li>)}
                   </ul>
@@ -105,7 +105,7 @@ function TemplateDetails({ template }) {
             {m.activities.map((a) => (
               <li key={a.n}>
                 {a.title}
-                <span className="block text-xs text-[#65857e]">
+                <span className="block text-xs text-[#4a6660]">
                   {[a.objective && `For ${a.objective}`, a.causes && `Fixes ${a.causes}`, a.output && `Output: ${a.output}`, a.often].filter(Boolean).join(' · ')}
                 </span>
               </li>
@@ -127,7 +127,7 @@ function nextKey(objectives) {
 }
 
 function statusOf(t) {
-  if (!t.is_active) return { text: 'Switched off', className: 'bg-[#edf2f0] text-[#65857e]' };
+  if (!t.is_active) return { text: 'Switched off', className: 'bg-[#edf2f0] text-[#4a6660]' };
   if (t.draft && t.published_version_no) return { text: `v${t.published_version_no} live · v${t.version_no} draft`, className: 'bg-[#fff1d9] text-[#8a4b08]' };
   if (t.draft) return { text: 'Draft, not published', className: 'bg-[#fff1d9] text-[#8a4b08]' };
   return { text: `Published v${t.version_no}`, className: 'bg-[#d9efe9] text-[#064b3e]' };
@@ -202,20 +202,20 @@ function Editor({ api, template, onSaved, onCancel }) {
           <input maxLength={250} value={content.suggested_title} onChange={(e) => set('suggested_title', e.target.value)} className={field} />
         </label>
       </div>
-      <label className={label}>Summary <span className="font-normal text-[#65857e]">(when should a facility use this template?)</span>
+      <label className={label}>Summary <span className="font-normal text-[#4a6660]">(when should a facility use this template?)</span>
         <textarea rows={2} maxLength={600} value={content.summary} onChange={(e) => set('summary', e.target.value)} className={field} />
       </label>
-      <label className={label}>Problem statement prompt <span className="font-normal text-[#65857e]">(questions shown above the problem statement box)</span>
+      <label className={label}>Problem statement prompt <span className="font-normal text-[#4a6660]">(questions shown above the problem statement box)</span>
         <textarea rows={2} maxLength={1000} value={content.problem_prompt} onChange={(e) => set('problem_prompt', e.target.value)} className={field} />
       </label>
 
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-[#17322d]">Suggested root causes</legend>
-        <p className="text-xs text-[#65857e]">
+        <p className="text-xs text-[#4a6660]">
           Common reasons for this problem. Facilities keep, change or delete them; none are marked priority for them.
         </p>
         {causes.map((c, i) => (
-          <div key={c.key} className="grid gap-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4 sm:grid-cols-[220px_minmax(0,1fr)_auto] sm:items-end">
+          <div key={c.key} className="grid gap-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4 sm:grid-cols-[220px_minmax(0,1fr)_auto] sm:items-end">
             <label className={label}>Category
               <select value={c.category} onChange={(e) => setCause(i, 'category', e.target.value)} className={field}>
                 {CAUSE_CATEGORIES.map((cat) => <option key={cat.value} value={cat.value}>{cat.label}</option>)}
@@ -236,11 +236,11 @@ function Editor({ api, template, onSaved, onCancel }) {
 
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-[#17322d]">Suggested objectives</legend>
-        <p className="text-xs text-[#65857e]">Wording only. Facilities add their own baseline, target and date.</p>
+        <p className="text-xs text-[#4a6660]">Wording only. Facilities add their own baseline, target and date.</p>
         {content.objectives.map((o, i) => (
-          <div key={o.key} className="space-y-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4">
+          <div key={o.key} className="space-y-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">Objective {i + 1}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">Objective {i + 1}</p>
               <button type="button" onClick={() => removeObjective(i)} aria-label={`Remove objective ${i + 1}`} className="inline-flex items-center gap-1 text-xs font-semibold text-[#8f2b1c] hover:underline">
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" /> Remove
               </button>
@@ -258,7 +258,7 @@ function Editor({ api, template, onSaved, onCancel }) {
             <label className={label}>Why it matters
               <textarea rows={2} maxLength={1000} value={o.relevance_rationale} onChange={(e) => setObjective(i, 'relevance_rationale', e.target.value)} className={field} />
             </label>
-            <label className={label}>How to find the baseline <span className="font-normal text-[#65857e]">(guidance for the facility)</span>
+            <label className={label}>How to find the baseline <span className="font-normal text-[#4a6660]">(guidance for the facility)</span>
               <textarea rows={2} maxLength={1000} value={o.guidance} onChange={(e) => setObjective(i, 'guidance', e.target.value)} className={field} />
             </label>
           </div>
@@ -271,7 +271,7 @@ function Editor({ api, template, onSaved, onCancel }) {
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-[#17322d]">Suggested activities</legend>
         {content.activities.map((a, i) => (
-          <div key={i} className="space-y-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4">
+          <div key={i} className="space-y-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
               <label className={label}>Activity {i + 1}
                 <input maxLength={250} value={a.title} onChange={(e) => setActivity(i, 'title', e.target.value)} className={field} />
@@ -302,7 +302,7 @@ function Editor({ api, template, onSaved, onCancel }) {
                 <legend className="text-xs font-semibold text-[#2e4a44]">Causes it fixes</legend>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {causes.map((c, ci) => (
-                    <label key={c.key} className="flex items-center gap-1.5 rounded-md border border-[#dde7e4] bg-white px-2 py-1 text-xs">
+                    <label key={c.key} className="flex items-center gap-1.5 rounded-md border border-[#cddcd7] bg-white px-2 py-1 text-xs">
                       <input type="checkbox" checked={(a.cause_keys || []).includes(c.key)} onChange={() => toggleActivityCause(i, c.key)} className="accent-[#087f73]" />
                       {ci + 1}. {c.statement.length > 50 ? `${c.statement.slice(0, 50)}…` : c.statement || '(empty)'}
                     </label>
@@ -345,7 +345,7 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
   }
 
   return (
-    <li className="rounded-xl border border-[#dde7e4] bg-white p-4">
+    <li className="rounded-xl border border-[#cddcd7] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -354,7 +354,7 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
             {template.needs_review && <span className={reviewBadge}>Needs CQI Coordinator review</span>}
           </div>
           {template.content?.summary && <p className="mt-1 text-sm text-[#4d6660]">{template.content.summary}</p>}
-          <p className="mt-1 text-xs text-[#65857e]">
+          <p className="mt-1 text-xs text-[#4a6660]">
             {template.counts.causes} suggested cause{template.counts.causes === 1 ? '' : 's'} · {template.counts.objectives} objective{template.counts.objectives === 1 ? '' : 's'} · {template.counts.activities} activit{template.counts.activities === 1 ? 'y' : 'ies'} · used by {template.plans_count} plan{template.plans_count === 1 ? '' : 's'}
             {template.last_published_at ? ` · last published ${formatDate(template.last_published_at)}` : ''}
           </p>
@@ -395,8 +395,8 @@ function TemplateRow({ api, template, onEdit, onChanged, disabled }) {
           </button>
         </div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#edf2f0] pt-3">
-        <span className="text-xs font-semibold text-[#65857e]">Printable form{template.draft ? ' (this draft)' : ''}:</span>
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#e0e9e6] pt-3">
+        <span className="text-xs font-semibold text-[#4a6660]">Printable form{template.draft ? ' (this draft)' : ''}:</span>
         <DownloadButtons template={template} />
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
@@ -421,17 +421,17 @@ function TemplateLibrary({ api }) {
     <div className="space-y-5">
       <div>
         <h2 className="text-2xl font-bold text-[#17322d]">CQI Templates</h2>
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Standard starting points for CQI plans. Download a template as a printable form to fill in with the facility team, for example
           on a supervisory visit, then enter the plan in the system.
         </p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {templates === null && !error && <p role="status" className="text-sm text-[#65857e]">Loading templates…</p>}
-      {templates?.length === 0 && <p className="text-sm text-[#65857e]">No templates are published yet.</p>}
+      {templates === null && !error && <p role="status" className="text-sm text-[#4a6660]">Loading templates…</p>}
+      {templates?.length === 0 && <p className="text-sm text-[#4a6660]">No templates are published yet.</p>}
       <ul className="space-y-3">
         {(templates || []).map((t) => (
-          <li key={t.id} className="rounded-xl border border-[#dde7e4] bg-white p-4">
+          <li key={t.id} className="rounded-xl border border-[#cddcd7] bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -439,7 +439,7 @@ function TemplateLibrary({ api }) {
                   {t.needs_review && <span className={reviewBadge}>Suggested causes not yet reviewed</span>}
                 </div>
                 {t.content?.summary && <p className="mt-1 text-sm text-[#4d6660]">{t.content.summary}</p>}
-                <p className="mt-1 text-xs text-[#65857e]">
+                <p className="mt-1 text-xs text-[#4a6660]">
                   {t.counts.causes} suggested causes · {t.counts.objectives} objectives · {t.counts.activities} activities · version {t.version_no}
                 </p>
                 <TemplateDetails template={t} />
@@ -487,7 +487,7 @@ function ManageTemplates({ api }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-[#17322d]">CQI Templates</h2>
-          <p className="text-sm text-[#65857e]">
+          <p className="text-sm text-[#4a6660]">
             Standard starting points for CQI plans. Focal persons see a template on the New Plan page once it is published and switched on.
           </p>
         </div>
@@ -501,8 +501,8 @@ function ManageTemplates({ api }) {
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {editing === 'new' && <Editor api={api} onSaved={done} onCancel={() => setEditing(null)} />}
       {current && <Editor key={current.id} api={api} template={current} onSaved={done} onCancel={() => setEditing(null)} />}
-      {templates === null && !error && <p role="status" className="text-sm text-[#65857e]">Loading templates…</p>}
-      {templates?.length === 0 && <p className="text-sm text-[#65857e]">No templates yet.</p>}
+      {templates === null && !error && <p role="status" className="text-sm text-[#4a6660]">Loading templates…</p>}
+      {templates?.length === 0 && <p className="text-sm text-[#4a6660]">No templates yet.</p>}
       <ul className="space-y-3">
         {(templates || []).map((t) => (
           <TemplateRow

@@ -132,12 +132,12 @@ const pct = (value) => (value == null ? '–' : `${value}%`);
 
 function Card({ title, subtitle, action, children, className = '' }) {
   return (
-    <section className={`rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm ${className}`}>
+    <section className={`rounded-2xl border border-[#cddcd7] bg-white p-5 shadow-sm ${className}`}>
       {(title || action) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-[#123f3a]">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-[#65857e]">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-xs text-[#4a6660]">{subtitle}</p>}
           </div>
           {action}
         </div>
@@ -157,7 +157,7 @@ function Select({ label, value, onChange, children, disabled, compact = false })
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded-lg border border-[#cfe0da] bg-white px-3 py-2 text-sm text-[#123f3a] outline-none focus:border-[#087f73] focus:ring-2 focus:ring-[#087f73]/20 disabled:bg-[#f4f8f6] disabled:text-[#8aa39c]"
+        className="rounded-lg border border-[#cfe0da] bg-white px-3 py-2 text-sm text-[#123f3a] outline-none focus:border-[#087f73] focus:ring-2 focus:ring-[#087f73]/20 disabled:bg-[#f4f8f6] disabled:text-[#5f7a74]"
       >
         {children}
       </select>
@@ -172,7 +172,7 @@ function AttentionCard({ icon: Icon, count, label, note, to }) {
       to={to}
       className={`group flex items-start gap-3 rounded-2xl border p-4 transition ${
         clear
-          ? 'border-[#dce9e4] bg-white hover:border-[#b9d6cc]'
+          ? 'border-[#cddcd7] bg-white hover:border-[#b9d6cc]'
           : 'border-[#f1d6a4] bg-[#fffaf0] hover:border-[#e2b866]'
       }`}
     >
@@ -182,7 +182,7 @@ function AttentionCard({ icon: Icon, count, label, note, to }) {
       <div className="min-w-0">
         <p className="text-2xl font-bold leading-none text-[#123f3a]">{count ?? 0}</p>
         <p className="mt-1.5 text-sm font-medium text-[#24443e]">{label}</p>
-        <p className="mt-0.5 text-xs text-[#65857e]">{clear ? 'Nothing waiting' : note}</p>
+        <p className="mt-0.5 text-xs text-[#4a6660]">{clear ? 'Nothing waiting' : note}</p>
       </div>
     </Link>
   );
@@ -190,14 +190,14 @@ function AttentionCard({ icon: Icon, count, label, note, to }) {
 
 function KpiTile({ icon: Icon, label, value, note, children }) {
   return (
-    <div className="rounded-2xl border border-[#dce9e4] bg-white p-4 shadow-sm">
+    <div className="rounded-2xl border border-[#cddcd7] bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium text-[#65857e]">{label}</p>
+        <p className="text-sm font-medium text-[#4a6660]">{label}</p>
         <div className="rounded-lg bg-[#eaf5f0] p-2 text-[#087f73]"><Icon size={18} /></div>
       </div>
       <p className="mt-3 text-3xl font-bold text-[#123f3a]">{value}</p>
       {children}
-      {note && <p className="mt-1.5 text-xs text-[#65857e]">{note}</p>}
+      {note && <p className="mt-1.5 text-xs text-[#4a6660]">{note}</p>}
     </div>
   );
 }
@@ -216,7 +216,7 @@ function ProgressSplit({ validated = 0, selfReported = 0 }) {
         {validated > 0 && <div className="h-full rounded-l-full bg-[#087f73]" style={{ width: `${validated}%` }} />}
         {selfReported > 0 && <div className="h-full bg-[#7cc4b6]" style={{ width: `${selfReported}%` }} />}
       </div>
-      <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-[#65857e]">
+      <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-[#4a6660]">
         <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#087f73]" />Validated {validated}%</span>
         <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#7cc4b6]" />Self-reported {selfReported}%</span>
       </p>
@@ -238,11 +238,11 @@ function Pipeline({ statusCounts, stages }) {
         <li
           key={cell.key}
           className={`relative rounded-xl border px-3 py-3 ${
-            cell.late ? 'border-[#f1d6a4] bg-[#fffaf0]' : 'border-[#dce9e4] bg-[#f8fbfa]'
+            cell.late ? 'border-[#f1d6a4] bg-[#fffaf0]' : 'border-[#cddcd7] bg-[#f8fbfa]'
           }`}
         >
-          <p className="text-xs font-medium text-[#65857e]">
-            <span className="mr-1 text-[#9fb3ad]">{index + 1}</span>{cell.label}
+          <p className="text-xs font-medium text-[#4a6660]">
+            <span className="mr-1 text-[#6b8580]">{index + 1}</span>{cell.label}
           </p>
           <p className="mt-1 text-2xl font-bold text-[#123f3a]">{cell.plans}</p>
           {cell.late > 0 ? (
@@ -250,7 +250,7 @@ function Pipeline({ statusCounts, stages }) {
               <Clock3 size={12} /> {cell.late} past {cell.due} days
             </p>
           ) : cell.wait != null && cell.plans > 0 ? (
-            <p className="mt-0.5 text-xs text-[#65857e]">Longest wait {cell.wait} d</p>
+            <p className="mt-0.5 text-xs text-[#4a6660]">Longest wait {cell.wait} d</p>
           ) : (
             <p className="mt-0.5 text-xs text-transparent">-</p>
           )}
@@ -291,11 +291,11 @@ function Ranking({ rows, levelName, onPick }) {
       )}
     >
       {shown.length === 0 ? (
-        <p className="py-6 text-center text-sm text-[#65857e]">No activities yet, so nothing to rank.</p>
+        <p className="py-6 text-center text-sm text-[#4a6660]">No activities yet, so nothing to rank.</p>
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-[#65857e]">
+            <tr className="text-left text-xs text-[#4a6660]">
               <th className="w-8 pb-2 font-medium">#</th>
               <th className="pb-2 font-medium">{levelName.title}</th>
               <th className="pb-2 text-right font-medium">Plans</th>
@@ -309,10 +309,10 @@ function Ranking({ rows, levelName, onPick }) {
                 onClick={onPick ? () => onPick(row) : undefined}
                 className={`border-t border-[#eef4f2] ${onPick ? 'cursor-pointer hover:bg-[#f4f9f7]' : ''}`}
               >
-                <td className="py-2.5 text-[#8aa39c]">{index + 1}</td>
+                <td className="py-2.5 text-[#5f7a74]">{index + 1}</td>
                 <td className="py-2.5">
                   <p className="font-medium text-[#123f3a]">{row.name}</p>
-                  {row.sub && <p className="text-xs text-[#65857e]">{row.sub}</p>}
+                  {row.sub && <p className="text-xs text-[#4a6660]">{row.sub}</p>}
                 </td>
                 <td className="py-2.5 text-right text-[#4d6660]">{row.plans}</td>
                 <td className="py-2.5 pl-4">
@@ -329,7 +329,7 @@ function Ranking({ rows, levelName, onPick }) {
         </table>
       )}
       {unranked > 0 && (
-        <p className="mt-3 text-xs text-[#65857e]">
+        <p className="mt-3 text-xs text-[#4a6660]">
           {unranked} {unranked === 1 ? levelName.single : levelName.plural} with plans but no activities yet.
         </p>
       )}
@@ -530,7 +530,7 @@ export default function Dashboard({
       {/* Welcome */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-[#65857e]">{today}</p>
+          <p className="text-sm text-[#4a6660]">{today}</p>
           <h1 className="mt-1 text-2xl font-bold text-[#123f3a]">{greeting()}{firstName ? `, ${firstName}` : ''}</h1>
           <div className="mt-2 flex flex-wrap gap-2">
             {roles.map((role, index) => (
@@ -553,7 +553,7 @@ export default function Dashboard({
       </header>
 
       {/* Filters */}
-      <section className="rounded-2xl border border-[#dce9e4] bg-white p-4 shadow-sm" aria-label="Filters">
+      <section className="rounded-2xl border border-[#cddcd7] bg-white p-4 shadow-sm" aria-label="Filters">
         <div className="flex flex-wrap items-end gap-3">
           {stateOptions.length > 1 && (
             <Select label="State" value={filters.state} onChange={(v) => setFilter({ state: v, lga: '', facility: '' })}>
@@ -597,7 +597,7 @@ export default function Dashboard({
           </div>
         </div>
         {data && (
-          <p className="mt-2 text-xs text-[#8aa39c]">
+          <p className="mt-2 text-xs text-[#5f7a74]">
             Last updated {new Date(data.generated_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
             {filters.year ? '. Year and quarter count plans by the date they were started.' : ''}
           </p>
@@ -611,14 +611,14 @@ export default function Dashboard({
       )}
 
       {!data && !result.error && (
-        <p className="py-16 text-center text-sm text-[#65857e]">Loading your dashboard…</p>
+        <p className="py-16 text-center text-sm text-[#4a6660]">Loading your dashboard…</p>
       )}
 
       {data && (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-60' : ''}`}>
           {/* Needs attention */}
           <section aria-label="Needs your attention">
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[#65857e]">Needs your attention</h2>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-[#4a6660]">Needs your attention</h2>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {cards.map((card) => <AttentionCard key={card.label} {...card} />)}
             </div>
@@ -669,7 +669,7 @@ export default function Dashboard({
           <Card title="Approval pipeline" subtitle="Where plans are now. Each reviewer has a set number of days.">
             <Pipeline statusCounts={statusCounts} stages={data.pipeline} />
             {statusCounts.rejected > 0 && (
-              <p className="mt-3 text-xs text-[#65857e]">{statusCounts.rejected} rejected {statusCounts.rejected === 1 ? 'plan is' : 'plans are'} not shown above.</p>
+              <p className="mt-3 text-xs text-[#4a6660]">{statusCounts.rejected} rejected {statusCounts.rejected === 1 ? 'plan is' : 'plans are'} not shown above.</p>
             )}
           </Card>
 
@@ -688,7 +688,7 @@ export default function Dashboard({
             >
               {trend.some((row) => row.accepted_progress != null)
                 ? <ProgressTrend data={trend} />
-                : <p className="py-16 text-center text-sm text-[#65857e]">No activities in this period yet.</p>}
+                : <p className="py-16 text-center text-sm text-[#4a6660]">No activities in this period yet.</p>}
             </Card>
 
             <Card title="Plan status">
@@ -708,7 +708,7 @@ export default function Dashboard({
                   </ul>
                 </div>
               ) : (
-                <p className="py-16 text-center text-sm text-[#65857e]">No plans yet.</p>
+                <p className="py-16 text-center text-sm text-[#4a6660]">No plans yet.</p>
               )}
             </Card>
           </div>
@@ -724,7 +724,7 @@ export default function Dashboard({
                       <span className="font-medium text-[#123f3a]">{f.facility_name}</span>
                       <span className="text-[#4d6660]">{f.plans} {f.plans === 1 ? 'plan' : 'plans'} · {pct(f.accepted_progress)}</span>
                     </div>
-                  )) : <p className="py-6 text-center text-sm text-[#65857e]">No plans yet.</p>}
+                  )) : <p className="py-6 text-center text-sm text-[#4a6660]">No plans yet.</p>}
                 </Card>
               )}
 
@@ -735,17 +735,17 @@ export default function Dashboard({
                     <li key={`${row.created_at}-${index}`} className="flex items-start justify-between gap-3 py-2.5">
                       <div className="min-w-0">
                         <p className="text-sm text-[#123f3a]">{eventText(row)}</p>
-                        <p className="text-xs text-[#65857e]">
+                        <p className="text-xs text-[#4a6660]">
                           {row.actor_name ?? 'System'}
                           {row.reference && <span className="ml-1.5 whitespace-nowrap font-mono text-[#4d6660]">· {row.reference}</span>}
                         </p>
                       </div>
-                      <span className="shrink-0 text-xs text-[#8aa39c]">{timeAgo(row.created_at)}</span>
+                      <span className="shrink-0 text-xs text-[#5f7a74]">{timeAgo(row.created_at)}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="py-6 text-center text-sm text-[#65857e]">Nothing yet.</p>
+                <p className="py-6 text-center text-sm text-[#4a6660]">Nothing yet.</p>
               )}
             </Card>
           </div>
@@ -765,7 +765,7 @@ export default function Dashboard({
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-[#65857e]">
+              <p className="mt-3 text-xs text-[#4a6660]">
                 {data.suspended_users ? `${data.suspended_users} suspended. ` : 'No suspended accounts. '}
                 {attention.users_without_role ? `${attention.users_without_role} without a role.` : ''}
               </p>

@@ -16,11 +16,11 @@ import {
 // Focal Person records them with where each number came from; an M&E Officer
 // whose area covers the facility verifies or returns each one.
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const labelCss = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
-const smallButton = 'rounded-md border border-[#c9d8d4] bg-white px-2.5 py-1 text-xs font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const smallButton = 'rounded-md border border-[#b4c9c3] bg-white px-2.5 py-1 text-xs font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 function errorList(err) {
   const problems = err?.data?.problems;
@@ -86,7 +86,7 @@ function TrendChart({ objective }) {
           </g>
         ))}
       </svg>
-      <figcaption className="px-1 text-xs text-[#65857e]">
+      <figcaption className="px-1 text-xs text-[#4a6660]">
         Filled dots are verified by M&E; open dots are not verified yet.
       </figcaption>
     </figure>
@@ -142,7 +142,7 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
 
   const title = `${result ? 'Correct' : 'Record'} the ${kind === 'monthly' ? 'monthly result' : kind}`;
   return (
-    <form onSubmit={submit} aria-label={title} className="space-y-3 rounded-xl border border-[#c9d8d4] bg-white p-4">
+    <form onSubmit={submit} aria-label={title} className="space-y-3 rounded-xl border border-[#b4c9c3] bg-white p-4">
       <h5 className="font-semibold text-[#17322d]">{title}</h5>
       {result?.status === 'returned' && result.review_comment && (
         <p className="rounded-lg bg-[#fde8e4] p-3 text-sm text-[#8f2b1c]"><strong>M&E comment:</strong> {result.review_comment}</p>
@@ -179,7 +179,7 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
             <input id={`${id}-den`} type="number" min="1" inputMode="numeric" value={form.denominator} onChange={set('denominator')} className={`${field} w-28`} />
           </div>
           <p aria-live="polite" className="rounded-lg bg-[#e6f4f0] px-3 py-2 text-base font-bold text-[#064b3e]">= {shown}</p>
-          <p className="pb-2 text-xs text-[#65857e]">For example, 28 clients had a sample taken out of 47 who were due.</p>
+          <p className="pb-2 text-xs text-[#4a6660]">For example, 28 clients had a sample taken out of 47 who were due.</p>
         </div>
       ) : (
         <div className="max-w-xs">
@@ -192,10 +192,10 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
         <label htmlFor={`${id}-source`} className={labelCss}>Where did the numbers come from?</label>
         <input id={`${id}-source`} value={form.source_note} onChange={set('source_note')} maxLength={300} className={field}
           placeholder="For example: VL register and lab sample book, October 2026" />
-        <p className="mt-1 text-xs text-[#65857e]">Numbers only. Do not type client names, hospital numbers or other client details, and do not upload reports.</p>
+        <p className="mt-1 text-xs text-[#4a6660]">Numbers only. Do not type client names, hospital numbers or other client details, and do not upload reports.</p>
       </div>
       <div>
-        <label htmlFor={`${id}-note`} className={labelCss}>Note <span className="font-normal text-[#65857e]">(optional)</span></label>
+        <label htmlFor={`${id}-note`} className={labelCss}>Note <span className="font-normal text-[#4a6660]">(optional)</span></label>
         <input id={`${id}-note`} value={form.note} onChange={set('note')} maxLength={1000} className={field} />
       </div>
 
@@ -294,7 +294,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
   }
 
   return (
-    <article aria-label={`Objective ${index + 1}`} className="space-y-3 rounded-xl border border-[#dde7e4] bg-white p-4">
+    <article aria-label={`Objective ${index + 1}`} className="space-y-3 rounded-xl border border-[#cddcd7] bg-white p-4">
       <div>
         <p className="text-xs font-bold uppercase tracking-wide text-[#087f73]">Objective {index + 1}</p>
         <p className="mt-0.5 font-semibold text-[#17322d]">{objective.statement}</p>
@@ -344,13 +344,13 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
                     <td className="px-3 py-2.5 font-semibold text-[#17322d]">{resultText(r, objective.unit)}</td>
                     <td className="px-3 py-2.5 text-[#2e4a44]">
                       {r.source_note}
-                      {r.note && <span className="block text-xs text-[#65857e]">{r.note}</span>}
-                      {!isExample && <span className="block text-xs text-[#65857e]">By {r.recorded_by_name}</span>}
+                      {r.note && <span className="block text-xs text-[#4a6660]">{r.note}</span>}
+                      {!isExample && <span className="block text-xs text-[#4a6660]">By {r.recorded_by_name}</span>}
                     </td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={r.status} />
-                      {r.status === 'verified' && r.reviewed_by_name && <span className="mt-1 block text-xs text-[#65857e]">by {r.reviewed_by_name}</span>}
-                      {r.review_comment && <span className={`mt-1 block text-xs ${r.status === 'returned' ? 'text-[#8f2b1c]' : 'text-[#65857e]'}`}>“{r.review_comment}”</span>}
+                      {r.status === 'verified' && r.reviewed_by_name && <span className="mt-1 block text-xs text-[#4a6660]">by {r.reviewed_by_name}</span>}
+                      {r.review_comment && <span className={`mt-1 block text-xs ${r.status === 'returned' ? 'text-[#8f2b1c]' : 'text-[#4a6660]'}`}>“{r.review_comment}”</span>}
                       {canVerify && r.status === 'submitted' && <ReviewControls api={api} result={r} onDone={done} />}
                       {mine && (
                         <div className="mt-2 flex flex-wrap gap-2">
@@ -429,9 +429,9 @@ export default function ResultsTab({ api, plan, onChanged }) {
       </div>
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {!body && !error && <p role="status" className="text-sm text-[#65857e]">Loading results…</p>}
+      {!body && !error && <p role="status" className="text-sm text-[#4a6660]">Loading results…</p>}
       {body && !body.objectives.length && (
-        <p className="rounded-xl border border-dashed border-[#c9d8d4] bg-white p-6 text-center text-sm text-[#65857e]">
+        <p className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-6 text-center text-sm text-[#4a6660]">
           Add a SMART objective first. Its results are recorded here.
         </p>
       )}
@@ -442,7 +442,7 @@ export default function ResultsTab({ api, plan, onChanged }) {
         </p>
       )}
       {body && plan.approval_status === 'under_review' && body.recordable_kinds.length === 0 && (
-        <p className="text-sm text-[#65857e]">The plan is being reviewed. Results can be added again once it is returned or approved.</p>
+        <p className="text-sm text-[#4a6660]">The plan is being reviewed. Results can be added again once it is returned or approved.</p>
       )}
       {body?.objectives.map((o, i) => (
         <ObjectiveResults

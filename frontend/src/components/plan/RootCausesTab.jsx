@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, HelpCircle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { CAUSE_CATEGORIES, repeatsProblem } from '../../lib/rootCauses.js';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
-const smallButton = 'inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-2.5 py-1.5 text-xs font-semibold hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const smallButton = 'inline-flex items-center gap-1.5 rounded-lg border border-[#cddcd7] px-2.5 py-1.5 text-xs font-semibold hover:bg-[#f3f8f6] disabled:opacity-60';
 
 // The guide opens by itself the first few times someone visits the tab.
 const GUIDE_KEY = 'ecews_cqi_root_cause_guide_views';
@@ -50,7 +50,7 @@ function Guide({ examplePath, onHide }) {
             <li>On Action Plans, give every priority cause at least one activity.</li>
           </ol>
         </div>
-        <div className="rounded-lg border border-[#dde7e4] bg-white p-4">
+        <div className="rounded-lg border border-[#cddcd7] bg-white p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#4d6660]">Short example: asking why</p>
           <p className="mt-2 text-sm leading-6 text-[#2e4a44]">
             <strong>Why</strong> were samples not taken? Clients left without being bled.<br />
@@ -85,16 +85,16 @@ function CauseDot({ priority }) {
 
 function FishboneCard({ category, causes }) {
   return (
-    <div className="min-h-[120px] rounded-lg border border-[#c9d8d4] bg-white p-3">
+    <div className="min-h-[120px] rounded-lg border border-[#b4c9c3] bg-white p-3">
       <p className="text-xs font-bold text-[#0f3d36]">{category.label}</p>
       <ul className="mt-2 space-y-1.5">
         {causes.map((c) => (
           <li key={c.id} className={`flex gap-1.5 text-xs leading-snug ${c.is_priority ? 'font-semibold text-[#17322d]' : 'text-[#4d6660]'}`}>
             <CauseDot priority={c.is_priority} />
-            <span><span className="text-[#65857e]">{c.code}</span> {c.statement}</span>
+            <span><span className="text-[#4a6660]">{c.code}</span> {c.statement}</span>
           </li>
         ))}
-        {!causes.length && <li className="text-xs text-[#65857e]">No causes yet</li>}
+        {!causes.length && <li className="text-xs text-[#4a6660]">No causes yet</li>}
       </ul>
     </div>
   );
@@ -106,7 +106,7 @@ function Fishbone({ causes, problem }) {
   const top = CAUSE_CATEGORIES.slice(0, 4);
   const bottom = CAUSE_CATEGORIES.slice(4);
   return (
-    <figure aria-label="Fishbone diagram of the root causes" className="hidden rounded-xl border border-[#dde7e4] bg-[#fbfdfc] p-4 md:block">
+    <figure aria-label="Fishbone diagram of the root causes" className="hidden rounded-xl border border-[#cddcd7] bg-[#fbfdfc] p-4 md:block">
       <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_200px] gap-x-3">
         {top.map((category) => (
           <div key={category.value} className="flex flex-col">
@@ -163,7 +163,7 @@ function CauseForm({ initial, problem, busy, error, submitLabel, onSubmit, onCan
           <select value={form.category} onChange={set('category')} className={field}>
             {CAUSE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
-          <span className="mt-1 block text-xs font-normal text-[#65857e]">
+          <span className="mt-1 block text-xs font-normal text-[#4a6660]">
             {CAUSE_CATEGORIES.find((c) => c.value === form.category)?.hint}
           </span>
         </label>
@@ -187,7 +187,7 @@ function CauseForm({ initial, problem, busy, error, submitLabel, onSubmit, onCan
         </p>
       )}
       <label className={label}>
-        Note <span className="font-normal text-[#65857e]">(optional: what you saw, for example &ldquo;mostly on Tuesday clinic&rdquo;)</span>
+        Note <span className="font-normal text-[#4a6660]">(optional: what you saw, for example &ldquo;mostly on Tuesday clinic&rdquo;)</span>
         <input maxLength={1000} value={form.gap_note} onChange={set('gap_note')} className={field} />
       </label>
       <label className="flex items-center gap-2 text-sm font-semibold text-[#2e4a44]">
@@ -267,7 +267,7 @@ function CauseRow({ api, cause, problem, activities, canEdit, pointedAt, onChang
         <span className="w-10 shrink-0 pt-0.5 text-xs font-bold text-[#4d6660]">{cause.code}</span>
         <div className="min-w-0 flex-1 basis-80">
           <p className={`text-sm leading-6 ${cause.is_priority ? 'font-semibold text-[#17322d]' : 'text-[#2e4a44]'}`}>{cause.statement}</p>
-          {cause.gap_note && <p className="text-xs text-[#65857e]">{cause.gap_note}</p>}
+          {cause.gap_note && <p className="text-xs text-[#4a6660]">{cause.gap_note}</p>}
           {pointedAt && (
             <p className="mt-1 text-xs font-semibold text-[#8a4b08]">The reviewer&rsquo;s return comment is about this cause.</p>
           )}
@@ -285,7 +285,7 @@ function CauseRow({ api, cause, problem, activities, canEdit, pointedAt, onChang
         <div className="flex flex-wrap items-center justify-end gap-2">
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${status.className}`}>{status.text}</span>
           {canEdit ? (
-            <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${isPriority ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#c9d8d4] bg-white text-[#2e4a44]'}`}>
+            <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${isPriority ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#b4c9c3] bg-white text-[#2e4a44]'}`}>
               <input type="checkbox" checked={isPriority} disabled={busy} onChange={togglePriority} className="h-4 w-4 accent-[#087f73]" />
               Priority
             </label>
@@ -352,7 +352,7 @@ export default function RootCausesTab({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h3 className="text-lg font-semibold text-[#17322d]">Root causes</h3>
-          <p className="text-sm text-[#65857e]">
+          <p className="text-sm text-[#4a6660]">
             {canEdit
               ? 'List why the gap happens under each category, then tick the causes your team will work on. Every priority cause needs at least one activity.'
               : 'Written by the facility team. Priority causes are the ones the team chose to work on.'}
@@ -371,7 +371,7 @@ export default function RootCausesTab({
       {guideOpen && <Guide examplePath={plan.is_example ? null : examplePath} onHide={() => setGuideOpen(false)} />}
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {loading && <p role="status" className="text-sm text-[#65857e]">Loading root causes…</p>}
+      {loading && <p role="status" className="text-sm text-[#4a6660]">Loading root causes…</p>}
 
       {!loading && (
         <div className="grid gap-3 sm:grid-cols-3">
@@ -380,8 +380,8 @@ export default function RootCausesTab({
             ['Priority causes', priority.length, priority.length ? null : 'Tick the ones you will work on'],
             ['Priority causes with no activity', missing.length, missing.length ? 'Add activities on Action Plans' : null]
           ].map(([text, value, note]) => (
-            <div key={text} className={`rounded-xl border bg-white p-4 ${note ? 'border-[#f1d6a4]' : 'border-[#dde7e4]'}`}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">{text}</p>
+            <div key={text} className={`rounded-xl border bg-white p-4 ${note ? 'border-[#f1d6a4]' : 'border-[#cddcd7]'}`}>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">{text}</p>
               <p className="mt-1 text-2xl font-bold text-[#17322d]">{value}</p>
               {note && <p className="text-xs font-semibold text-[#8a4b08]">{note}</p>}
             </div>
@@ -390,7 +390,7 @@ export default function RootCausesTab({
       )}
 
       <Fishbone causes={causes} problem={plan.description} />
-      <p className="text-xs text-[#65857e] md:hidden">On a phone the causes show as a list. Open the plan on a computer to see the fishbone diagram.</p>
+      <p className="text-xs text-[#4a6660] md:hidden">On a phone the causes show as a list. Open the plan on a computer to see the fishbone diagram.</p>
 
       {canEdit && (
         adding ? (
@@ -418,7 +418,7 @@ export default function RootCausesTab({
           const list = causes.filter((c) => c.category === category.value);
           const pr = list.filter((c) => c.is_priority).length;
           return (
-            <section key={category.value} aria-label={category.label} className="overflow-hidden rounded-xl border border-[#dde7e4] bg-white">
+            <section key={category.value} aria-label={category.label} className="overflow-hidden rounded-xl border border-[#cddcd7] bg-white">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-[#f4f8f7] px-4 py-2.5">
                 <h4 className="text-sm font-semibold text-[#17322d]">{category.label}</h4>
                 <span className="text-xs text-[#4d6660]">
@@ -441,7 +441,7 @@ export default function RootCausesTab({
                   ))}
                 </ul>
               ) : (
-                <p className="border-t border-[#eaf0ee] px-4 py-3 text-xs text-[#65857e]">
+                <p className="border-t border-[#eaf0ee] px-4 py-3 text-xs text-[#4a6660]">
                   No causes in this category. That is fine if the team found none.
                 </p>
               )}

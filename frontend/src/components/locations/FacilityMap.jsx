@@ -143,7 +143,7 @@ export default function FacilityMap({ api, states, lgas, showState, stateId, lga
         {data && <span>{data.points.length} {data.points.length === 1 ? 'facility' : 'facilities'} shown</span>}
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div ref={box} role="region" aria-label="Map of facilities" className="h-[560px] overflow-hidden rounded-xl border border-[#dde7e4] bg-[#eaf1ef]" />
+      <div ref={box} role="region" aria-label="Map of facilities" className="h-[560px] overflow-hidden rounded-xl border border-[#cddcd7] bg-[#eaf1ef]" />
       {data && data.missing > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-semibold text-[#8a4b08]">{data.missing} {data.missing === 1 ? 'facility has' : 'facilities have'} no location yet, so {data.missing === 1 ? 'it is' : 'they are'} not on the map.</span>

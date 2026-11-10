@@ -27,7 +27,7 @@ async function adminScope(client,userId){
 const assigner=scope=>({superAdmin:scope.national,coordinatorStates:scope.states});
 const allowed=(scope,stateId)=>scope.national||scope.states.has(stateId);
 async function loadRequest(client,id,lock=false){
- const r=await client.query(`SELECT rr.*,u.full_name,u.email,u.account_status,u.is_active,s.name AS state_name,l.name AS lga_name,f.name AS facility_name FROM user_registration_requests rr JOIN users u ON u.id=rr.user_id JOIN states s ON s.id=rr.requested_state_id LEFT JOIN lgas l ON l.id=rr.requested_lga_id LEFT JOIN facilities f ON f.id=rr.requested_facility_id WHERE rr.id=$1 ${lock?'FOR UPDATE OF rr,u':''}`,[id]);return r.rows[0];
+ const r=await client.query(`SELECT rr.*,u.full_name,u.email,u.account_status,u.is_active,s.name AS state_name,l.name AS lga_name,f.name AS facility_name FROM user_registration_requests rr JOIN users u ON u.id=rr.user_id LEFT JOIN states s ON s.id=rr.requested_state_id LEFT JOIN lgas l ON l.id=rr.requested_lga_id LEFT JOIN facilities f ON f.id=rr.requested_facility_id WHERE rr.id=$1 ${lock?'FOR UPDATE OF rr,u':''}`,[id]);return r.rows[0];
 }
 function sendError(res,status,message){return res.status(status).json({error:message});}
 
@@ -43,9 +43,9 @@ router.get('/registrations',async(req,res,next)=>{try{
  const stateId=req.query.stateId?uuid.safeParse(req.query.stateId):null;if(stateId&&!stateId.success)return sendError(res,400,'Invalid stateId');
  const params=[scope.national,[...scope.states],status.data,`%${search.data}%`,stateId?.data||null];
  const where=`WHERE ($1::boolean OR rr.requested_state_id=ANY($2::uuid[])) AND ($3='all' OR u.account_status=$3) AND ($4='%%' OR u.full_name ILIKE $4 OR u.email ILIKE $4) AND ($5::uuid IS NULL OR rr.requested_state_id=$5)`;
- const from=`FROM user_registration_requests rr JOIN users u ON u.id=rr.user_id JOIN states s ON s.id=rr.requested_state_id LEFT JOIN lgas l ON l.id=rr.requested_lga_id LEFT JOIN facilities f ON f.id=rr.requested_facility_id`;
+ const from=`FROM user_registration_requests rr JOIN users u ON u.id=rr.user_id LEFT JOIN states s ON s.id=rr.requested_state_id LEFT JOIN lgas l ON l.id=rr.requested_lga_id LEFT JOIN facilities f ON f.id=rr.requested_facility_id`;
  const count=await pool.query(`SELECT count(*)::int AS total ${from} ${where}`,params);
- const rows=await pool.query(`SELECT rr.id,rr.user_id,rr.created_at,rr.reviewed_at,rr.review_notes,u.full_name,u.email,u.account_status,rr.requested_state_id,rr.requested_lga_id,rr.requested_facility_id,s.name AS state_name,l.name AS lga_name,f.name AS facility_name ${from} ${where} ORDER BY rr.created_at DESC,rr.id DESC LIMIT $6 OFFSET $7`,[...params,pageSize.data,(page.data-1)*pageSize.data]);
+ const rows=await pool.query(`SELECT rr.id,rr.user_id,rr.created_at,rr.reviewed_at,rr.review_notes,u.full_name,u.email,u.account_status,rr.requested_national,rr.requested_state_id,rr.requested_lga_id,rr.requested_facility_id,s.name AS state_name,l.name AS lga_name,f.name AS facility_name ${from} ${where} ORDER BY rr.created_at DESC,rr.id DESC LIMIT $6 OFFSET $7`,[...params,pageSize.data,(page.data-1)*pageSize.data]);
  res.json({registrations:rows.rows,total:count.rows[0].total,page:page.data,pageSize:pageSize.data});
 }catch(e){next(e)}});
 
@@ -76,7 +76,7 @@ router.post('/registrations/:id/approve',async(req,res,next)=>{
  WHEN $1='facility' THEN (SELECT l.state_id FROM facilities f JOIN lgas l ON l.id=f.lga_id WHERE f.id=$4 AND f.is_active=true)
  ELSE NULL END AS state_id`,[d.scopeType,d.stateId||null,d.lgaId||null,d.facilityId||null]);
   const targetState=geo.rows[0].state_id;
-  if(d.scopeType!=='national'&&(!targetState||targetState!==record.requested_state_id||!allowed(scope,targetState))){await client.query('ROLLBACK');return sendError(res,400,'Assigned geography must belong to applicant state and administrator scope');}
+  if(d.scopeType!=='national'&&(!targetState||(record.requested_national?!scope.national:targetState!==record.requested_state_id)||!allowed(scope,targetState))){await client.query('ROLLBACK');return sendError(res,400,'Assigned geography must belong to applicant state and administrator scope');}
   const role=await client.query('SELECT id FROM roles WHERE code=$1',[d.roleCode]);
   if(!role.rowCount){await client.query('ROLLBACK');return sendError(res,409,'Role is missing in roles table; configure it first');}
   const created=await client.query(`INSERT INTO user_role_assignments(user_id,role_id,scope_type,state_id,lga_id,facility_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[record.user_id,role.rows[0].id,d.scopeType,d.stateId||null,d.lgaId||null,d.facilityId||null]);

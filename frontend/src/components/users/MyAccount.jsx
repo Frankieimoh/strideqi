@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import MoveRequestForm from './MoveRequestForm.jsx';
 
 // For LGA and facility staff: own profile, move requests and a read-only team list.
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const formatDate = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const STATUS = {
   pending: 'Waiting for review', released: 'Released, waiting for the new state', approved: 'Approved, waiting for its date',
@@ -56,7 +56,7 @@ export default function MyAccount({ api }) {
     }
   }
 
-  if (!profile) return <p role="status" className="text-sm text-[#65857e]">{error || 'Loading…'}</p>;
+  if (!profile) return <p role="status" className="text-sm text-[#4a6660]">{error || 'Loading…'}</p>;
   const open = moves.find((m) => ['pending', 'released', 'approved'].includes(m.status));
   const last = moves[0];
 
@@ -65,7 +65,7 @@ export default function MyAccount({ api }) {
       {message && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{message}</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      <section aria-labelledby="profile-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
+      <section aria-labelledby="profile-title" className="space-y-4 rounded-xl border border-[#cddcd7] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="profile-title" className="text-base font-semibold text-[#17322d]">Personal details</h2>
           <p className="text-sm text-[#4d6660]">Your role and place are set by the State CQI Coordinator.</p>
@@ -103,7 +103,7 @@ export default function MyAccount({ api }) {
         )}
 
         {last && (
-          <div role="status" className={`space-y-1 rounded-lg border p-3 text-sm ${open ? 'border-[#c8daf3] bg-[#f2f7fd] text-[#1d4f91]' : 'border-[#dde7e4] bg-[#f7faf9] text-[#2e4a44]'}`}>
+          <div role="status" className={`space-y-1 rounded-lg border p-3 text-sm ${open ? 'border-[#c8daf3] bg-[#f2f7fd] text-[#1d4f91]' : 'border-[#cddcd7] bg-[#f7faf9] text-[#2e4a44]'}`}>
             <p className="font-semibold">Move request: {STATUS[last.status] || last.status}</p>
             <p>To {last.to.role_label} at {last.to.place}, from {formatDate(last.effective_date)}.</p>
             {open && <p className="text-xs">{last.stage}. Until it is approved and the date arrives, you keep your current access.</p>}
@@ -116,17 +116,17 @@ export default function MyAccount({ api }) {
       </section>
 
       {team && (
-        <section aria-labelledby="team-title" className="rounded-xl border border-[#dde7e4] bg-white">
-          <div className="border-b border-[#edf2f0] p-4">
+        <section aria-labelledby="team-title" className="rounded-xl border border-[#cddcd7] bg-white">
+          <div className="border-b border-[#e0e9e6] p-4">
             <h2 id="team-title" className="text-base font-semibold text-[#17322d]">{team.scope === 'lga' ? 'CQI users in your LGA' : 'Your facility CQI team'}</h2>
             <p className="text-sm text-[#4d6660]">Read-only. Ask the State CQI Coordinator to add or change people.</p>
           </div>
           <ul>
             {team.team.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#edf2f0] px-4 py-3 last:border-0">
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e0e9e6] px-4 py-3 last:border-0">
                 <div>
                   <p className="font-semibold text-[#17322d]">{t.full_name}</p>
-                  {t.email && <p className="text-xs text-[#65857e]">{t.email}</p>}
+                  {t.email && <p className="text-xs text-[#4a6660]">{t.email}</p>}
                 </div>
                 <p className="text-sm text-[#2e4a44]">{t.roles.map((r) => (team.scope === 'lga' || team.multi_place ? `${r.role_label}, ${r.scope_label}` : r.role_label)).join('; ')}</p>
               </li>

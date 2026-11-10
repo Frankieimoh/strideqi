@@ -14,18 +14,18 @@ function Tile({ label, value, note, to }) {
     <>
       <p className="text-sm text-[#4d6660]">{label}</p>
       <p className="mt-1 text-2xl font-bold text-[#123f3a]">{value ?? '–'}</p>
-      {note && <p className="mt-0.5 text-xs text-[#65857e]">{note}</p>}
+      {note && <p className="mt-0.5 text-xs text-[#4a6660]">{note}</p>}
     </>
   );
   return to ? (
-    <Link to={to} className="block rounded-2xl border border-[#dce9e4] bg-white p-4 shadow-sm hover:border-[#9fd0c5]">{body}</Link>
+    <Link to={to} className="block rounded-2xl border border-[#cddcd7] bg-white p-4 shadow-sm hover:border-[#9fd0c5]">{body}</Link>
   ) : (
-    <div className="rounded-2xl border border-[#dce9e4] bg-white p-4 shadow-sm">{body}</div>
+    <div className="rounded-2xl border border-[#cddcd7] bg-white p-4 shadow-sm">{body}</div>
   );
 }
 
 function Figure({ value, unit, status }) {
-  if (value == null) return <span className="text-[#65857e]">–</span>;
+  if (value == null) return <span className="text-[#4a6660]">–</span>;
   if (status === 'verified') {
     return (
       <span className="inline-flex items-center gap-1 font-semibold text-[#123f3a]">
@@ -46,7 +46,7 @@ function Figure({ value, unit, status }) {
 }
 
 function Meter({ value }) {
-  if (value == null) return <span className="text-xs text-[#65857e]">Not enough data</span>;
+  if (value == null) return <span className="text-xs text-[#4a6660]">Not enough data</span>;
   const shown = Math.max(0, Math.min(100, value));
   return (
     <div className="flex items-center gap-2">
@@ -85,7 +85,7 @@ export default function MeResults({ request, stateId, lgaId }) {
 
   return (
     <section aria-labelledby="me-results-title" className="space-y-3">
-      <h2 id="me-results-title" className="text-sm font-semibold uppercase tracking-wide text-[#65857e]">Results and verification</h2>
+      <h2 id="me-results-title" className="text-sm font-semibold uppercase tracking-wide text-[#4a6660]">Results and verification</h2>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile label="Results to verify" value={s.waiting} note="Recorded by facilities, not checked yet" to="/verification" />
         <Tile label="Returned for correction" value={s.returned} note="Waiting for the facility" to="/verification?tab=returned" />
@@ -94,9 +94,9 @@ export default function MeResults({ request, stateId, lgaId }) {
           note="No baseline numbers, or no measurable target" to="/verification?tab=completeness" />
       </div>
 
-      <div className="rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm">
+      <div className="rounded-2xl border border-[#cddcd7] bg-white p-5 shadow-sm">
         <h3 className="font-semibold text-[#123f3a]">Results against target</h3>
-        <p className="mt-0.5 text-sm text-[#65857e]">
+        <p className="mt-0.5 text-sm text-[#4a6660]">
           Each objective on an approved plan: where it started, its latest result and how far it has moved towards the target.
           Figures with a tick are verified by M&E.
         </p>
@@ -116,7 +116,7 @@ export default function MeResults({ request, stateId, lgaId }) {
                 {rows.map((r) => (
                   <tr key={r.objective_id} className="border-t border-[#eaf0ee] align-top">
                     <td className="max-w-md px-3 py-2.5">
-                      <p className="text-xs text-[#65857e]">
+                      <p className="text-xs text-[#4a6660]">
                         {r.facility_name} · {r.lga_name} ·{' '}
                         <Link to={`/plans/${encodeURIComponent(r.reference_no)}/results`} className="font-semibold text-[#087f73] underline">{r.reference_no}</Link>
                       </p>
@@ -131,11 +131,11 @@ export default function MeResults({ request, stateId, lgaId }) {
                       {r.latest_value != null ? (
                         <>
                           <Figure value={r.latest_value} unit={r.unit} status={r.latest_status} />
-                          <span className="block text-xs text-[#65857e]">
+                          <span className="block text-xs text-[#4a6660]">
                             {r.latest_kind === 'monthly' ? monthName(r.latest_period_end.slice(0, 7)) : KIND_LABEL[r.latest_kind]}
                           </span>
                         </>
-                      ) : <span className="text-xs text-[#65857e]">No result yet</span>}
+                      ) : <span className="text-xs text-[#4a6660]">No result yet</span>}
                     </td>
                     <td className="px-3 py-2.5 font-semibold text-[#123f3a]">{valueText(r.target, r.unit)}</td>
                     <td className="px-3 py-2.5"><Meter value={r.towards_target} /></td>
@@ -145,7 +145,7 @@ export default function MeResults({ request, stateId, lgaId }) {
             </table>
           </div>
         ) : (
-          <p className="py-8 text-center text-sm text-[#65857e]">No approved plans with objectives in this area yet.</p>
+          <p className="py-8 text-center text-sm text-[#4a6660]">No approved plans with objectives in this area yet.</p>
         )}
       </div>
     </section>

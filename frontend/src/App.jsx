@@ -552,7 +552,7 @@ export default function App() {
   // ============================================
 
   return (
-    <div className="min-h-screen bg-[#f2f8f6] text-[#123f3a]">
+    <div className="min-h-screen bg-[#f6f8f8] text-[#123f3a]">
 
       {/* IDLE WARNING: shown shortly before signing out an unused tab */}
       {idle.secondsLeft !== null && (
@@ -566,7 +566,7 @@ export default function App() {
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={handleLogout}
-                className="rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">
+                className="rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">
                 Sign out now
               </button>
               <button type="button" onClick={idle.stayActive} autoFocus
@@ -626,6 +626,9 @@ export default function App() {
           setAccountOpen={setAccountOpen}
           user={user}
           roleLabel={roleLabel}
+          token={session.accessToken}
+          onUnauthorized={handleLogout}
+          navigateTo={(path) => { setAccountOpen(false); navigate(path); }}
         />
         {/* ===================================== */}
         {/* DASHBOARD AND PAGE CONTENT */}
@@ -639,7 +642,7 @@ export default function App() {
             <Route
               path="/dashboard"
               element={
-                <Suspense fallback={<p className="py-16 text-center text-sm text-[#65857e]">Loading your dashboard…</p>}>
+                <Suspense fallback={<p className="py-16 text-center text-sm text-[#4a6660]">Loading your dashboard…</p>}>
                   <Dashboard
                     user={user}
                     token={session.accessToken}

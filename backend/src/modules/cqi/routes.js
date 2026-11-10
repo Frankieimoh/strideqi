@@ -15,6 +15,7 @@ import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
 import { planRowsFromTemplate } from './templates.js';
 import { linkPlanToRecommendation } from '../recommendations/routes.js';
+import { notify } from '../shared/admin.js';
 import {
   CAUSE_CATEGORIES,
   FREQUENCIES,
@@ -139,6 +140,15 @@ function handleActionDatabaseError(err, res) {
 // =====================================================
 // SHARED HELPERS
 // =====================================================
+
+// Tell a person an activity is now theirs (not when they assign it to themselves).
+async function tellAssignee(client, action, plan, actorId, previous = null) {
+  const to = action.assigned_to;
+  if (!to || String(to) === String(actorId) || String(to) === String(previous)) return;
+  await notify(client, to, 'cqi.action.assigned', `Activity for you: ${plan.reference_no}`,
+    `You are responsible for "${action.title}"${action.due_date ? `, due ${action.due_date}` : ''}.`,
+    `/plans/${encodeURIComponent(plan.reference_no)}/actions`);
+}
 
 async function getPlan(planId, client = pool, lock = false) {
   const result = await client.query(
@@ -1302,6 +1312,7 @@ router.post(
       );
 
       await setActionCauses(c, r.rows[0].id, plan.id, a.root_cause_ids);
+      await tellAssignee(c, r.rows[0], plan, req.user.id);
 
       await c.query('COMMIT');
 
@@ -1433,6 +1444,7 @@ router.put(
       if (a.root_cause_ids) {
         await setActionCauses(c, req.params.id, plan.id, a.root_cause_ids);
       }
+      await tellAssignee(c, r.rows[0], plan, req.user.id, existing.assigned_to);
 
       await c.query('COMMIT');
 
@@ -1602,6 +1614,20 @@ router.post(
         updatedAction = statusResult.rows[0];
       }
 
+      // A team member's report waits for the Focal Person.
+      if (isAssignedTeamMember) {
+        const focals = await c.query(
+          `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+             JOIN users u ON u.id = a.user_id AND u.is_active = true
+            WHERE r.code = 'facility_focal' AND a.facility_id = $1 AND a.user_id <> $2`,
+          [plan.facility_id, req.user.id]);
+        for (const f of focals.rows) {
+          await notify(c, f.user_id, 'cqi.progress.waiting', `Progress to validate: ${plan.reference_no}`,
+            `${req.user.full_name ?? 'A team member'} reported ${u.progress_percent}% on "${existing.title}".`,
+            `/plans/${encodeURIComponent(plan.reference_no)}/progress`);
+        }
+      }
+
       await c.query('COMMIT');
 
       return res.status(201).json({
@@ -1724,6 +1750,14 @@ router.patch(
           error: 'This progress submission has already been reviewed.'
         });
       }
+
+      const ref = (await c.query('SELECT reference_no FROM cqi_plans WHERE id = $1', [action.plan_id])).rows[0].reference_no;
+      const ok = validation_status === 'validated';
+      await notify(c, update.updated_by, ok ? 'cqi.progress.validated' : 'cqi.progress.returned',
+        `${ok ? 'Progress accepted' : 'Progress sent back'}: ${ref}`,
+        ok ? `Your ${update.progress_percent}% report on "${action.title}" was accepted.`
+           : `Your report on "${action.title}" was sent back: ${review_notes ?? ''}`.trim(),
+        `/plans/${encodeURIComponent(ref)}/progress`);
 
       await c.query('COMMIT');
 

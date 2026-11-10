@@ -306,7 +306,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
                 Welcome back
               </h2>
 
-              <p className="mt-3 text-sm leading-7 text-[#65857e]">
+              <p className="mt-3 text-sm leading-7 text-[#4a6660]">
                 Sign in to manage and monitor healthcare
                 quality improvement activities.
               </p>
@@ -332,7 +332,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
 
                   <Mail
                     size={19}
-                    className="shrink-0 text-[#65857e]"
+                    className="shrink-0 text-[#4a6660]"
                   />
 
                   <input
@@ -348,7 +348,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
                       setError('');
                     }}
                     placeholder="Enter your email address"
-                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#91a9a2]"
+                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#6b8580]"
                   />
 
                 </div>
@@ -367,7 +367,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
 
                   <LockKeyhole
                     size={19}
-                    className="shrink-0 text-[#65857e]"
+                    className="shrink-0 text-[#4a6660]"
                   />
 
                   <input
@@ -381,7 +381,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
                       setError('');
                     }}
                     placeholder="Enter your password"
-                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#91a9a2]"
+                    className="min-w-0 w-full bg-transparent py-3.5 text-sm text-[#123f3a] outline-none placeholder:text-[#6b8580]"
                   />
 
                   {/* Password visibility toggle */}
@@ -396,7 +396,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
                         : 'Show password'
                     }
                     aria-pressed={showPassword}
-                    className="shrink-0 rounded-lg p-1 text-[#65857e] hover:bg-[#eaf5f0] hover:text-[#087f73]"
+                    className="shrink-0 rounded-lg p-1 text-[#4a6660] hover:bg-[#eaf5f0] hover:text-[#087f73]"
                   >
                     {showPassword ? (
                       <EyeOff size={19} />
@@ -471,7 +471,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
 
             {/* CREATE ACCOUNT LINK */}
             <div className="mt-6 text-center">
-              <p className="text-sm text-[#65857e]">
+              <p className="text-sm text-[#4a6660]">
                 Don't have an account?{' '}
                 <button
                   type="button"
@@ -484,7 +484,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
             </div>
 
             {/* Security information */}
-            <div className="mt-9 border-t border-[#dce9e4] pt-6">
+            <div className="mt-9 border-t border-[#cddcd7] pt-6">
 
               <div className="flex items-start gap-3">
 
@@ -493,7 +493,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
                   className="mt-0.5 shrink-0 text-[#087f73]"
                 />
 
-                <p className="text-xs leading-6 text-[#65857e]">
+                <p className="text-xs leading-6 text-[#4a6660]">
                   Access is restricted to approved users.
                   Your permissions are determined by your
                   assigned role and geographic scope.

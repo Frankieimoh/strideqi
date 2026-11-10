@@ -40,14 +40,14 @@ export default function AccountDropdown({
               max-h-[calc(100vh-24px)]
               overflow-y-auto
               rounded-2xl
-              border border-[#dce9e4]
+              border border-[#cddcd7]
               bg-white p-2
               shadow-[0_18px_45px_rgba(18,63,58,0.18)]
             "
           >
 
             {/* ACCOUNT SUMMARY */}
-            <div className="flex items-center gap-3 rounded-xl bg-[#f2f8f6] p-3">
+            <div className="flex items-center gap-3 rounded-xl bg-[#f6f8f8] p-3">
 
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#d9f3e8] font-bold text-[#087f73]">
                 {getInitials(user.fullName)}
@@ -58,7 +58,7 @@ export default function AccountDropdown({
                   {user.fullName || 'User'}
                 </p>
 
-                <p className="truncate text-xs text-[#65857e]">
+                <p className="truncate text-xs text-[#4a6660]">
                   {user.email || ''}
                 </p>
               </div>
@@ -76,7 +76,7 @@ export default function AccountDropdown({
                 />
 
                 <div className="min-w-0">
-                  <p className="text-xs text-[#65857e]">
+                  <p className="text-xs text-[#4a6660]">
                     Assigned role
                   </p>
 
@@ -85,7 +85,7 @@ export default function AccountDropdown({
                   </p>
 
                   {roles.length > 1 && (
-                    <p className="mt-1 text-xs text-[#65857e]">
+                    <p className="mt-1 text-xs text-[#4a6660]">
                       +{roles.length - 1} additional
                       assignment(s)
                     </p>
@@ -100,7 +100,7 @@ export default function AccountDropdown({
                 />
 
                 <div className="min-w-0">
-                  <p className="text-xs text-[#65857e]">
+                  <p className="text-xs text-[#4a6660]">
                     Geographic scope
                   </p>
 
@@ -112,7 +112,7 @@ export default function AccountDropdown({
             </div>
 
             {/* SIGN-IN DETAILS AND SIGN OUT */}
-            <div className="border-t border-[#e6efeb] p-2">
+            <div className="border-t border-[#cddcd7] p-2">
               <button
                 type="button"
                 onClick={onOpenAccount}

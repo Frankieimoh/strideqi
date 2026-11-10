@@ -127,7 +127,7 @@ export default function FacilityPanel({ api, facilityId, lgas, editStates, onClo
             ['Location', `${LOCATION[f.location].label}${f.latitude !== null ? ` (${f.latitude}, ${f.longitude})` : ''}`],
             ...facts.map(([a, b]) => [a, b])
           ].map(([a, b]) => (
-            <div key={a} className="rounded-lg border border-[#dde7e4] p-3">
+            <div key={a} className="rounded-lg border border-[#cddcd7] p-3">
               <p className="text-xs text-[#4d6660]">{a}</p>
               <p className="mt-0.5 font-semibold text-[#17322d]">{b}</p>
             </div>
@@ -165,7 +165,7 @@ export default function FacilityPanel({ api, facilityId, lgas, editStates, onClo
             </label>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4">
+          <div className="space-y-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[#17322d]">Location on the map</h3>
               <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${LOCATION[loc].cls}`}>{LOCATION[loc].label}</span>
@@ -196,7 +196,7 @@ export default function FacilityPanel({ api, facilityId, lgas, editStates, onClo
           {facts.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-3">
               {facts.map(([a, b, warn]) => (
-                <div key={a} className="rounded-lg border border-[#dde7e4] p-3">
+                <div key={a} className="rounded-lg border border-[#cddcd7] p-3">
                   <p className="text-xs text-[#4d6660]">{a}</p>
                   <p className={`mt-0.5 font-semibold ${warn ? 'text-[#8a4b08]' : 'text-[#17322d]'}`}>{b}</p>
                 </div>

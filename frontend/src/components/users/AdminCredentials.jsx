@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Copy, KeyRound, Mail } from 'lucide-react';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primary = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066b61] disabled:opacity-60';
-const secondary = 'inline-flex items-center gap-1.5 rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6]';
+const secondary = 'inline-flex items-center gap-1.5 rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6]';
 
 // Administrator actions on someone else's sign-in details: correct their
 // email, or issue a one-time temporary password when they have forgotten theirs.

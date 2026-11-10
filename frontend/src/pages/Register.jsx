@@ -20,6 +20,7 @@ const initialForm = {
   email: '',
   password: '',
   confirmPassword: '',
+  nationalLevel: false,
   stateId: '',
   lgaId: '',
   facilityId: ''
@@ -51,6 +52,9 @@ export default function Register({ onBackToLogin }) {
   setForm((previous) => ({
     ...previous,
     [name]: value,
+    ...(name === 'nationalLevel'
+      ? { stateId: '', lgaId: '', facilityId: '' }
+      : {}),
     ...(name === 'stateId'
       ? { lgaId: '', facilityId: '' }
       : {}),
@@ -59,7 +63,7 @@ export default function Register({ onBackToLogin }) {
       : {})
   }));
 
-  if (name === 'stateId') {
+  if (name === 'stateId' || name === 'nationalLevel') {
     setLgas([]);
     setFacilities([]);
     setLoadingLgas(false);
@@ -211,8 +215,8 @@ export default function Register({ onBackToLogin }) {
       return;
     }
 
-    if (!form.stateId) {
-      setError('Please select your state.');
+    if (!form.nationalLevel && !form.stateId) {
+      setError('Please select your state, or tick "I work at national level".');
       return;
     }
 
@@ -225,9 +229,13 @@ export default function Register({ onBackToLogin }) {
         fullName: form.fullName.trim(),
         email: form.email.trim().toLowerCase(),
         password: form.password,
-        stateId: form.stateId,
-        lgaId: form.lgaId || null,
-        facilityId: form.facilityId || null
+        ...(form.nationalLevel
+          ? { nationalLevel: true }
+          : {
+              stateId: form.stateId,
+              lgaId: form.lgaId || null,
+              facilityId: form.facilityId || null
+            })
       };
 
       const response = await fetch(
@@ -404,7 +412,7 @@ export default function Register({ onBackToLogin }) {
                 Create Account
               </h2>
 
-              <p className="mt-3 text-sm leading-6 text-[#65857e]">
+              <p className="mt-3 text-sm leading-6 text-[#4a6660]">
                 Register to participate in healthcare quality
                 improvement activities. Your account will be
                 reviewed before access is granted.
@@ -460,7 +468,7 @@ export default function Register({ onBackToLogin }) {
                   <div className="relative">
                     <UserRound
                       size={18}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     />
 
                     <input
@@ -489,7 +497,7 @@ export default function Register({ onBackToLogin }) {
                   <div className="relative">
                     <Mail
                       size={18}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     />
 
                     <input
@@ -517,7 +525,7 @@ export default function Register({ onBackToLogin }) {
                   <div className="relative">
                     <LockKeyhole
                       size={18}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     />
 
                     <input
@@ -539,7 +547,7 @@ export default function Register({ onBackToLogin }) {
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     >
                       {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                     </button>
@@ -555,7 +563,7 @@ export default function Register({ onBackToLogin }) {
                   <div className="relative">
                     <LockKeyhole
                       size={18}
-                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute left-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     />
 
                     <input
@@ -581,7 +589,7 @@ export default function Register({ onBackToLogin }) {
                           ? 'Hide confirmation password'
                           : 'Show confirmation password'
                       }
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-[#65857e]"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-[#4a6660]"
                     >
                       {showConfirmPassword
                         ? <EyeOff size={19} />
@@ -591,7 +599,7 @@ export default function Register({ onBackToLogin }) {
                 </div>
 
                 {/* GEOGRAPHY */}
-                <div className="border-t border-[#dce9e4] pt-5">
+                <div className="border-t border-[#cddcd7] pt-5">
                   <div className="mb-4 flex items-center gap-2">
                     <MapPin size={19} className="text-[#087f73]" />
                     <h3 className="font-semibold">
@@ -599,12 +607,48 @@ export default function Register({ onBackToLogin }) {
                     </h3>
                   </div>
 
-                  <p className="mb-5 text-xs leading-5 text-[#65857e]">
+                  <p className="mb-5 text-xs leading-5 text-[#4a6660]">
                     Select your location. Geographic information
                     helps administrators review your registration;
                     it does not automatically grant access.
                   </p>
 
+                  <label
+                    htmlFor="national-level"
+                    className={`mb-5 flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition ${
+                      form.nationalLevel
+                        ? 'border-[#087f73] bg-[#e6f4f0]'
+                        : 'border-[#b4c9c3] bg-white hover:border-[#8dbbae]'
+                    }`}
+                  >
+                    <input
+                      id="national-level"
+                      type="checkbox"
+                      checked={form.nationalLevel}
+                      disabled={submitting}
+                      onChange={(e) => updateField('nationalLevel', e.target.checked)}
+                      className="mt-0.5 h-5 w-5 shrink-0 accent-[#087f73]"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-[#123f3a]">
+                        I work at national level
+                      </span>
+                      <span className="mt-1 block text-xs leading-5 text-[#4a6660]">
+                        Tick this if you do not work for one state, for example
+                        as a National Administrator or national M&amp;E Officer.
+                      </span>
+                    </span>
+                  </label>
+
+                  {form.nationalLevel ? (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-[#9fd0c5] bg-[#f4fbf8] p-4 text-sm leading-6 text-[#123f3a]"
+                    >
+                      You do not need to choose a state. Your request goes to
+                      the Super Administrator, who assigns national roles.
+                    </p>
+                  ) : (
                   <div className="space-y-5">
                     <div>
                       <label htmlFor="state" className={labelClass}>
@@ -613,7 +657,7 @@ export default function Register({ onBackToLogin }) {
 
                       <select
                         id="state"
-                        required
+                        required={!form.nationalLevel}
                         value={form.stateId}
                         disabled={loadingStates || submitting}
                         onChange={(e) =>
@@ -702,6 +746,7 @@ export default function Register({ onBackToLogin }) {
                       </select>
                     </div>
                   </div>
+                  )}
                 </div>
 
                 {/* ERRORS */}
@@ -738,7 +783,7 @@ export default function Register({ onBackToLogin }) {
                   )}
                 </button>
 
-                <p className="text-center text-sm text-[#65857e]">
+                <p className="text-center text-sm text-[#4a6660]">
                   Already have an account?{' '}
                   <button
                     type="button"

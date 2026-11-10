@@ -63,7 +63,7 @@ export default function Worklist({ api, stateId, lgaId, grid3Rows, onLoadGrid3, 
         <button type="button" onClick={onClose} className={ui.secondary}>Close</button>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-3">
         <div className="min-w-[280px] flex-1">
           <p className="font-semibold text-[#17322d]">{lookup ? 'GRID3 suggestions are shown under each facility' : 'Look up coordinates in GRID3'}</p>
           <p className="mt-0.5 text-sm text-[#4d6660]">
@@ -90,14 +90,14 @@ export default function Worklist({ api, stateId, lgaId, grid3Rows, onLoadGrid3, 
       <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
         {FILTERS.map(([id, text]) => (
           <button key={id} type="button" aria-pressed={filter === id} onClick={() => { setFilter(id); setPage(1); }}
-            className={`min-h-[36px] rounded-full border px-4 text-sm font-semibold ${filter === id ? 'border-[#087f73] bg-[#087f73] text-white' : 'border-[#c9d8d4] bg-white text-[#17322d]'}`}>
+            className={`min-h-[36px] rounded-full border px-4 text-sm font-semibold ${filter === id ? 'border-[#087f73] bg-[#087f73] text-white' : 'border-[#b4c9c3] bg-white text-[#17322d]'}`}>
             {text}
           </button>
         ))}
       </div>
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="overflow-x-auto rounded-lg border border-[#dde7e4]">
+      <div className="overflow-x-auto rounded-lg border border-[#cddcd7]">
         <div className="min-w-[860px]">
           <div className="grid grid-cols-[minmax(180px,2fr)_minmax(130px,1.3fr)_minmax(80px,0.9fr)_minmax(80px,0.9fr)_minmax(110px,1.1fr)_minmax(80px,0.8fr)] gap-2.5 bg-[#f7faf9] px-3.5 py-2.5 text-xs font-bold uppercase tracking-wide text-[#2e4a44]">
             <span>Facility</span><span>NHFR code</span><span>Latitude</span><span>Longitude</span><span>Coordinates from</span><span />
@@ -171,7 +171,7 @@ function WorkRow({ api, f, result, choice, onChoose, onSaved }) {
   const rowBg = state.saved || using ? 'bg-[#f3faf8]' : choice === 'no' ? 'bg-[#fbf6f5]' : 'bg-white';
   const box = 'min-h-[40px] w-full min-w-0 rounded-lg border border-[#9fb5af] bg-white px-2.5 text-sm';
   return (
-    <div className={`border-t border-[#edf2f0] ${rowBg}`}>
+    <div className={`border-t border-[#e0e9e6] ${rowBg}`}>
       <div className="grid grid-cols-[minmax(180px,2fr)_minmax(130px,1.3fr)_minmax(80px,0.9fr)_minmax(80px,0.9fr)_minmax(110px,1.1fr)_minmax(80px,0.8fr)] items-center gap-2.5 px-3.5 py-2.5">
         <div>
           <p className="font-semibold text-[#17322d]">{f.name}</p>

@@ -38,13 +38,13 @@ function CauseCoverage({ causes, actions, causesPath }) {
   const activitiesFor = (cause) => actions.filter((a) => (a.root_cause_ids || []).map(String).includes(String(cause.id)));
 
   return (
-    <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+    <section className="rounded-xl border border-[#cddcd7] bg-white p-5">
       <h3 className="font-semibold text-[#17322d]">Do the activities fix the real causes?</h3>
-      <p className="text-sm text-[#65857e]">
+      <p className="text-sm text-[#4a6660]">
         Each priority cause and the activities linked to it. <Link to={causesPath} className="font-semibold text-[#087f73] hover:underline">See the full fishbone</Link>.
       </p>
       {priority.length ? (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-[#edf2f0]">
+        <div className="mt-3 overflow-x-auto rounded-lg border border-[#e0e9e6]">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="bg-[#f4f8f7] text-left text-xs text-[#4d6660]">
@@ -57,7 +57,7 @@ function CauseCoverage({ causes, actions, causesPath }) {
               {priority.map((cause) => {
                 const list = activitiesFor(cause);
                 return (
-                  <tr key={cause.id} className="border-t border-[#edf2f0] align-top">
+                  <tr key={cause.id} className="border-t border-[#e0e9e6] align-top">
                     <td className="px-3 py-2.5"><strong className="text-[#4d6660]">{cause.code}</strong> {cause.statement}</td>
                     <td className="px-3 py-2.5 text-xs text-[#4d6660]">{CATEGORY_LABEL[cause.category]}</td>
                     <td className="px-3 py-2.5">
@@ -74,7 +74,7 @@ function CauseCoverage({ causes, actions, causesPath }) {
       ) : (
         <p className="mt-3 text-sm text-[#8a4b08]">No priority causes recorded{causes.length ? '' : ' (this plan was written before root causes were added)'}.</p>
       )}
-      {others > 0 && <p className="mt-2 text-xs text-[#65857e]">{others} other {others === 1 ? 'cause was' : 'causes were'} listed but not chosen as priority.</p>}
+      {others > 0 && <p className="mt-2 text-xs text-[#4a6660]">{others} other {others === 1 ? 'cause was' : 'causes were'} listed but not chosen as priority.</p>}
     </section>
   );
 }
@@ -127,19 +127,19 @@ function DecisionPanel({ approval, causes, onDecide }) {
   return (
     <section aria-labelledby="decision-title" className="rounded-xl border-2 border-[#087f73] bg-white p-5">
       <h3 id="decision-title" className="font-semibold text-[#17322d]">Your decision</h3>
-      <p className="text-sm text-[#65857e]">
+      <p className="text-sm text-[#4a6660]">
         Stage {stage.step_order} of {steps.length} · due by {formatDate(stage.due_at)} ({stage.due_days ?? 5}-day review period)
       </p>
       {causes.length > 0 && (
         <>
           <label htmlFor="decision-cause" className="mt-4 block text-sm font-semibold text-[#2e4a44]">
-            About a root cause? <span className="font-normal text-[#65857e]">(optional, when returning)</span>
+            About a root cause? <span className="font-normal text-[#4a6660]">(optional, when returning)</span>
           </label>
           <select
             id="decision-cause"
             value={aboutCause}
             onChange={(e) => setAboutCause(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white p-2.5 text-sm focus:border-[#087f73] focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white p-2.5 text-sm focus:border-[#087f73] focus:outline-none"
           >
             <option value="">The whole plan</option>
             {causes.map((c) => (
@@ -149,14 +149,14 @@ function DecisionPanel({ approval, causes, onDecide }) {
         </>
       )}
       <label htmlFor="decision-comments" className="mt-4 block text-sm font-semibold text-[#2e4a44]">
-        Comments <span className="font-normal text-[#65857e]">(required to return or reject)</span>
+        Comments <span className="font-normal text-[#4a6660]">(required to return or reject)</span>
       </label>
       <textarea
         id="decision-comments"
         value={comments}
         onChange={(e) => setComments(e.target.value)}
         rows={4}
-        className="mt-1 w-full rounded-lg border border-[#c9d8d4] p-3 text-sm focus:border-[#087f73] focus:outline-none"
+        className="mt-1 w-full rounded-lg border border-[#b4c9c3] p-3 text-sm focus:border-[#087f73] focus:outline-none"
       />
 
       {confirming ? (
@@ -175,7 +175,7 @@ function DecisionPanel({ approval, causes, onDecide }) {
             >
               {busy ? 'Saving…' : 'Yes, confirm'}
             </button>
-            <button type="button" disabled={busy} onClick={() => setConfirming(null)} className="rounded-lg border border-[#dde7e4] bg-white px-4 py-2 text-sm font-semibold text-[#4d6660]">
+            <button type="button" disabled={busy} onClick={() => setConfirming(null)} className="rounded-lg border border-[#cddcd7] bg-white px-4 py-2 text-sm font-semibold text-[#4d6660]">
               Cancel
             </button>
           </div>
@@ -192,13 +192,13 @@ function DecisionPanel({ approval, causes, onDecide }) {
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
 
-      <p className="mt-3 text-xs leading-5 text-[#65857e]">
+      <p className="mt-3 text-xs leading-5 text-[#4a6660]">
         Approving notifies the next reviewer. Returning notifies the Focal Person and unlocks editing.
       </p>
 
-      <div className="mt-4 border-t border-[#edf2f0] pt-3">
+      <div className="mt-4 border-t border-[#e0e9e6] pt-3">
         {showReject ? (
-          <div className="space-y-2 text-xs text-[#65857e]">
+          <div className="space-y-2 text-xs text-[#4a6660]">
             <p>
               Rejection closes the plan for good. Use it only when the plan should not continue at all,
               for example a duplicate. It needs a comment.
@@ -218,7 +218,7 @@ function DecisionPanel({ approval, causes, onDecide }) {
 }
 
 export default function PlanReview({ plan, approval, causes = [], actions = [], causesPath, onDecide }) {
-  if (!approval) return <p role="status" className="text-sm text-[#65857e]">Loading review history…</p>;
+  if (!approval) return <p role="status" className="text-sm text-[#4a6660]">Loading review history…</p>;
 
   const { stage, changes, timeline, version_no: versionNo, can_review: canReview } = approval;
   const { days, overdue } = stageTiming(stage);
@@ -239,9 +239,9 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
         )}
 
         {versionNo > 1 && (
-          <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+          <section className="rounded-xl border border-[#cddcd7] bg-white p-5">
             <h3 className="font-semibold text-[#17322d]">What changed in version {versionNo}</h3>
-            <p className="text-sm text-[#65857e]">Compared with version {versionNo - 1}, the one that was returned.</p>
+            <p className="text-sm text-[#4a6660]">Compared with version {versionNo - 1}, the one that was returned.</p>
             {changes.length ? (
               <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[#2e4a44]">
                 {changes.map((change) => <li key={change}>{change}</li>)}
@@ -252,15 +252,15 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
           </section>
         )}
 
-        <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+        <section className="rounded-xl border border-[#cddcd7] bg-white p-5">
           <h3 className="font-semibold text-[#17322d]">Review history</h3>
           {events.length ? (
-            <ol className="mt-4 space-y-4 border-l-2 border-[#edf2f0] pl-4">
+            <ol className="mt-4 space-y-4 border-l-2 border-[#e0e9e6] pl-4">
               {events.map((event, index) => {
                 const text = EVENT_TEXT[event.type] ?? { label: event.type, tone: 'text-[#4d6660]' };
                 return (
                   <li key={`${event.created_at}-${index}`}>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">
                       Version {event.version_no} · {formatDate(event.created_at)}
                     </p>
                     <p className="text-sm">
@@ -281,7 +281,7 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
               })}
             </ol>
           ) : (
-            <p className="mt-2 text-sm text-[#65857e]">
+            <p className="mt-2 text-sm text-[#4a6660]">
               {plan.is_example
                 ? 'The example plan was not sent through review. In a real plan, every submission and decision is listed here.'
                 : plan.approval_status === 'draft' ? 'Not submitted yet. History starts when the Focal Person submits the plan.' : 'No review activity yet.'}
@@ -294,7 +294,7 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
         {canReview && stage ? (
           <DecisionPanel key={`${versionNo}-${stage.step_order}`} approval={approval} causes={causes} onDecide={onDecide} />
         ) : (
-          <section className="rounded-xl border border-[#dde7e4] bg-white p-5 text-sm text-[#4d6660]">
+          <section className="rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4d6660]">
             <h3 className="font-semibold text-[#17322d]">Decisions</h3>
             <p className="mt-2">
               {stage

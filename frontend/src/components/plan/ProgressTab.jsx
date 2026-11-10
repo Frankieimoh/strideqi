@@ -20,9 +20,9 @@ const UPDATE_STATUS = {
   returned: { label: 'Returned', className: 'bg-[#fde8e4] text-[#8f2b1c]' }
 };
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 const formatDate = (value) =>
   value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
@@ -60,10 +60,10 @@ function summarise(actions, now) {
 
 function Card({ label, value, note, tone }) {
   return (
-    <div className={`rounded-xl border p-4 ${tone === 'warn' ? 'border-[#f1d6a4] bg-[#fff8ec]' : tone === 'alert' ? 'border-[#f3c3ba] bg-[#fdf3f1]' : 'border-[#dde7e4] bg-white'}`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">{label}</p>
+    <div className={`rounded-xl border p-4 ${tone === 'warn' ? 'border-[#f1d6a4] bg-[#fff8ec]' : tone === 'alert' ? 'border-[#f3c3ba] bg-[#fdf3f1]' : 'border-[#cddcd7] bg-white'}`}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">{label}</p>
       <p className="mt-1 text-2xl font-bold text-[#17322d]">{value}</p>
-      {note && <p className="mt-1 text-xs text-[#65857e]">{note}</p>}
+      {note && <p className="mt-1 text-xs text-[#4a6660]">{note}</p>}
     </div>
   );
 }
@@ -126,7 +126,7 @@ function ReviewItem({ api, item, now, onDone }) {
 
   return (
     <li className="rounded-lg border border-[#f1d6a4] bg-white p-4">
-      <p className="text-xs text-[#65857e]">
+      <p className="text-xs text-[#4a6660]">
         <span className="font-mono">{item.reference_no}</span> · reported by {item.pending_reported_by_name || 'a team member'}, {daysAgo(item.pending_at, now)}
       </p>
       <p className="mt-1 font-semibold text-[#17322d]">
@@ -194,7 +194,7 @@ function UpdateForm({ api, item, canChangeStatus, isFocal, onSaved, onCancel }) 
   }
 
   return (
-    <form onSubmit={save} aria-label={`Update progress: ${item.title}`} className="mt-3 rounded-lg border border-[#dde7e4] bg-[#f7faf9] p-4">
+    <form onSubmit={save} aria-label={`Update progress: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
       <div className="grid gap-4 sm:grid-cols-[140px_minmax(0,1fr)]">
         <label className="text-sm font-semibold text-[#2e4a44]">
           Progress (%)
@@ -214,7 +214,7 @@ function UpdateForm({ api, item, canChangeStatus, isFocal, onSaved, onCancel }) 
         What was done
         <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={field} />
       </label>
-      {!isFocal && <p className="mt-2 text-xs text-[#65857e]">The Focal Person checks your update before it counts towards the plan.</p>}
+      {!isFocal && <p className="mt-2 text-xs text-[#4a6660]">The Focal Person checks your update before it counts towards the plan.</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       <div className="mt-3 flex gap-2">
         <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save progress'}</button>
@@ -233,11 +233,11 @@ function UpdateHistory({ api, item }) {
       .catch((err) => { if (active) setState({ loading: false, updates: [], error: err.message }); });
     return () => { active = false; };
   }, [api, item.id]);
-  if (state.loading) return <p role="status" className="mt-3 text-sm text-[#65857e]">Loading history…</p>;
+  if (state.loading) return <p role="status" className="mt-3 text-sm text-[#4a6660]">Loading history…</p>;
   if (state.error) return <p role="alert" className="mt-3 text-sm text-red-700">{state.error}</p>;
-  if (!state.updates.length) return <p className="mt-3 text-sm text-[#65857e]">No progress reported yet.</p>;
+  if (!state.updates.length) return <p className="mt-3 text-sm text-[#4a6660]">No progress reported yet.</p>;
   return (
-    <ol aria-label={`Progress history: ${item.title}`} className="mt-3 space-y-3 border-l-2 border-[#edf2f0] pl-4">
+    <ol aria-label={`Progress history: ${item.title}`} className="mt-3 space-y-3 border-l-2 border-[#e0e9e6] pl-4">
       {state.updates.map((u) => {
         const badge = UPDATE_STATUS[u.validation_status] ?? { label: u.validation_status, className: 'bg-[#edf2f0]' };
         return (
@@ -245,7 +245,7 @@ function UpdateHistory({ api, item }) {
             <p className="flex flex-wrap items-center gap-2">
               <b className="text-[#17322d]">{u.progress_percent}%</b>
               <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge.className}`}>{badge.label}</span>
-              <span className="text-xs text-[#65857e]">by {u.updated_by_name || 'unknown'}, {formatDate(u.created_at)}</span>
+              <span className="text-xs text-[#4a6660]">by {u.updated_by_name || 'unknown'}, {formatDate(u.created_at)}</span>
             </p>
             {u.notes && <p className="mt-0.5 text-[#2e4a44]">{u.notes}</p>}
             {u.review_notes && (
@@ -264,10 +264,10 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, canReport, canCh
   const [open, setOpen] = useState(null); // 'update' | 'history' | null
   const late = overdueDays(item, now);
   return (
-    <li className="rounded-xl border border-[#dde7e4] bg-white p-4">
+    <li className="rounded-xl border border-[#cddcd7] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-[#65857e]">
+          <p className="text-xs text-[#4a6660]">
             <span className="font-mono">{item.reference_no}</span>{objectiveLabel ? ` · ${objectiveLabel}` : ''}
           </p>
           <p className="mt-0.5 font-semibold text-[#17322d]">{item.title}</p>
@@ -340,7 +340,7 @@ export default function ProgressTab({
     <div className="space-y-5">
       <div>
         <h3 className="text-lg font-semibold text-[#17322d]">Progress</h3>
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Team members report progress on their activities. Their reports count once the Focal Person validates them;
           the Focal Person&apos;s own reports count straight away as self-reported.
         </p>
@@ -407,7 +407,7 @@ export default function ProgressTab({
                   type="button"
                   aria-pressed={filter === id}
                   onClick={() => setFilter(id)}
-                  className={`rounded-full px-3 py-1 text-sm font-semibold ${filter === id ? 'bg-[#087f73] text-white' : 'border border-[#c9d8d4] bg-white text-[#2e4a44]'}`}
+                  className={`rounded-full px-3 py-1 text-sm font-semibold ${filter === id ? 'bg-[#087f73] text-white' : 'border border-[#b4c9c3] bg-white text-[#2e4a44]'}`}
                 >
                   {text}
                 </button>
@@ -415,9 +415,9 @@ export default function ProgressTab({
             </div>
           )}
         </div>
-        {loading && <p role="status" className="text-sm text-[#65857e]">Loading activities…</p>}
+        {loading && <p role="status" className="text-sm text-[#4a6660]">Loading activities…</p>}
         {!loading && !shown.length && (
-          <p className="rounded-xl border border-dashed border-[#c9d8d4] bg-white p-6 text-center text-sm text-[#65857e]">
+          <p className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-6 text-center text-sm text-[#4a6660]">
             No activities yet. Add them in the <Link to={actionsPath} className="font-semibold text-[#087f73] underline">Action Plans tab</Link>.
           </p>
         )}
@@ -436,7 +436,7 @@ export default function ProgressTab({
             />
           ))}
         </ul>
-        <ul aria-label="Legend" className="flex flex-wrap gap-4 pt-1 text-xs text-[#65857e]">
+        <ul aria-label="Legend" className="flex flex-wrap gap-4 pt-1 text-xs text-[#4a6660]">
           <li className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-full bg-[#087f73]" /> Validated</li>
           <li className="flex items-center gap-1.5"><span className="h-2.5 w-5 rounded-full bg-[#6dbfb1]" /> Self-reported by the Focal Person</li>
           <li className="flex items-center gap-1.5">

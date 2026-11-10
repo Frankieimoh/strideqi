@@ -20,7 +20,7 @@ export default function Sidebar({
         className={`
           fixed inset-y-0 left-0 z-50
           flex w-64 flex-col
-          bg-[#123f3a] text-white
+          bg-[#155b52] text-white
           transition-all duration-300
           ${
             sidebarCollapsed

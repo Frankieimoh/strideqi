@@ -9,7 +9,7 @@ import { downloadCsv, downloadReportPdf, downloadXlsx } from '../lib/reportExpor
 // are limited to the user's area by the server; each download is recorded.
 
 const PREVIEW_ROWS = 50;
-const select = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d]';
+const select = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d]';
 
 function FilterSelect({ id, label, value, onChange, children, disabled }) {
   return (
@@ -106,14 +106,14 @@ export default function Reports({ token, onSessionExpired }) {
   }
 
   if (catalog && !catalog.reports.length) {
-    return <p className="rounded-xl border border-dashed border-[#c9d8d4] bg-white p-8 text-center text-sm text-[#65857e]">Reports are not available for your role.</p>;
+    return <p className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-8 text-center text-sm text-[#4a6660]">Reports are not available for your role.</p>;
   }
 
   return (
     <div className="space-y-5">
       <div>
         <h2 className="text-2xl font-bold text-[#123f3a]">Reports</h2>
-        <p className="mt-1 max-w-3xl text-sm text-[#65857e]">
+        <p className="mt-1 max-w-3xl text-sm text-[#4a6660]">
           Pick a report, narrow it down, then download it as Excel, CSV or PDF. You only get rows from your own area. Downloads are
           recorded. To print one plan in the CQI tool layout, open the plan and use "Print plan (PDF)" on its Overview tab.
         </p>
@@ -123,7 +123,7 @@ export default function Reports({ token, onSessionExpired }) {
         <div role="tablist" aria-label="Reports" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           {catalog.reports.map((r) => (
             <button key={r.name} type="button" role="tab" aria-selected={r.name === name} onClick={() => set({ report: r.name })}
-              className={`rounded-xl border p-3 text-left ${r.name === name ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'}`}>
+              className={`rounded-xl border p-3 text-left ${r.name === name ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#cddcd7] bg-white hover:border-[#9fd0c5]'}`}>
               <span className="flex items-center gap-1.5 font-semibold text-[#17322d]"><Table2 aria-hidden="true" className="h-4 w-4 text-[#087f73]" /> {r.title}</span>
               <span className="mt-1 block text-xs leading-snug text-[#4d6660]">{r.description}</span>
             </button>
@@ -132,7 +132,7 @@ export default function Reports({ token, onSessionExpired }) {
       )}
 
       {current && (
-        <section aria-label="Filters" className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#dce9e4] bg-white p-4">
+        <section aria-label="Filters" className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#cddcd7] bg-white p-4">
           {(options?.states.length || 0) > 1 && (
             <FilterSelect id="rf-state" label="State" value={f.state} onChange={(v) => set({ state: v, lga: '', facility: '' })}>
               <option value="">All states</option>
@@ -169,11 +169,11 @@ export default function Reports({ token, onSessionExpired }) {
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       {current && (
-        <section aria-labelledby="report-title" className="space-y-3 rounded-2xl border border-[#dce9e4] bg-white p-5">
+        <section aria-labelledby="report-title" className="space-y-3 rounded-2xl border border-[#cddcd7] bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 id="report-title" className="text-lg font-semibold text-[#123f3a]">{current.title}</h3>
-              <p className="text-sm text-[#65857e]">
+              <p className="text-sm text-[#4a6660]">
                 {data ? `${data.rows.length} ${data.rows.length === 1 ? 'row' : 'rows'}` : 'Loading…'}
                 {filterText ? ` · ${filterText}` : ''}
               </p>
@@ -201,7 +201,7 @@ export default function Reports({ token, onSessionExpired }) {
                     <tr key={i} className="border-t border-[#eaf0ee] align-top">
                       {data.columns.map((c) => (
                         <td key={c.key} className={`px-3 py-2 ${typeof row[c.key] === 'number' ? 'text-right' : ''} ${['title', 'objective', 'expected_output'].includes(c.key) ? 'min-w-[16rem]' : 'whitespace-nowrap'}`}>
-                          {row[c.key] === '' || row[c.key] == null ? <span className="text-[#9fb3ad]">–</span> : String(row[c.key])}
+                          {row[c.key] === '' || row[c.key] == null ? <span className="text-[#6b8580]">–</span> : String(row[c.key])}
                         </td>
                       ))}
                     </tr>
@@ -210,10 +210,10 @@ export default function Reports({ token, onSessionExpired }) {
               </table>
             </div>
           ) : (
-            <p className="py-8 text-center text-sm text-[#65857e]">No rows for these filters.</p>
+            <p className="py-8 text-center text-sm text-[#4a6660]">No rows for these filters.</p>
           ))}
           {data && data.rows.length > PREVIEW_ROWS && (
-            <p className="text-xs text-[#65857e]">Showing the first {PREVIEW_ROWS} rows. The download has all {data.rows.length}.</p>
+            <p className="text-xs text-[#4a6660]">Showing the first {PREVIEW_ROWS} rows. The download has all {data.rows.length}.</p>
           )}
         </section>
       )}

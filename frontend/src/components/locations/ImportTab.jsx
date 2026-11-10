@@ -107,7 +107,7 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
         </p>
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="space-y-2 rounded-lg border border-[#dde7e4] p-4">
+        <div className="space-y-2 rounded-lg border border-[#cddcd7] p-4">
           <p className="font-semibold text-[#17322d]">1. State</p>
           <label htmlFor="imp-state" className={ui.label}>Import into
             <select id="imp-state" value={stateId} onChange={(e) => { setStateId(e.target.value); setPreview(null); }} className={ui.field}>
@@ -115,7 +115,7 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
             </select>
           </label>
         </div>
-        <div className="space-y-2 rounded-lg border border-[#dde7e4] p-4">
+        <div className="space-y-2 rounded-lg border border-[#cddcd7] p-4">
           <p className="font-semibold text-[#17322d]">2. Spreadsheet</p>
           <label htmlFor="imp-file" className={ui.label}>Excel (.xlsx) or CSV file
             <input id="imp-file" type="file" accept=".xlsx,.csv" onChange={f.pick} className="mt-1 block w-full text-sm" />
@@ -129,14 +129,14 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
           )}
           <button type="button" onClick={template} className="inline-flex items-center gap-1 text-sm font-semibold text-[#087f73] hover:underline"><Download aria-hidden="true" className="h-4 w-4" />Download the template</button>
         </div>
-        <div className="space-y-2 rounded-lg border border-[#dde7e4] p-4 text-sm text-[#2e4a44]">
+        <div className="space-y-2 rounded-lg border border-[#cddcd7] p-4 text-sm text-[#2e4a44]">
           <p className="font-semibold text-[#17322d]">Columns read</p>
           <p>LGA and Facility are needed. Facility type, NHFR Code, Latitude, Longitude and Coordinate Source are used when present. Your coordinates workbook already has these names; other columns are ignored.</p>
         </div>
       </div>
       {f.error && <p role="alert" className="text-sm text-red-700">{f.error}</p>}
       {f.table && (
-        <div className="space-y-3 rounded-lg border border-[#dde7e4] p-4">
+        <div className="space-y-3 rounded-lg border border-[#cddcd7] p-4">
           <p className="text-sm text-[#2e4a44]"><span className="font-semibold">{f.table.rows.length} rows</span> in {f.file.name}{f.tables.length > 1 ? `, sheet ${f.table.name}` : ''}. Check which column holds what:</p>
           <ColumnPicker fields={FACILITY_FIELDS} headers={f.table.headers} cols={cols} setCols={setCols} idPrefix="imp-col" />
           <button type="button" disabled={!ready || busy} onClick={() => send('preview')} className={ui.primary}>{busy && !preview ? 'Checking…' : 'Check the file'}</button>
@@ -154,7 +154,7 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
               [preview.existing, `Already in the system${preview.filled ? ` (${preview.filled} get missing details)` : ''}`, false],
               [preview.skipped, 'Rows skipped', 'warn']
             ].map(([n, label, tone]) => (
-              <div key={label} className={`rounded-lg border p-3 ${tone === 'warn' && n ? 'border-[#f1d6a4] bg-[#fffaf1]' : tone ? 'border-[#9fd0c5] bg-[#e6f4f0]' : 'border-[#dde7e4]'}`}>
+              <div key={label} className={`rounded-lg border p-3 ${tone === 'warn' && n ? 'border-[#f1d6a4] bg-[#fffaf1]' : tone ? 'border-[#9fd0c5] bg-[#e6f4f0]' : 'border-[#cddcd7]'}`}>
                 <p className={`text-2xl font-bold ${tone === 'warn' && n ? 'text-[#8a4b08]' : 'text-[#17322d]'}`}>{n}</p>
                 <p className="text-sm text-[#2e4a44]">{label}</p>
               </div>
@@ -173,7 +173,7 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
           {preview.samples.length > 0 && (
             <div>
               <h4 className="mb-1 text-sm font-semibold text-[#17322d]">First rows to be added</h4>
-              <ul className="divide-y divide-[#edf2f0] text-sm">
+              <ul className="divide-y divide-[#e0e9e6] text-sm">
                 {preview.samples.map((s) => <li key={`${s.lga}-${s.facility}`} className="grid grid-cols-[1fr_2fr_1.2fr] gap-3 py-1.5"><span>{s.lga}</span><span>{s.facility}</span><span className="text-[#4d6660]">{s.location}</span></li>)}
               </ul>
             </div>
@@ -234,7 +234,7 @@ function Grid3Load({ api, states, grid3, onDone }) {
   }
 
   return (
-    <section aria-labelledby="grid3-title" className="space-y-4 border-t border-[#dde7e4] pt-6">
+    <section aria-labelledby="grid3-title" className="space-y-4 border-t border-[#cddcd7] pt-6">
       <div>
         <h2 id="grid3-title" className="text-lg font-bold text-[#17322d]">GRID3 data for "Look up in GRID3"</h2>
         <p className="mt-1 max-w-4xl text-sm text-[#4d6660]">
@@ -249,7 +249,7 @@ function Grid3Load({ api, states, grid3, onDone }) {
       </label>
       {f.error && <p role="alert" className="text-sm text-red-700">{f.error}</p>}
       {f.table && (
-        <div className="space-y-3 rounded-lg border border-[#dde7e4] p-4">
+        <div className="space-y-3 rounded-lg border border-[#cddcd7] p-4">
           <p className="text-sm text-[#2e4a44]"><span className="font-semibold">{f.table.rows.length} rows</span> in {f.file.name}. Check which column holds what:</p>
           <ColumnPicker fields={GRID3_FIELDS} headers={f.table.headers} cols={cols} setCols={setCols} idPrefix="g3-col" />
           {cols.state && <p className="text-sm text-[#2e4a44]">{keep.length} rows are in {states.map((s) => s.name).join(', ')}; the rest are left out.</p>}

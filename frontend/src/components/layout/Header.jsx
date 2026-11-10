@@ -1,4 +1,5 @@
-import { Bell, ChevronDown, Menu } from 'lucide-react';
+import { ChevronDown, Menu } from 'lucide-react';
+import NotificationBell from './NotificationBell.jsx';
 
 function getInitials(name) {
   if (!name) return 'U';
@@ -18,10 +19,13 @@ export default function Header({
   accountOpen,
   setAccountOpen,
   user,
-  roleLabel
+  roleLabel,
+  token,
+  onUnauthorized,
+  navigateTo
 }) {
   return (
-<header className="sticky top-0 z-30 border-b border-[#dce9e4] bg-white">
+<header className="sticky top-0 z-30 border-b border-[#cddcd7] bg-white">
           <div className="flex h-20 items-center justify-between gap-3 px-4 md:px-8">
 
             {/* HEADER LEFT */}
@@ -43,7 +47,7 @@ export default function Header({
                   {activePage.label}
                 </h2>
 
-                <p className="hidden text-xs text-[#65857e] sm:block">
+                <p className="hidden text-xs text-[#4a6660] sm:block">
                   Continuous Quality Improvement
                   Management System
                 </p>
@@ -54,13 +58,8 @@ export default function Header({
             {/* HEADER RIGHT */}
             <div className="flex shrink-0 items-center gap-3">
 
-              {/* NOTIFICATION PLACEHOLDER */}
-              <span
-                title="Notifications will be available here"
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#65857e]"
-              >
-                <Bell size={20} />
-              </span>
+              {/* NOTIFICATIONS */}
+              <NotificationBell token={token} onUnauthorized={onUnauthorized} navigateTo={navigateTo} />
 
               {/* ACCOUNT BUTTON */}
               <button
@@ -77,11 +76,11 @@ export default function Header({
                 className="
                   flex shrink-0 items-center
                   gap-3 rounded-xl
-                  border border-[#dce9e4]
+                  border border-[#cddcd7]
                   bg-white px-3 py-1.5
                   text-left transition-colors
                   hover:border-[#087f73]
-                  hover:bg-[#f2f8f6]
+                  hover:bg-[#f6f8f8]
                   w-auto sm:w-[300px]
                 "
               >
@@ -96,7 +95,7 @@ export default function Header({
                     {user.fullName || 'User'}
                   </p>
 
-                  <p className="truncate text-xs text-[#65857e]">
+                  <p className="truncate text-xs text-[#4a6660]">
                     {roleLabel}
                   </p>
 
@@ -106,7 +105,7 @@ export default function Header({
                   size={16}
                   className={`
                     ml-auto hidden shrink-0
-                    text-[#65857e]
+                    text-[#4a6660]
                     transition-transform sm:block
                     ${
                       accountOpen

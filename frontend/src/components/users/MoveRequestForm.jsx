@@ -4,7 +4,7 @@ import { ROLE_LABELS, MOVABLE_ROLES } from '../../lib/roles.js';
 
 // "Request a move": used by staff for themselves and by a coordinator on
 // someone's behalf (userId given).
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 
 const depthFor = (roleCode, mePlace) => {
@@ -92,8 +92,8 @@ export default function MoveRequestForm({ api, userId, currentRole, onCancel, on
         <button type="submit" disabled={busy || !ready} className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]">
           {busy ? 'Sending…' : 'Send request'}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44]">Cancel</button>
-        <span className="text-xs text-[#65857e]">You keep your current access until the move is approved and its date arrives.</span>
+        <button type="button" onClick={onCancel} className="rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44]">Cancel</button>
+        <span className="text-xs text-[#4a6660]">You keep your current access until the move is approved and its date arrives.</span>
       </div>
     </form>
   );

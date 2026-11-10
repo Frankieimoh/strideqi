@@ -36,7 +36,7 @@ const STEP_STYLES = {
   current: 'border-[#087f73] bg-[#087f73] text-white',
   returned: 'border-[#f1d6a4] bg-[#fff4e0] text-[#8a4b08]',
   rejected: 'border-[#f3c3ba] bg-[#fde8e4] text-[#8f2b1c]',
-  todo: 'border-[#dde7e4] bg-white text-[#65857e]'
+  todo: 'border-[#cddcd7] bg-white text-[#4a6660]'
 };
 
 export default function PlanHeader({ plan, approval, tabs }) {
@@ -44,12 +44,12 @@ export default function PlanHeader({ plan, approval, tabs }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-[#dde7e4] bg-white p-5 shadow-sm">
+      <div className="rounded-xl border border-[#cddcd7] bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="font-mono text-xs font-semibold tracking-wide text-[#087f73]">{plan.reference_no}</p>
             <h2 className="mt-1 text-2xl font-bold text-[#17322d]">{plan.title}</h2>
-            <p className="mt-1 text-sm text-[#65857e]">
+            <p className="mt-1 text-sm text-[#4a6660]">
               {[plan.facility_name, plan.lga_name && `${plan.lga_name} LGA`, plan.state_name].filter(Boolean).join(' · ')}
             </p>
           </div>
@@ -78,7 +78,7 @@ export default function PlanHeader({ plan, approval, tabs }) {
         </ol>
       </div>
 
-      <nav aria-label="Plan sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#dde7e4] [scrollbar-width:none]">
+      <nav aria-label="Plan sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#cddcd7] [scrollbar-width:none]">
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}

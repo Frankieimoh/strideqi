@@ -17,7 +17,8 @@ import {
 import {
   loginSchema,
   uuid,
-  registrationSchema
+  registrationSchema,
+  registrationPlace
 } from './schema.js';
 
 import {
@@ -49,8 +50,10 @@ async function accessRefusal(user) {
   if (user.account_status === 'pending') {
     const r = await pool.query(
       `SELECT rr.clarification_note, rr.requested_state_id, rr.requested_lga_id, rr.requested_facility_id,
-         s.name AS state_name, l.name AS lga_name, f.name AS facility_name
-       FROM user_registration_requests rr JOIN states s ON s.id = rr.requested_state_id
+         rr.requested_national, s.name AS state_name, l.name AS lga_name, f.name AS facility_name,
+         EXISTS (SELECT 1 FROM user_role_assignments a JOIN roles ro ON ro.id = a.role_id
+                 WHERE ro.code = 'state_coordinator' AND a.scope_type = 'state' AND a.state_id = rr.requested_state_id) AS has_coordinator
+       FROM user_registration_requests rr LEFT JOIN states s ON s.id = rr.requested_state_id
        LEFT JOIN lgas l ON l.id = rr.requested_lga_id LEFT JOIN facilities f ON f.id = rr.requested_facility_id
        WHERE rr.user_id = $1 AND rr.reviewed_at IS NULL ORDER BY rr.created_at DESC LIMIT 1`,
       [user.id]
@@ -62,12 +65,17 @@ async function accessRefusal(user) {
         code: 'clarification_requested',
         note: request.clarification_note,
         request: {
+          nationalLevel: request.requested_national,
           stateId: request.requested_state_id, lgaId: request.requested_lga_id, facilityId: request.requested_facility_id,
           stateName: request.state_name, lgaName: request.lga_name, facilityName: request.facility_name
         }
       };
     }
-    return { error: 'Your registration is waiting for approval by your State CQI Coordinator.', code: 'pending' };
+    // National level requests, and states with no coordinator yet, go to the
+    // Super Administrator.
+    const approver = request && !request.requested_national && request.has_coordinator
+      ? 'your State CQI Coordinator' : 'the Super Administrator';
+    return { error: `Your registration is waiting for approval by ${approver}.`, code: 'pending' };
   }
   return { error: 'Account is not approved for access', code: 'not_approved' };
 }
@@ -319,14 +327,15 @@ export async function registerUser(req, res, next) {
 const clarifySchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1),
-  stateId: uuid,
+  nationalLevel: z.boolean().optional().default(false),
+  stateId: uuid.nullish(),
   lgaId: uuid.nullish(),
   facilityId: uuid.nullish()
-}).strict();
+}).strict().superRefine(registrationPlace);
 
 export async function answerClarification(req, res, next) {
   const parsed = clarifySchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: 'Email, password and a state are required' });
+  if (!parsed.success) return res.status(400).json({ error: 'Email, password and a state (or national level) are required' });
   const d = parsed.data;
   const client = await pool.connect();
   try {
@@ -346,25 +355,24 @@ export async function answerClarification(req, res, next) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'There is nothing to correct on this registration.' });
     }
-    const geo = await client.query(
+    const g = d.nationalLevel ? { state_id: null, lga_id: null, facility_id: null } : (await client.query(
       `SELECT s.id AS state_id,
          (SELECT l.id FROM lgas l WHERE l.id = $2 AND l.state_id = s.id) AS lga_id,
          (SELECT f.id FROM facilities f JOIN lgas l ON l.id = f.lga_id
             WHERE f.id = $3 AND f.is_active = true AND l.state_id = s.id AND ($2::uuid IS NULL OR f.lga_id = $2)) AS facility_id
        FROM states s WHERE s.id = $1 AND s.is_active = true`,
-      [d.stateId, d.lgaId || null, d.facilityId || null]);
-    const g = geo.rows[0];
+      [d.stateId, d.lgaId || null, d.facilityId || null])).rows[0];
     if (!g || (d.lgaId && !g.lga_id) || (d.facilityId && !g.facility_id)) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'The LGA or facility does not belong to the chosen state.' });
     }
     await client.query(
       `UPDATE user_registration_requests
-       SET requested_state_id = $2, requested_lga_id = $3, requested_facility_id = $4,
+       SET requested_state_id = $2, requested_lga_id = $3, requested_facility_id = $4, requested_national = $5,
            clarification_note = NULL, clarification_requested_at = NULL
        WHERE id = $1`,
-      [rr.rows[0].id, d.stateId, d.lgaId || null, d.facilityId || null]);
-    const coordinators = await client.query(
+      [rr.rows[0].id, g.state_id, g.lga_id, g.facility_id, Boolean(d.nationalLevel)]);
+    const coordinators = d.nationalLevel ? { rowCount: 0, rows: [] } : await client.query(
       `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
        WHERE (r.code = 'state_coordinator' AND a.scope_type = 'state' AND a.state_id = $1)`, [d.stateId]);
     const recipients = coordinators.rowCount ? coordinators.rows : (await client.query(

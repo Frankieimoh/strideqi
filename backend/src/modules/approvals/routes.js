@@ -4,6 +4,7 @@ import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { canViewPlan, rolesFor, asyncRoute } from '../shared/scope.js';
 import { planChecklist, compareVersions } from '../cqi/checklist.js';
+import { notify } from '../shared/admin.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -54,6 +55,33 @@ async function planContent(client, planId) {
   const causes=await client.query(`SELECT id,category,statement,gap_note,is_priority
     FROM cqi_root_causes WHERE plan_id=$1 ORDER BY position,created_at,id`,[planId]);
   return {objectives:objectives.rows,actions:actions.rows,root_causes:causes.rows};
+}
+// People who review a plan at a stage: the LGA CQI Supervisor of the plan's
+// LGA, or the State CQI Coordinator or GON Administrator of its state.
+async function reviewersFor(client, roleCode, plan) {
+  const r = await client.query(
+    `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+       JOIN users u ON u.id = a.user_id AND u.is_active = true
+      WHERE r.code = $1 AND ((a.scope_type = 'lga' AND a.lga_id = $2) OR (a.scope_type = 'state' AND a.state_id = $3))`,
+    [roleCode, plan.lga_id, plan.state_id]);
+  return r.rows.map((x) => x.user_id);
+}
+// The plan's Focal Persons, plus whoever submitted the latest version.
+async function facilityPeople(client, plan) {
+  const r = await client.query(
+    `SELECT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+       JOIN users u ON u.id = a.user_id AND u.is_active = true
+      WHERE r.code = 'facility_focal' AND a.facility_id = $1
+     UNION
+     SELECT v.submitted_by FROM cqi_plan_versions v WHERE v.plan_id = $2 AND v.submitted_by IS NOT NULL
+       AND v.version_no = (SELECT max(version_no) FROM cqi_plan_versions WHERE plan_id = $2)`,
+    [plan.facility_id, plan.id]);
+  return r.rows.map((x) => x.user_id);
+}
+const STAGE_WORDS = { lga_supervisor: 'LGA review', state_coordinator: 'State CQI Coordinator review', gon_administrator: 'GON final approval' };
+const planLink = (plan, tab) => `/plans/${encodeURIComponent(plan.reference_no)}/${tab}`;
+async function tellAll(client, ids, actorId, ...args) {
+  for (const id of new Set(ids)) if (String(id) !== String(actorId)) await notify(client, id, ...args);
 }
 async function recordEvent(client, actor, event, planId, metadata={}) {
   await client.query(`INSERT INTO audit_logs(actor_id,event_code,entity_type,entity_id,metadata)
@@ -145,6 +173,10 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
       VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,w.rows[0].id,JSON.stringify({steps:st.rows})]);
     await c.query(`UPDATE cqi_plans SET approval_status='submitted',updated_at=now() WHERE id=$1`,[plan.id]);
     await recordEvent(c,req.user.id,'cqi.plan.submitted',plan.id,{version:v.rows[0].version_no});
+    const resub=v.rows[0].version_no>1;
+    await tellAll(c,await reviewersFor(c,'lga_supervisor',plan),req.user.id,'cqi.approval.waiting',
+      `${resub?'Plan resubmitted':'Plan to review'}: ${plan.reference_no}`,
+      `${plan.title} is waiting for your LGA review (5 days).`,planLink(plan,'review'));
     await c.query('COMMIT');res.status(201).json({message:v.rows[0].version_no>1?'Plan resubmitted for LGA review':'Plan submitted for LGA review',version:v.rows[0].version_no});
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }));
@@ -186,6 +218,24 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
       closed_at=CASE WHEN $3::text='pending' THEN NULL ELSE now() END WHERE id=$1`,[instance.id,newStep,instanceStatus]);
     await c.query(`UPDATE cqi_plans SET approval_status=$2,updated_at=now() WHERE id=$1`,[plan.id,newStatus]);
     await recordEvent(c,req.user.id,'cqi.approval.'+action,plan.id,{step:instance.current_step,role:current.role_code,comments});
+    const stage=STAGE_WORDS[current.role_code]||'review';
+    const team=await facilityPeople(c,plan);
+    if(newStatus==='under_review'){
+      const next=steps.find(s=>s.step_order===newStep);
+      await tellAll(c,await reviewersFor(c,next.role_code,plan),req.user.id,'cqi.approval.waiting',
+        `Plan to review: ${plan.reference_no}`,
+        `${plan.title} passed ${stage} and is waiting for your ${STAGE_WORDS[next.role_code]||'review'} (5 days).`,planLink(plan,'review'));
+      await tellAll(c,team,req.user.id,'cqi.approval.progressed',`Plan moved on: ${plan.reference_no}`,
+        `${plan.title} passed ${stage}. It is now at ${STAGE_WORDS[next.role_code]||'the next stage'}.`,planLink(plan,'review'));
+    }else if(newStatus==='approved'){
+      await tellAll(c,team,req.user.id,'cqi.approval.approved',`Plan approved: ${plan.reference_no}`,
+        `${plan.title} has final approval. The team can now report progress and results.`,planLink(plan,'overview'));
+    }else{
+      const returned=newStatus==='revision_required';
+      await tellAll(c,team,req.user.id,returned?'cqi.approval.returned':'cqi.approval.rejected',
+        `${returned?'Plan returned':'Plan not approved'}: ${plan.reference_no}`,
+        `${stage}: ${comments}`,planLink(plan,returned?'overview':'review'));
+    }
     await c.query('COMMIT');res.json({message:'Decision recorded',approval_status:newStatus,current_step:newStep});
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }));

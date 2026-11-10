@@ -55,10 +55,10 @@ export const ui = {
   field: 'mt-1 w-full rounded-lg border border-[#9fb5af] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20',
   label: 'block text-xs font-semibold text-[#2e4a44]',
   primary: 'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066b61] disabled:opacity-60',
-  secondary: 'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6] disabled:opacity-60',
+  secondary: 'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6] disabled:opacity-60',
   outline: 'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#087f73] bg-white px-4 py-2 text-sm font-semibold text-[#087f73] hover:bg-[#f3f7f6] disabled:opacity-60',
   danger: 'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#c45a4a] bg-white px-4 py-2 text-sm font-semibold text-[#a1392b] hover:bg-[#fbf3f2] disabled:opacity-60',
-  card: 'rounded-xl border border-[#dde7e4] bg-white',
+  card: 'rounded-xl border border-[#cddcd7] bg-white',
   panel: 'space-y-4 rounded-xl border-2 border-[#087f73] bg-white p-5'
 };
 

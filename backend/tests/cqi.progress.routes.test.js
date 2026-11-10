@@ -193,6 +193,14 @@ for (const scenario of scenarios) {
           };
         }
 
+        // Notifications to the Focal Person when a team member reports.
+        if (sql.includes("r.code = 'facility_focal'")) {
+          return { rowCount: 0, rows: [] };
+        }
+        if (sql.includes('INSERT INTO notifications')) {
+          return { rowCount: 1, rows: [] };
+        }
+
         if (sql.includes('INSERT INTO action_updates')) {
           return {
             rowCount: 1,

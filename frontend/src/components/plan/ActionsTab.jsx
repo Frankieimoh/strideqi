@@ -18,14 +18,14 @@ const STATUS_STYLE = {
   in_progress: 'bg-[#e3edfb] text-[#1d4f91]',
   completed: 'bg-[#d9efe9] text-[#064b3e]',
   blocked: 'bg-[#fde8e4] text-[#8f2b1c]',
-  cancelled: 'bg-[#edf2f0] text-[#8aa39d] line-through'
+  cancelled: 'bg-[#edf2f0] text-[#5f7a74] line-through'
 };
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
-const smallButton = 'inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold hover:bg-[#f3f8f6]';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const smallButton = 'inline-flex items-center gap-1.5 rounded-lg border border-[#cddcd7] px-3 py-1.5 text-sm font-semibold hover:bg-[#f3f8f6]';
 
 const formatDate = (value) =>
   value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
@@ -38,12 +38,12 @@ function CausePicker({ causes, picked, onToggle, causesPath }) {
     return (
       <label
         key={c.id}
-        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm leading-snug ${on ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'}`}
+        className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm leading-snug ${on ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#cddcd7] bg-white hover:border-[#9fd0c5]'}`}
       >
         <input type="checkbox" checked={on} onChange={() => onToggle(String(c.id))} className="mt-0.5 h-4 w-4 shrink-0 accent-[#087f73]" />
         <span>
           <strong className="text-[#4d6660]">{c.code}</strong> <span className="text-[#17322d]">{c.statement}</span>{' '}
-          <span className="text-xs text-[#65857e]">({CATEGORY_LABEL[c.category]})</span>
+          <span className="text-xs text-[#4a6660]">({CATEGORY_LABEL[c.category]})</span>
         </span>
       </label>
     );
@@ -52,7 +52,7 @@ function CausePicker({ causes, picked, onToggle, causesPath }) {
   return (
     <fieldset>
       <legend className={label}>
-        Which root causes does it fix? <span className="font-normal text-[#65857e]">Tick one or more.</span>
+        Which root causes does it fix? <span className="font-normal text-[#4a6660]">Tick one or more.</span>
       </legend>
       {!causes.length ? (
         <p className="mt-1 rounded-lg border border-dashed border-[#f1d6a4] bg-[#fffaf1] p-3 text-sm text-[#8a4b08]">
@@ -143,11 +143,11 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
         <CausePicker causes={causes} picked={form.root_cause_ids} onToggle={toggleCause} causesPath={causesPath} />
         <label className={label}>
           Expected output
-          <span className="block text-xs font-normal text-[#65857e]">What will show it is done, for example &ldquo;Validated contact line list&rdquo;.</span>
+          <span className="block text-xs font-normal text-[#4a6660]">What will show it is done, for example &ldquo;Validated contact line list&rdquo;.</span>
           <input maxLength={500} value={form.expected_output} onChange={set('expected_output')} className={field} />
         </label>
         <label className={label}>
-          Details <span className="font-normal text-[#65857e]">(optional)</span>
+          Details <span className="font-normal text-[#4a6660]">(optional)</span>
           <textarea rows={2} value={form.description} onChange={set('description')} className={field} />
         </label>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -159,7 +159,7 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
             </select>
             {assigneesError && <span className="mt-1 block text-xs font-normal text-red-700">{assigneesError}</span>}
             {!assigneesError && !assignees.length && (
-              <span className="mt-1 block text-xs font-normal text-[#65857e]">No one is assigned to this facility yet.</span>
+              <span className="mt-1 block text-xs font-normal text-[#4a6660]">No one is assigned to this facility yet.</span>
             )}
           </label>
           <label className={label}>
@@ -212,10 +212,10 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
   }
 
   return (
-    <article className="rounded-xl border border-[#dde7e4] bg-white p-4">
+    <article className="rounded-xl border border-[#cddcd7] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-2 text-xs text-[#65857e]">
+          <p className="flex flex-wrap items-center gap-2 text-xs text-[#4a6660]">
             <span className="font-mono">{item.reference_no}</span>
             <span className={`rounded-full px-2 py-0.5 font-semibold ${STATUS_STYLE[item.status] || ''}`}>{STATUS_LABEL[item.status] || item.status}</span>
             {pdsa?.testing && <span className="rounded-full bg-[#e8f0fb] px-2 py-0.5 font-semibold text-[#1d4f91]">Testing this change</span>}
@@ -234,20 +234,20 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
           </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {item.expected_output
-              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Expected output</span> {item.expected_output}</span>
+              ? <span className="text-[#2e4a44]"><span className="text-[#4a6660]">Expected output</span> {item.expected_output}</span>
               : <span className="font-semibold text-[#8a4b08]">No expected output yet</span>}
-            {item.frequency && <span className="text-[#2e4a44]"><span className="text-[#65857e]">How often</span> {FREQUENCY_LABEL[item.frequency]}</span>}
+            {item.frequency && <span className="text-[#2e4a44]"><span className="text-[#4a6660]">How often</span> {FREQUENCY_LABEL[item.frequency]}</span>}
           </p>
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {item.assigned_to
-              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Responsible</span> {item.assigned_to_name || 'Assigned'}</span>
+              ? <span className="text-[#2e4a44]"><span className="text-[#4a6660]">Responsible</span> {item.assigned_to_name || 'Assigned'}</span>
               : !example && <span className="font-semibold text-[#8a4b08]">No responsible person yet</span>}
             {item.due_date
-              ? <span className="text-[#2e4a44]"><span className="text-[#65857e]">Due</span> {formatDate(item.due_date)}</span>
+              ? <span className="text-[#2e4a44]"><span className="text-[#4a6660]">Due</span> {formatDate(item.due_date)}</span>
               : <span className="font-semibold text-[#8a4b08]">No due date yet</span>}
             {showProgress && (
               <span className="text-[#2e4a44]">
-                <span className="text-[#65857e]">Progress</span> {item.validated_progress_percent == null ? 'none yet' : `${item.validated_progress_percent}%`}
+                <span className="text-[#4a6660]">Progress</span> {item.validated_progress_percent == null ? 'none yet' : `${item.validated_progress_percent}%`}
               </span>
             )}
           </p>
@@ -339,7 +339,7 @@ export default function ActionsTab({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold text-[#17322d]">Action Plans</h3>
-          <p className="text-sm text-[#65857e]">
+          <p className="text-sm text-[#4a6660]">
             Each activity is a change idea: it serves one SMART objective and fixes one or more root causes. Every activity needs a
             responsible person, a due date and an expected output before the plan is submitted.
           </p>
@@ -374,7 +374,7 @@ export default function ActionsTab({
       )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {pdsa?.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{pdsa.error}</p>}
-      {loading && <p role="status" className="text-sm text-[#65857e]">Loading activities…</p>}
+      {loading && <p role="status" className="text-sm text-[#4a6660]">Loading activities…</p>}
 
       {!objectives.length && (
         <p role="note" className="rounded-xl border border-[#c8daf3] bg-[#f2f7fd] p-4 text-sm text-[#1d4f91]">
@@ -386,9 +386,9 @@ export default function ActionsTab({
         const addingHere = editing && !editing.id && String(editing.objectiveId) === String(group.objectiveId);
         return (
           <section key={group.key} aria-label={group.title} className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#edf2f0] pb-2">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e0e9e6] pb-2">
               <div className="min-w-0">
-                <p className={`text-xs font-semibold uppercase tracking-wide ${group.key === 'unlinked' ? 'text-[#8a4b08]' : 'text-[#65857e]'}`}>
+                <p className={`text-xs font-semibold uppercase tracking-wide ${group.key === 'unlinked' ? 'text-[#8a4b08]' : 'text-[#4a6660]'}`}>
                   {group.title} · {group.items.length} {group.items.length === 1 ? 'activity' : 'activities'}
                 </p>
                 {group.statement && <p className="mt-0.5 text-sm font-semibold text-[#17322d]">{group.statement}</p>}

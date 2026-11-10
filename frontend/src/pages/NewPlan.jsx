@@ -4,7 +4,7 @@ import { Check, FilePlus2, LayoutTemplate, Lightbulb } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { CAUSE_CATEGORIES, GAP_SOURCES } from '../lib/rootCauses.js';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -23,10 +23,10 @@ function ChoiceCard({ selected, onSelect, eyebrow, title, text, icon: Icon }) {
       aria-checked={selected}
       onClick={onSelect}
       className={`relative flex h-full flex-col rounded-xl border-2 p-4 text-left transition-colors ${
-        selected ? 'border-[#087f73] bg-[#f0f8f6]' : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'
+        selected ? 'border-[#087f73] bg-[#f0f8f6]' : 'border-[#cddcd7] bg-white hover:border-[#9fd0c5]'
       }`}
     >
-      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#65857e]">
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#4a6660]">
         <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {eyebrow}
       </span>
       <span className="mt-2 font-semibold text-[#17322d]">{title}</span>
@@ -43,7 +43,7 @@ function ChoiceCard({ selected, onSelect, eyebrow, title, text, icon: Icon }) {
 function TemplatePreview({ template }) {
   const { causes = [], objectives = [], activities = [] } = template.content || {};
   return (
-    <details className="rounded-xl border border-[#dde7e4] bg-white p-4 text-sm">
+    <details className="rounded-xl border border-[#cddcd7] bg-white p-4 text-sm">
       <summary className="cursor-pointer font-semibold text-[#087f73]">
         What the template adds: {causes.length ? `${plural(causes.length, 'suggested cause', 'suggested causes')}, ` : ''}
         {plural(objectives.length, 'objective', 'objectives')} and {plural(activities.length, 'activity', 'activities')}
@@ -53,24 +53,24 @@ function TemplatePreview({ template }) {
           <p className="font-semibold text-[#17322d]">Suggested root causes</p>
           <ul className="mt-1 grid gap-x-6 gap-y-1 text-[#2e4a44] sm:grid-cols-2">
             {CAUSE_CATEGORIES.flatMap((cat) => causes.filter((c) => c.category === cat.value).map((c) => (
-              <li key={c.key}><span className="text-xs text-[#65857e]">{cat.label}:</span> {c.statement}</li>
+              <li key={c.key}><span className="text-xs text-[#4a6660]">{cat.label}:</span> {c.statement}</li>
             )))}
           </ul>
-          <p className="mt-1 text-xs text-[#65857e]">Keep, change or delete them with your team, then tick the priority ones.</p>
+          <p className="mt-1 text-xs text-[#4a6660]">Keep, change or delete them with your team, then tick the priority ones.</p>
         </div>
       )}
       <ol className="mt-3 space-y-3">
         {objectives.map((o, i) => (
           <li key={o.key}>
             <p className="font-semibold text-[#17322d]">Objective {i + 1}: {o.statement}</p>
-            {o.guidance && <p className="text-xs text-[#65857e]">{o.guidance}</p>}
+            {o.guidance && <p className="text-xs text-[#4a6660]">{o.guidance}</p>}
             <ul className="mt-1 list-disc pl-5 text-[#2e4a44]">
               {activities.filter((a) => a.objective_key === o.key).map((a) => <li key={a.title}>{a.title}</li>)}
             </ul>
           </li>
         ))}
       </ol>
-      <p className="mt-3 text-xs text-[#65857e]">
+      <p className="mt-3 text-xs text-[#4a6660]">
         Everything is copied as a draft you can change. You add the baselines, targets, dates and owners from your own records.
       </p>
     </details>
@@ -207,12 +207,12 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-[#087f73]">Step 1 of 2</p>
           <h3 id="start-title" className="text-lg font-semibold text-[#17322d]">How do you want to start?</h3>
-          <p className="text-sm text-[#65857e]">
+          <p className="text-sm text-[#4a6660]">
             A standard template fills in the problem area, suggested root causes, SMART objectives and common activities. You can change all of it
             before you submit. A custom plan starts empty.
           </p>
         </div>
-        {templates === null && !loadError && <p role="status" className="text-sm text-[#65857e]">Loading templates…</p>}
+        {templates === null && !loadError && <p role="status" className="text-sm text-[#4a6660]">Loading templates…</p>}
         {templates?.length === 0 && (
           <p role="note" className="rounded-xl border border-[#c8daf3] bg-[#f2f7fd] p-3 text-sm text-[#1d4f91]">
             No standard templates are published yet, so this plan starts as a custom plan. The Super Administrator publishes templates on the Templates page.
@@ -245,7 +245,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
       </section>
 
       {choice && (
-        <section aria-labelledby="details-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
+        <section aria-labelledby="details-title" className="space-y-4 rounded-xl border border-[#cddcd7] bg-white p-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-[#087f73]">Step 2 of 2</p>
             <h3 id="details-title" className="text-lg font-semibold text-[#17322d]">Plan details</h3>
@@ -258,7 +258,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
                 <option key={f.id} value={f.id}>{f.name}{f.lga_name ? ` (${f.lga_name})` : ''}</option>
               ))}
             </select>
-            <span className="mt-1 block text-xs font-normal text-[#65857e]">
+            <span className="mt-1 block text-xs font-normal text-[#4a6660]">
               {recommendation ? 'Set by the recommendation.' : 'Only facilities where you are the Focal Person are listed.'}
             </span>
           </label>
@@ -276,7 +276,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           </label>
           <label className={label}>
             Problem statement
-            <span className="block text-xs font-normal text-[#65857e]">
+            <span className="block text-xs font-normal text-[#4a6660]">
               {template?.content?.problem_prompt || 'What gap did you find, in which group of clients, how big is it, and since when?'}
             </span>
             <textarea rows={4} value={form.description} onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))} className={field} />
@@ -304,7 +304,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
             <button type="submit" disabled={!ready || busy} className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]">
               {busy ? 'Creating…' : 'Create draft plan'}
             </button>
-            <Link to="/plans" className="rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">Cancel</Link>
+            <Link to="/plans" className="rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">Cancel</Link>
           </div>
         </section>
       )}

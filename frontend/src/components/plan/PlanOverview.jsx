@@ -10,14 +10,14 @@ const formatDate = (value) =>
 function StatCard({ label, value, note, warn, to }) {
   const body = (
     <>
-      <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">{label}</p>
       <p className="mt-1 text-2xl font-bold text-[#17322d]">{value}</p>
-      {note && <p className={`mt-1 text-xs ${warn ? 'font-semibold text-[#8a4b08]' : 'text-[#65857e]'}`}>{note}</p>}
+      {note && <p className={`mt-1 text-xs ${warn ? 'font-semibold text-[#8a4b08]' : 'text-[#4a6660]'}`}>{note}</p>}
     </>
   );
   return to
-    ? <Link to={to} className="block rounded-xl border border-[#dde7e4] bg-white p-4 hover:border-[#9fd0c5]">{body}</Link>
-    : <div className="rounded-xl border border-[#dde7e4] bg-white p-4">{body}</div>;
+    ? <Link to={to} className="block rounded-xl border border-[#cddcd7] bg-white p-4 hover:border-[#9fd0c5]">{body}</Link>
+    : <div className="rounded-xl border border-[#cddcd7] bg-white p-4">{body}</div>;
 }
 
 function ProblemStatement({ plan, canEdit, onSave }) {
@@ -41,14 +41,14 @@ function ProblemStatement({ plan, canEdit, onSave }) {
   }
 
   return (
-    <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+    <section className="rounded-xl border border-[#cddcd7] bg-white p-5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold text-[#17322d]">Problem statement</h3>
         {canEdit && !editing && (
           <button
             type="button"
             onClick={() => setDraft(plan.description || '')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#cddcd7] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]"
           >
             <Pencil aria-hidden="true" className="h-3.5 w-3.5" /> Edit
           </button>
@@ -64,21 +64,21 @@ function ProblemStatement({ plan, canEdit, onSave }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={5}
-            className="w-full rounded-lg border border-[#c9d8d4] p-3 text-sm focus:border-[#087f73] focus:outline-none"
+            className="w-full rounded-lg border border-[#b4c9c3] p-3 text-sm focus:border-[#087f73] focus:outline-none"
           />
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
               {saving ? 'Saving…' : 'Save'}
             </button>
-            <button type="button" onClick={() => setDraft(null)} className="rounded-lg border border-[#dde7e4] px-4 py-2 text-sm font-semibold text-[#4d6660]">
+            <button type="button" onClick={() => setDraft(null)} className="rounded-lg border border-[#cddcd7] px-4 py-2 text-sm font-semibold text-[#4d6660]">
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <p className="mt-3 whitespace-pre-line text-sm leading-6 text-[#2e4a44]">
-          {plan.description?.trim() || <span className="italic text-[#8aa39d]">No problem statement yet.</span>}
+          {plan.description?.trim() || <span className="italic text-[#5f7a74]">No problem statement yet.</span>}
         </p>
       )}
     </section>
@@ -110,14 +110,14 @@ function GapSource({ plan, canEdit, onSave }) {
     : null;
 
   return (
-    <section className="rounded-xl border border-[#dde7e4] bg-white p-5">
+    <section className="rounded-xl border border-[#cddcd7] bg-white p-5">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold text-[#17322d]">How the gap was found</h3>
         {canEdit && !editing && (
           <button
             type="button"
             onClick={() => setDraft({ source: plan.gap_source || '', note: plan.gap_source_note || '' })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#dde7e4] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#cddcd7] px-3 py-1.5 text-sm font-semibold text-[#087f73] hover:bg-[#f3f8f6]"
           >
             <Pencil aria-hidden="true" className="h-3.5 w-3.5" /> {plan.gap_source ? 'Change' : 'Choose'}
           </button>
@@ -131,7 +131,7 @@ function GapSource({ plan, canEdit, onSave }) {
             required
             value={draft.source}
             onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value }))}
-            className="w-full max-w-md rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm focus:border-[#087f73] focus:outline-none"
+            className="w-full max-w-md rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm focus:border-[#087f73] focus:outline-none"
           >
             <option value="">Choose one</option>
             {GAP_SOURCES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
@@ -145,7 +145,7 @@ function GapSource({ plan, canEdit, onSave }) {
                 maxLength={300}
                 value={draft.note}
                 onChange={(e) => setDraft((d) => ({ ...d, note: e.target.value }))}
-                className="mt-1 w-full max-w-md rounded-lg border border-[#c9d8d4] px-3 py-2 text-sm focus:border-[#087f73] focus:outline-none"
+                className="mt-1 w-full max-w-md rounded-lg border border-[#b4c9c3] px-3 py-2 text-sm focus:border-[#087f73] focus:outline-none"
               />
             </div>
           )}
@@ -154,14 +154,14 @@ function GapSource({ plan, canEdit, onSave }) {
             <button type="submit" disabled={saving || !draft.source} className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
               {saving ? 'Saving…' : 'Save'}
             </button>
-            <button type="button" onClick={() => setDraft(null)} className="rounded-lg border border-[#dde7e4] px-4 py-2 text-sm font-semibold text-[#4d6660]">
+            <button type="button" onClick={() => setDraft(null)} className="rounded-lg border border-[#cddcd7] px-4 py-2 text-sm font-semibold text-[#4d6660]">
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <p className="mt-2 text-sm text-[#2e4a44]">
-          {shown || <span className="italic text-[#8aa39d]">Not chosen yet.</span>}
+          {shown || <span className="italic text-[#5f7a74]">Not chosen yet.</span>}
         </p>
       )}
     </section>
@@ -170,17 +170,17 @@ function GapSource({ plan, canEdit, onSave }) {
 
 function Checklist({ checklist, canSubmit, isResubmit, onSubmit, submitting, submitError }) {
   return (
-    <section aria-labelledby="checklist-title" className="self-start rounded-xl border border-[#dde7e4] bg-white p-5">
+    <section aria-labelledby="checklist-title" className="self-start rounded-xl border border-[#cddcd7] bg-white p-5">
       <h3 id="checklist-title" className="font-semibold text-[#17322d]">
         {isResubmit ? 'Ready to resubmit?' : 'Ready to submit?'}
       </h3>
-      <p className="text-sm text-[#65857e]">{checklist.passed} of {checklist.total} checks passed</p>
+      <p className="text-sm text-[#4a6660]">{checklist.passed} of {checklist.total} checks passed</p>
       <ul className="mt-4 space-y-3">
         {checklist.checks.map((check) => (
           <li key={check.key} className="flex gap-2.5 text-sm">
             {check.ok
               ? <CheckCircle2 aria-label="Passed" className="mt-0.5 h-4 w-4 shrink-0 text-[#087f73]" />
-              : <Circle aria-label="Not yet" className="mt-0.5 h-4 w-4 shrink-0 text-[#c98a2a]" />}
+              : <Circle aria-label="Not yet" className="mt-0.5 h-4 w-4 shrink-0 text-[#b7791f]" />}
             <div>
               <p className={check.ok ? 'text-[#2e4a44]' : 'font-semibold text-[#17322d]'}>{check.label}</p>
               {check.issues.map((issue) => (
@@ -191,7 +191,7 @@ function Checklist({ checklist, canSubmit, isResubmit, onSubmit, submitting, sub
         ))}
       </ul>
       {canSubmit && (
-        <div className="mt-5 border-t border-[#edf2f0] pt-4">
+        <div className="mt-5 border-t border-[#e0e9e6] pt-4">
           <button
             type="button"
             onClick={onSubmit}
@@ -201,7 +201,7 @@ function Checklist({ checklist, canSubmit, isResubmit, onSubmit, submitting, sub
             {submitting ? 'Submitting…' : isResubmit ? 'Resubmit to LGA review' : 'Submit for LGA review'}
           </button>
           {submitError && <p role="alert" className="mt-2 text-sm text-red-700">{submitError}</p>}
-          <p className="mt-2 text-xs leading-5 text-[#65857e]">
+          <p className="mt-2 text-xs leading-5 text-[#4a6660]">
             The button unlocks when every check passes. Editing locks while the plan is in review.
             {isResubmit && ' The LGA CQI Supervisor will see what changed since the last version.'}
           </p>
@@ -266,7 +266,7 @@ export default function PlanOverview({
           <ProblemStatement key={plan.id} plan={plan} canEdit={canEdit} onSave={onSaveDescription} />
           <GapSource key={`gap-${plan.id}`} plan={plan} canEdit={canEdit} onSave={onSaveGapSource} />
 
-          <dl className="grid gap-4 rounded-xl border border-[#dde7e4] bg-white p-5 text-sm sm:grid-cols-2">
+          <dl className="grid gap-4 rounded-xl border border-[#cddcd7] bg-white p-5 text-sm sm:grid-cols-2">
             {[
               ['Facility', plan.facility_name],
               ['LGA · State', [plan.lga_name, plan.state_name].filter(Boolean).join(' · ')],
@@ -274,7 +274,7 @@ export default function PlanOverview({
               ['Last updated', formatDate(plan.updated_at)]
             ].map(([term, value]) => (
               <div key={term}>
-                <dt className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">{term}</dt>
+                <dt className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">{term}</dt>
                 <dd className="mt-0.5 text-[#17322d]">{value || '–'}</dd>
               </div>
             ))}
@@ -322,7 +322,7 @@ export default function PlanOverview({
             submitError={submitError}
           />
         ) : (
-          <section className="self-start rounded-xl border border-[#dde7e4] bg-white p-5 text-sm text-[#4d6660]">
+          <section className="self-start rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4d6660]">
             <h3 className="font-semibold text-[#17322d]">Where the plan is</h3>
             <p className="mt-2">
               {approval?.stage

@@ -16,10 +16,10 @@ import {
 // PDSA never changes the activity's status by itself: after Abandon the
 // screen asks whether to cancel the activity too.
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const labelCss = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 const FIELDS = [
   'plan_text', 'prediction', 'measure', 'started_on', 'ended_on', 'do_text',
@@ -59,7 +59,7 @@ function StepBox({ step, children, tone = '' }) {
   );
 }
 
-const empty = <span className="text-[#65857e]">Not recorded yet.</span>;
+const empty = <span className="text-[#4a6660]">Not recorded yet.</span>;
 
 function PlanText({ cycle }) {
   if (!cycle.plan_text && !cycle.prediction && !cycle.measure) return empty;
@@ -113,7 +113,7 @@ function FinishedCycle({ cycle }) {
   const [open, setOpen] = useState(false);
   const dates = cycleDates(cycle);
   return (
-    <div className="space-y-2.5 rounded-xl border border-[#dde7e4] bg-white p-4">
+    <div className="space-y-2.5 rounded-xl border border-[#cddcd7] bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-bold text-[#17322d]">Cycle {cycle.cycle_no}{dates ? ` · ${dates}` : ''}</p>
         <div className="flex items-center gap-2">
@@ -180,11 +180,11 @@ function PlanFields({ draft, set, idPrefix }) {
           placeholder="For example: due clients seen, and samples taken" />
       </div>
       <div>
-        <label htmlFor={`${idPrefix}-start`} className={labelCss}>Start <span className="font-normal text-[#65857e]">(optional)</span></label>
+        <label htmlFor={`${idPrefix}-start`} className={labelCss}>Start <span className="font-normal text-[#4a6660]">(optional)</span></label>
         <input id={`${idPrefix}-start`} type="date" value={draft.started_on} onChange={set('started_on')} className={field} />
       </div>
       <div>
-        <label htmlFor={`${idPrefix}-end`} className={labelCss}>End <span className="font-normal text-[#65857e]">(optional)</span></label>
+        <label htmlFor={`${idPrefix}-end`} className={labelCss}>End <span className="font-normal text-[#4a6660]">(optional)</span></label>
         <input id={`${idPrefix}-end`} type="date" value={draft.ended_on} onChange={set('ended_on')} className={field} />
       </div>
     </div>
@@ -266,7 +266,7 @@ function StepForm({ api, cycle, earlier, onSaved, onRemoved }) {
   const nextLabel = { plan: 'Save and go to Do', do: 'Save and go to Study', study: 'Save and go to Act', act: `Finish cycle ${cycle.cycle_no}` };
 
   return (
-    <div className="space-y-3 rounded-xl border border-[#c9d8d4] bg-white p-4">
+    <div className="space-y-3 rounded-xl border border-[#b4c9c3] bg-white p-4">
       <h5 className="font-semibold text-[#17322d]">{titles[step]}</h5>
 
       {step === 'plan' && <PlanFields draft={draft} set={set} idPrefix={idPrefix} />}
@@ -296,13 +296,13 @@ function StepForm({ api, cycle, earlier, onSaved, onRemoved }) {
             <p aria-live="polite" className="rounded-lg bg-[#e6f4f0] px-3 py-2 text-base font-bold text-[#064b3e]">= {pct == null ? '–' : `${pct}%`}</p>
             {history.length > 0 && <p className="pb-2 text-sm text-[#4d6660]">{history.join('. ')}.</p>}
           </div>
-          {cycle.measure && <p className="text-xs text-[#65857e]">You said you would count: {cycle.measure}</p>}
+          {cycle.measure && <p className="text-xs text-[#4a6660]">You said you would count: {cycle.measure}</p>}
           <fieldset>
             <legend className={labelCss}>Compared with what you expected</legend>
             <div className="mt-1.5 flex flex-wrap gap-2">
               {EXPECTATIONS.map(([value, text]) => (
                 <button key={value} type="button" aria-pressed={draft.expectation === value} onClick={() => pick('expectation', value)}
-                  className={`rounded-lg border px-3.5 py-2 text-sm font-semibold ${draft.expectation === value ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#c9d8d4] bg-white text-[#17322d] hover:bg-[#f3f8f6]'}`}>
+                  className={`rounded-lg border px-3.5 py-2 text-sm font-semibold ${draft.expectation === value ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#b4c9c3] bg-white text-[#17322d] hover:bg-[#f3f8f6]'}`}>
                   {text}
                 </button>
               ))}
@@ -324,7 +324,7 @@ function StepForm({ api, cycle, earlier, onSaved, onRemoved }) {
                 const on = draft.decision === value;
                 return (
                   <button key={value} type="button" aria-pressed={on} onClick={() => pick('decision', value)}
-                    className={`rounded-xl border-2 p-3 text-left ${on ? `border-[#087f73] ${d.style.split(' ')[0]}` : 'border-[#dde7e4] bg-white hover:border-[#9fd0c5]'}`}>
+                    className={`rounded-xl border-2 p-3 text-left ${on ? `border-[#087f73] ${d.style.split(' ')[0]}` : 'border-[#cddcd7] bg-white hover:border-[#9fd0c5]'}`}>
                     <span className="block font-bold text-[#17322d]">{d.label}</span>
                     <span className="mt-1 block text-sm leading-snug text-[#4d6660]">{d.text}</span>
                   </button>
@@ -337,7 +337,7 @@ function StepForm({ api, cycle, earlier, onSaved, onRemoved }) {
               {draft.decision === 'abandon' ? 'Why are you stopping it?' : draft.decision === 'adopt' ? 'How will it become routine?' : 'Next step'}
             </label>
             <textarea id={`${idPrefix}-act`} rows={2} value={draft.act_text} onChange={set('act_text')} className={field} />
-            {draft.decision === 'adapt' && <p className="mt-1 text-xs text-[#65857e]">What you write here fills in the next cycle's plan.</p>}
+            {draft.decision === 'adapt' && <p className="mt-1 text-xs text-[#4a6660]">What you write here fills in the next cycle's plan.</p>}
           </div>
         </>
       )}
@@ -530,7 +530,7 @@ export default function PdsaLog({ api, item, cycles, canWrite, isFocal, onChange
   }
 
   return (
-    <section aria-label={`PDSA log for ${item.title}`} className="mt-4 space-y-3 border-t border-[#dde7e4] pt-4">
+    <section aria-label={`PDSA log for ${item.title}`} className="mt-4 space-y-3 border-t border-[#cddcd7] pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="flex items-center gap-1.5 text-sm font-semibold text-[#17322d]">
           <FlaskConical aria-hidden="true" className="h-4 w-4 text-[#087f73]" />
@@ -544,7 +544,7 @@ export default function PdsaLog({ api, item, cycles, canWrite, isFocal, onChange
         )}
       </div>
       {!cycles.length && !starting && (
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Not sure this change will work? Test it on a few clients first. Routine activities need no PDSA.
         </p>
       )}

@@ -8,16 +8,16 @@ import { useApi } from '../lib/api.js';
 // responsible there acknowledges, replies and marks it addressed. A
 // recommendation to a facility can ask it to start a CQI project.
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const labelCss = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondaryButton = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 const STATUS = {
   open: { label: 'Waiting for a reply', style: 'bg-[#fff1d6] text-[#8a4b08]' },
   acknowledged: { label: 'Acknowledged', style: 'bg-[#e8f0fb] text-[#1d4f91]' },
   addressed: { label: 'Addressed', style: 'bg-[#e6f4f0] text-[#064b3e]' },
-  withdrawn: { label: 'Withdrawn', style: 'bg-[#edf2f0] text-[#65857e]' }
+  withdrawn: { label: 'Withdrawn', style: 'bg-[#edf2f0] text-[#4a6660]' }
 };
 
 const ROLE = {
@@ -125,7 +125,7 @@ function NewRecommendation({ api, onCreated, onCancel }) {
     });
   };
 
-  if (!targets && !error) return <p role="status" className="text-sm text-[#65857e]">Loading the places you cover…</p>;
+  if (!targets && !error) return <p role="status" className="text-sm text-[#4a6660]">Loading the places you cover…</p>;
 
   const stateLgas = (targets?.lgas || []).filter((l) => !form.state_id || String(l.state_id) === String(form.state_id));
   const lgaFacilities = (targets?.facilities || []).filter((f) => String(f.lga_id) === String(form.lga_id));
@@ -165,10 +165,10 @@ function NewRecommendation({ api, onCreated, onCancel }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-xl border border-[#c9d8d4] bg-white p-5">
+    <form onSubmit={submit} className="space-y-4 rounded-xl border border-[#b4c9c3] bg-white p-5">
       <div>
         <h3 className="text-lg font-semibold text-[#17322d]">New recommendation</h3>
-        <p className="text-sm text-[#65857e]">
+        <p className="text-sm text-[#4a6660]">
           Say what you saw and what you advise. The person responsible there is told in-app and replies here.
         </p>
       </div>
@@ -177,13 +177,13 @@ function NewRecommendation({ api, onCreated, onCancel }) {
         <legend className={labelCss}>Who is it for?</legend>
         <div className="mt-1.5 flex flex-wrap gap-2">
           {types.map(([value, text]) => (
-            <label key={value} className={`cursor-pointer rounded-lg border px-3.5 py-2 text-sm font-semibold ${form.target_type === value ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#c9d8d4] bg-white text-[#17322d]'}`}>
+            <label key={value} className={`cursor-pointer rounded-lg border px-3.5 py-2 text-sm font-semibold ${form.target_type === value ? 'border-[#087f73] bg-[#e6f4f0] text-[#064b3e]' : 'border-[#b4c9c3] bg-white text-[#17322d]'}`}>
               <input type="radio" name="target_type" value={value} checked={form.target_type === value} onChange={set('target_type')} className="sr-only" />
               {text}
             </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-[#65857e]">It goes to {RESPONDER[form.target_type]}.</p>
+        <p className="mt-1 text-xs text-[#4a6660]">It goes to {RESPONDER[form.target_type]}.</p>
       </fieldset>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -233,7 +233,7 @@ function NewRecommendation({ api, onCreated, onCancel }) {
               ['general', 'General advice', 'Something the facility should look at or do.'],
               ['start_project', 'Start a CQI project', 'You saw a gap that needs a CQI plan. The Focal Person can start one straight from this.']
             ].map(([value, title, text]) => (
-              <label key={value} className={`cursor-pointer rounded-xl border-2 p-3 ${form.kind === value ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#dde7e4] bg-white'}`}>
+              <label key={value} className={`cursor-pointer rounded-xl border-2 p-3 ${form.kind === value ? 'border-[#087f73] bg-[#e6f4f0]' : 'border-[#cddcd7] bg-white'}`}>
                 <input type="radio" name="kind" value={value} checked={form.kind === value} onChange={set('kind')} className="sr-only" />
                 <span className="block font-semibold text-[#17322d]">{title}</span>
                 <span className="mt-0.5 block text-sm text-[#4d6660]">{text}</span>
@@ -254,7 +254,7 @@ function NewRecommendation({ api, onCreated, onCancel }) {
           placeholder="Describe the gap in numbers where you can. Do not include client names or other client details." />
       </div>
       <div className="max-w-xs">
-        <label htmlFor="rec-due" className={labelCss}>Reply by <span className="font-normal text-[#65857e]">(optional)</span></label>
+        <label htmlFor="rec-due" className={labelCss}>Reply by <span className="font-normal text-[#4a6660]">(optional)</span></label>
         <input id="rec-due" type="date" min={today()} value={form.due_date} onChange={set('due_date')} className={field} />
       </div>
 
@@ -316,8 +316,8 @@ function Detail({ api, id, onClose, onChanged }) {
 
   if (!rec) {
     return (
-      <div className="rounded-xl border border-[#dde7e4] bg-white p-5">
-        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p role="status" className="text-sm text-[#65857e]">Loading…</p>}
+      <div className="rounded-xl border border-[#cddcd7] bg-white p-5">
+        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <p role="status" className="text-sm text-[#4a6660]">Loading…</p>}
         <button type="button" onClick={onClose} className={`${secondaryButton} mt-3`}>Back to the list</button>
       </div>
     );
@@ -333,7 +333,7 @@ function Detail({ api, id, onClose, onChanged }) {
       </button>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-[#65857e]">{rec.kind === 'start_project' ? 'Asks for a CQI project · ' : ''}For {rec.target_label}</p>
+          <p className="text-xs text-[#4a6660]">{rec.kind === 'start_project' ? 'Asks for a CQI project · ' : ''}For {rec.target_label}</p>
           <h3 className="mt-0.5 text-xl font-bold text-[#17322d]">{rec.title}</h3>
           <p className="mt-1 text-sm text-[#4d6660]">
             From {rec.author_name}, {ROLE[rec.author_role] || rec.author_role} · {day(rec.created_at)}
@@ -364,13 +364,13 @@ function Detail({ api, id, onClose, onChanged }) {
 
       <section aria-label="History">
         <h4 className="text-sm font-semibold text-[#2e4a44]">History</h4>
-        <ol className="mt-2 space-y-2 border-l-2 border-[#dde7e4] pl-4">
+        <ol className="mt-2 space-y-2 border-l-2 border-[#cddcd7] pl-4">
           {rec.events.map((e, i) => (
             <li key={i} className="text-sm">
               <p className="text-[#17322d]">
                 <strong>{e.actor_name}</strong> · {EVENT[e.action] || e.action}
                 {e.plan_reference && <> (<Link to={`/plans/${encodeURIComponent(e.plan_reference)}/overview`} className="text-[#087f73] underline">{e.plan_reference}</Link>)</>}
-                <span className="text-[#65857e]"> · {when(e.created_at)}</span>
+                <span className="text-[#4a6660]"> · {when(e.created_at)}</span>
               </p>
               {e.comments && <p className="mt-0.5 whitespace-pre-wrap text-[#4d6660]">{e.comments}</p>}
             </li>
@@ -388,10 +388,10 @@ function Detail({ api, id, onClose, onChanged }) {
       )}
 
       {canWrite && (
-        <div className="space-y-2 rounded-xl border border-[#c9d8d4] p-4">
+        <div className="space-y-2 rounded-xl border border-[#b4c9c3] p-4">
           <label htmlFor="rec-note" className={labelCss}>
             {rec.responds ? 'Your reply' : 'Note'}
-            <span className="font-normal text-[#65857e]"> (needed to reply, mark addressed or reopen)</span>
+            <span className="font-normal text-[#4a6660]"> (needed to reply, mark addressed or reopen)</span>
           </label>
           <textarea id="rec-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={3000} className={field}
             placeholder={rec.responds ? 'What have you done, or what will you do?' : ''} />
@@ -423,7 +423,7 @@ function Detail({ api, id, onClose, onChanged }) {
               </button>
             )}
           </div>
-          {rec.is_author && live && <p className="text-xs text-[#65857e]">Withdraw it if it no longer applies. The history stays.</p>}
+          {rec.is_author && live && <p className="text-xs text-[#4a6660]">Withdraw it if it no longer applies. The history stays.</p>}
         </div>
       )}
       {!canWrite && error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -437,10 +437,10 @@ function Row({ rec, onOpen }) {
   return (
     <li>
       <button type="button" onClick={onOpen}
-        className="w-full rounded-xl border border-[#dde7e4] bg-white p-4 text-left hover:border-[#9fd0c5] focus:outline-none focus:ring-2 focus:ring-[#087f73]/30">
+        className="w-full rounded-xl border border-[#cddcd7] bg-white p-4 text-left hover:border-[#9fd0c5] focus:outline-none focus:ring-2 focus:ring-[#087f73]/30">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-[#65857e]">
+            <p className="text-xs text-[#4a6660]">
               {rec.kind === 'start_project' && <span className="mr-1.5 rounded bg-[#e6f4f0] px-1.5 py-0.5 font-semibold text-[#064b3e]">CQI project</span>}
               For {rec.target_label}
             </p>
@@ -449,7 +449,7 @@ function Row({ rec, onOpen }) {
           </div>
           <StatusBadge status={rec.status} />
         </div>
-        <p className="mt-2 text-xs text-[#65857e]">
+        <p className="mt-2 text-xs text-[#4a6660]">
           From {rec.author_name} · {day(rec.created_at)}
           {rec.due_date && <> · Reply by <span className={overdue(rec) ? 'font-semibold text-[#8f2b1c]' : ''}>{day(rec.due_date)}{overdue(rec) ? ' (overdue)' : ''}</span></>}
           {rec.started_plans?.length ? ` · ${rec.started_plans.length === 1 ? '1 plan' : `${rec.started_plans.length} plans`} started` : ''}
@@ -512,7 +512,7 @@ export default function Recommendations({ token, onSessionExpired }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-[#123f3a]">Recommendations</h2>
-          <p className="mt-1 max-w-3xl text-sm text-[#65857e]">
+          <p className="mt-1 max-w-3xl text-sm text-[#4a6660]">
             Advice from supervisory visits and data reviews. The person responsible acknowledges it, replies, and marks it addressed.
             A facility asked to start a CQI project can start the plan from here.
           </p>
@@ -562,16 +562,16 @@ export default function Recommendations({ token, onSessionExpired }) {
             </div>
             <label className="flex items-center gap-2 text-sm text-[#4d6660]">
               Show
-              <select value={status} onChange={(e) => update({ status: e.target.value })} className="rounded-lg border border-[#c9d8d4] bg-white px-2.5 py-1.5 text-sm text-[#17322d]">
+              <select value={status} onChange={(e) => update({ status: e.target.value })} className="rounded-lg border border-[#b4c9c3] bg-white px-2.5 py-1.5 text-sm text-[#17322d]">
                 {STATUS_FILTERS.map(([value, text]) => <option key={value || 'all'} value={value}>{text}</option>)}
               </select>
             </label>
           </div>
 
           {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-          {loading && !error && <p role="status" className="text-sm text-[#65857e]">Loading recommendations…</p>}
+          {loading && !error && <p role="status" className="text-sm text-[#4a6660]">Loading recommendations…</p>}
           {!loading && !list.rows.length && (
-            <div className="rounded-xl border border-dashed border-[#c9d8d4] bg-white p-8 text-center text-sm text-[#65857e]">
+            <div className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-8 text-center text-sm text-[#4a6660]">
               <Lightbulb aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-[#9fbfb8]" />
               {effectiveView === 'for_me'
                 ? 'Nothing waiting for you here.'

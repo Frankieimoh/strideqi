@@ -3,7 +3,7 @@ import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApi } from '../lib/api.js';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/20';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primary = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066b61] disabled:opacity-60';
 
@@ -72,7 +72,7 @@ export default function Account({ token, onSessionExpired, onPasswordChanged }) 
   return (
     <div className="max-w-3xl space-y-5">
       <button type="button" onClick={goBack}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9d8d4] bg-white px-3 py-1.5 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6]">
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[#b4c9c3] bg-white px-3 py-1.5 text-sm font-semibold text-[#17322d] hover:bg-[#f3f7f6]">
         <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         Back
       </button>
@@ -83,7 +83,7 @@ export default function Account({ token, onSessionExpired, onPasswordChanged }) 
 
       {message && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{message}</p>}
 
-      <form onSubmit={saveEmail} aria-labelledby="email-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
+      <form onSubmit={saveEmail} aria-labelledby="email-title" className="space-y-4 rounded-xl border border-[#cddcd7] bg-white p-5">
         <div>
           <h3 id="email-title" className="text-base font-semibold text-[#17322d]">Email address</h3>
           <p className="text-sm text-[#4d6660]">You sign in with <span className="font-semibold text-[#17322d]">{current || '…'}</span></p>
@@ -104,7 +104,7 @@ export default function Account({ token, onSessionExpired, onPasswordChanged }) 
         </button>
       </form>
 
-      <form onSubmit={savePassword} aria-labelledby="password-title" className="space-y-4 rounded-xl border border-[#dde7e4] bg-white p-5">
+      <form onSubmit={savePassword} aria-labelledby="password-title" className="space-y-4 rounded-xl border border-[#cddcd7] bg-white p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 id="password-title" className="text-base font-semibold text-[#17322d]">Password</h3>

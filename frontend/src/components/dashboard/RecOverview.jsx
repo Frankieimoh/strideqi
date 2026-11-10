@@ -19,7 +19,7 @@ function Tile({ label, value, note, warn = false }) {
     <div className="rounded-xl border border-[#e3ece9] bg-[#fbfdfc] p-3">
       <p className="text-sm text-[#4d6660]">{label}</p>
       <p className={`mt-1 text-2xl font-bold ${warn && value ? 'text-[#8f2b1c]' : 'text-[#123f3a]'}`}>{value ?? '–'}</p>
-      {note && <p className="mt-0.5 text-xs text-[#65857e]">{note}</p>}
+      {note && <p className="mt-0.5 text-xs text-[#4a6660]">{note}</p>}
     </div>
   );
 }
@@ -48,17 +48,17 @@ export default function RecOverview({ request, stateId, lgaId }) {
   const levelName = data.by_area.some((r) => r.level === 'lga') ? 'LGA' : 'State';
 
   return (
-    <section aria-labelledby="rec-overview-title" className="rounded-2xl border border-[#dce9e4] bg-white p-5 shadow-sm">
+    <section aria-labelledby="rec-overview-title" className="rounded-2xl border border-[#cddcd7] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id="rec-overview-title" className="font-semibold text-[#123f3a]">Recommendations</h3>
-          <p className="mt-0.5 text-sm text-[#65857e]">Made to states, LGAs, facilities and plans in this area, and whether they were acted on.</p>
+          <p className="mt-0.5 text-sm text-[#4a6660]">Made to states, LGAs, facilities and plans in this area, and whether they were acted on.</p>
         </div>
         <Link to="/recommendations?view=all" className="text-sm font-semibold text-[#087f73] underline">Open Recommendations</Link>
       </div>
 
       {total === 0 ? (
-        <p className="py-8 text-center text-sm text-[#65857e]">No recommendations in this area yet.</p>
+        <p className="py-8 text-center text-sm text-[#4a6660]">No recommendations in this area yet.</p>
       ) : (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -104,7 +104,7 @@ export default function RecOverview({ request, stateId, lgaId }) {
                   {data.oldest_open.map((r) => (
                     <li key={r.id} className="py-2">
                       <Link to={`/recommendations?open=${r.id}`} className="font-semibold text-[#087f73] underline">{r.title}</Link>
-                      <p className="text-xs text-[#65857e]">
+                      <p className="text-xs text-[#4a6660]">
                         For {r.target_label} · from {r.author_name} · {ago(r.created_at)}
                         {r.due_date && r.due_date < new Date().toISOString().slice(0, 10) && (
                           <span className="font-semibold text-[#8f2b1c]"> · overdue since {day(r.due_date)}</span>

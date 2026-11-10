@@ -3,7 +3,7 @@
 :root {
   font-family: Inter, "Segoe UI", Arial, sans-serif;
   color: #123f3a;
-  background: #f2f8f6;
+  background: #f6f8f8;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -17,7 +17,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: #f2f8f6;
+  background: #f6f8f8;
 }
 
 button,
@@ -51,9 +51,9 @@ button:disabled {
   --bridge-teal: #087f73;
   --bridge-teal-hover: #066b61;
   --bridge-mint: #d9f3e8;
-  --bridge-background: #f2f8f6;
-  --bridge-border: #dce9e4;
-  --bridge-muted: #65857e;
+  --bridge-background: #f6f8f8;
+  --bridge-border: #cddcd7;
+  --bridge-muted: #4a6660;
 }
 
 /* Custom scrollbars */
@@ -84,4 +84,12 @@ input:-webkit-autofill:focus {
   box-shadow: 0 0 0 1000px #f8fcfa inset;
   caret-color: #123f3a;
   transition: background-color 9999s ease-out;
+}
+
+/* Cards: a soft shadow so white panels stand out from the page (theme
+   brightened 10 November 2026). */
+main .bg-white.border.rounded-xl,
+main .bg-white.border.rounded-2xl,
+main .bg-white.border-2.rounded-xl {
+  box-shadow: 0 1px 2px rgba(18, 63, 58, 0.06), 0 1px 3px rgba(18, 63, 58, 0.05);
 }

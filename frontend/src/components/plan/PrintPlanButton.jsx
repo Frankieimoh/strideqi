@@ -25,7 +25,7 @@ export default function PrintPlanButton({ api, plan }) {
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <button type="button" onClick={print} disabled={busy}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#c9d8d4] bg-white px-3.5 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60">
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[#b4c9c3] bg-white px-3.5 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60">
         <Printer aria-hidden="true" className="h-4 w-4" /> {busy ? 'Preparing…' : 'Print plan (PDF)'}
       </button>
     </div>

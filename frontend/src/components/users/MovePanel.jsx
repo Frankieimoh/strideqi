@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const primary = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
-const secondary = 'rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
+const secondary = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 const danger = 'rounded-lg border border-[#f3c3ba] bg-white px-4 py-2 text-sm font-semibold text-[#8f2b1c] hover:bg-[#fdf3f1] disabled:opacity-60';
 const formatDate = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 const STEP_STYLE = {
   done: 'border-[#9fd0c5] bg-[#e6f4f0] text-[#064b3e]',
   now: 'border-[#087f73] bg-[#087f73] text-white',
-  later: 'border-[#dde7e4] bg-white text-[#65857e]'
+  later: 'border-[#cddcd7] bg-white text-[#4a6660]'
 };
 
 function steps(m) {
@@ -66,7 +66,7 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
   }
 
   if (loadError) return <section className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
-  if (!m) return <section className="rounded-xl border border-[#dde7e4] bg-white p-5 text-sm text-[#65857e]">Loading…</section>;
+  if (!m) return <section className="rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4a6660]">Loading…</section>;
 
   const items = m.handover?.items || [];
   const needsActivities = items.some((i) => i.key === 'activities');
@@ -91,12 +91,12 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg bg-[#f7faf9] p-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">From</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">From</p>
           <p className="mt-1 font-semibold text-[#17322d]">{m.from.role_label}</p>
           <p className="text-sm text-[#2e4a44]">{m.from.place}</p>
         </div>
         <div className="rounded-lg bg-[#f0f8f6] p-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">To</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">To</p>
           {m.can_act && ['approve', 'accept'].includes(m.step) && m.role_options.length > 0 ? (
             <label className="mt-1 block text-xs text-[#4d6660]">
               Role (you decide; they asked for {m.to.role_label})
@@ -110,7 +110,7 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
       </div>
 
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-[#65857e]">Reason given</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">Reason given</p>
         <p className="mt-1 text-sm text-[#17322d]">{m.reason}</p>
         {m.released_by && <p className="mt-1 text-sm text-[#1d4f91]">Released by {m.released_by} on {formatDate(m.released_at)}, with handover decided.</p>}
         {m.decision_note && <p className="mt-1 text-sm text-[#8a4b08]">Note: {m.decision_note}</p>}
@@ -119,7 +119,7 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
       {m.can_act && m.handover && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[#17322d]">Handover: what {m.user.name.split(' ')[0]} leaves behind</h3>
-          {items.length === 0 && <p className="text-sm text-[#65857e]">Nothing open is assigned to them here.</p>}
+          {items.length === 0 && <p className="text-sm text-[#4a6660]">Nothing open is assigned to them here.</p>}
           {items.map((item) => (
             <div key={item.key} className="rounded-lg border border-[#f1d6a4] bg-[#fffaf1] p-3 text-sm">
               <p className="text-[#5c3a0b]">{handoverText(item)}</p>
@@ -174,12 +174,12 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
               <button type="button" onClick={() => setMode(null)} className={secondary}>Cancel</button>
             </>
           )}
-          <span className="text-xs text-[#65857e]">
+          <span className="text-xs text-[#4a6660]">
             {m.step === 'release' ? `The ${m.to.state_name} coordinator is told and decides the role there.` : 'The staff member is told.'}
           </span>
         </div>
       ) : (
-        <p className="text-sm text-[#65857e]">{m.stage}</p>
+        <p className="text-sm text-[#4a6660]">{m.stage}</p>
       )}
     </section>
   );

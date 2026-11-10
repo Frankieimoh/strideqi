@@ -84,7 +84,7 @@ export default function Locations({ token, onSessionExpired }) {
       </div>
 
       <div className={ui.card}>
-        <div role="tablist" aria-label="Locations views" className="flex flex-wrap gap-1 border-b border-[#dde7e4] px-4">
+        <div role="tablist" aria-label="Locations views" className="flex flex-wrap gap-1 border-b border-[#cddcd7] px-4">
           {tabs.map(([id, text]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setMessage(''); go(id); }}
               className={`border-b-[3px] px-3 py-3 text-sm font-semibold ${tab === id ? 'border-[#087f73] text-[#087f73]' : 'border-transparent text-[#4d6660] hover:text-[#17322d]'}`}>
@@ -117,7 +117,7 @@ export default function Locations({ token, onSessionExpired }) {
 
 function Tile({ label, value, note, warn }) {
   return (
-    <div className={`rounded-xl border bg-white p-4 ${warn ? 'border-[#f1d6a4]' : 'border-[#dde7e4]'}`}>
+    <div className={`rounded-xl border bg-white p-4 ${warn ? 'border-[#f1d6a4]' : 'border-[#cddcd7]'}`}>
       <p className="text-sm text-[#4d6660]">{label}</p>
       <p className={`mt-1 text-2xl font-bold ${warn ? 'text-[#8a4b08]' : 'text-[#17322d]'}`}>{value}</p>
       <p className="mt-0.5 text-xs text-[#4d6660]">{note}</p>
@@ -153,7 +153,7 @@ function StatesTab({ api, states, onDone, onImport }) {
       <p className="text-sm text-[#4d6660]">A state that is switched off is hidden from registration, new plans and moves. Switching it off never deletes anything: its users, plans and history stay. LGAs come in with the import and stay fixed; only you can change them.</p>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {states.map((st) => (
-          <div key={st.id} className={`space-y-2.5 rounded-xl border p-4 ${st.is_active ? 'border-[#dde7e4] bg-white' : 'border-[#c9d8d4] bg-[#f7faf9]'}`}>
+          <div key={st.id} className={`space-y-2.5 rounded-xl border p-4 ${st.is_active ? 'border-[#cddcd7] bg-white' : 'border-[#b4c9c3] bg-[#f7faf9]'}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-base font-bold text-[#17322d]">{st.name} <span className="text-sm font-semibold text-[#4d6660]">· code {st.code}</span></p>
@@ -306,7 +306,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
         )}
         <label className={`${ui.label} min-w-[220px] flex-1`}>Search
           <span className="relative block">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-4 w-4 -translate-y-1/2 text-[#65857e]" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-4 w-4 -translate-y-1/2 text-[#4a6660]" />
             <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Facility name or NHFR code" className={`${ui.field} pl-9`} />
           </span>
         </label>
@@ -329,7 +329,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
       )}
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="overflow-x-auto rounded-lg border border-[#dde7e4]">
+      <div className="overflow-x-auto rounded-lg border border-[#cddcd7]">
         <table className="w-full min-w-[960px] text-left text-sm">
           <thead className="bg-[#f7faf9] text-xs uppercase tracking-wide text-[#2e4a44]">
             <tr>
@@ -344,7 +344,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
           </thead>
           <tbody>
             {data?.rows.map((f) => (
-              <tr key={f.id} className="border-t border-[#edf2f0]">
+              <tr key={f.id} className="border-t border-[#e0e9e6]">
                 <td className="px-3.5 py-3">
                   <p className="font-semibold text-[#17322d]">{f.name}</p>
                   <p className="text-xs text-[#4d6660]">{f.nhfr_code ? `NHFR ${f.nhfr_code}` : 'No NHFR code'}{f.facility_type ? ` · ${f.facility_type}` : ''}</p>
@@ -371,7 +371,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
         <span>{total ? `Showing ${(page - 1) * pageSize + 1} to ${Math.min(page * pageSize, total)} of ${total}` : ''}</span>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2">Rows per page
-            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="rounded-lg border border-[#c9d8d4] bg-white px-2 py-1.5">
+            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="rounded-lg border border-[#b4c9c3] bg-white px-2 py-1.5">
               {[20, 50, 100, 500].map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>

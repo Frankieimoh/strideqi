@@ -12,7 +12,7 @@ import {
 } from 'recharts';
 
 const INK = '#123f3a';
-const MUTED = '#65857e';
+const MUTED = '#4a6660';
 const GRID = '#e6efec';
 const LINE = '#087f73';
 
@@ -28,7 +28,7 @@ function TrendTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   return (
-    <div className="rounded-lg border border-[#dce9e4] bg-white px-3 py-2 text-xs shadow-md">
+    <div className="rounded-lg border border-[#cddcd7] bg-white px-3 py-2 text-xs shadow-md">
       <p className="font-semibold text-[#123f3a]">{monthLabel(row.month, true)}</p>
       <p className="mt-1 text-[#4d6660]">
         Average progress: <span className="font-semibold text-[#123f3a]">
@@ -87,7 +87,7 @@ function StatusTooltip({ active, payload, total }) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   return (
-    <div className="rounded-lg border border-[#dce9e4] bg-white px-3 py-2 text-xs shadow-md">
+    <div className="rounded-lg border border-[#cddcd7] bg-white px-3 py-2 text-xs shadow-md">
       <p className="font-semibold text-[#123f3a]">{row.label}</p>
       <p className="text-[#4d6660]">{row.plans} of {total} plans</p>
     </div>
@@ -120,7 +120,7 @@ export function StatusDonut({ data }) {
       </ResponsiveContainer>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-2xl font-bold" style={{ color: INK }}>{total}</span>
-        <span className="text-xs text-[#65857e]">plans</span>
+        <span className="text-xs text-[#4a6660]">plans</span>
       </div>
     </div>
   );

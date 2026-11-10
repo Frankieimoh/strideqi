@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 // State -> LGA -> facility picker using the public geography lists.
 // depth: 'state' | 'lga' | 'facility' decides how many selects appear.
 // value: { stateId, lgaId, facilityId }; onChange receives the next value.
-const field = 'mt-1 w-full rounded-lg border border-[#c9d8d4] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15 disabled:bg-[#f3f7f6]';
+const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15 disabled:bg-[#f3f7f6]';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 
 function useList(api, path) {
