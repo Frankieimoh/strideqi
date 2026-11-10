@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { CATEGORY_LABEL, FREQUENCIES, FREQUENCY_LABEL } from '../../lib/rootCauses.js';
+import { cyclesByAction } from '../../lib/pdsa.js';
+import PdsaLog from './PdsaLog.jsx';
 
 const STATUSES = [
   ['pending', 'Not started'],
@@ -190,7 +192,7 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
   );
 }
 
-function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdit, onDeleted }) {
+function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdit, onDeleted, pdsa }) {
   const linked = causes.filter((c) => (item.root_cause_ids || []).map(String).includes(String(c.id)));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -216,6 +218,7 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
           <p className="flex flex-wrap items-center gap-2 text-xs text-[#65857e]">
             <span className="font-mono">{item.reference_no}</span>
             <span className={`rounded-full px-2 py-0.5 font-semibold ${STATUS_STYLE[item.status] || ''}`}>{STATUS_LABEL[item.status] || item.status}</span>
+            {pdsa?.testing && <span className="rounded-full bg-[#e8f0fb] px-2 py-0.5 font-semibold text-[#1d4f91]">Testing this change</span>}
           </p>
           <p className="mt-1 font-semibold text-[#17322d]">{item.title}</p>
           {item.description && <p className="mt-0.5 whitespace-pre-wrap text-sm text-[#4d6660]">{item.description}</p>}
@@ -270,13 +273,31 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {pdsa && (
+        <PdsaLog api={api} item={item} cycles={pdsa.cycles} canWrite={pdsa.canWrite} isFocal={pdsa.isFocal} onChanged={pdsa.onChanged} />
+      )}
     </article>
   );
 }
 
 export default function ActionsTab({
-  api, plan, actions, loading, error, objectives, causes = [], assignees, assigneesError, canEdit, objectivesPath, causesPath, onChanged
+  api, plan, actions, loading, error, objectives, causes = [], assignees, assigneesError, canEdit, objectivesPath, causesPath, onChanged,
+  pdsa = null
 }) {
+  // pdsa = { cycles, writable, error, isFocal, onChanged } once the plan is approved.
+  const cycleMap = cyclesByAction(pdsa?.cycles || []);
+  const pdsaFor = (item) => {
+    if (!pdsa) return null;
+    const list = cycleMap.get(String(item.id)) || [];
+    const last = list[list.length - 1];
+    return {
+      cycles: list,
+      testing: Boolean(last && last.status !== 'completed'),
+      canWrite: pdsa.writable.includes(String(item.id)),
+      isFocal: pdsa.isFocal,
+      onChanged: pdsa.onChanged
+    };
+  };
   const covered = new Set(actions.flatMap((a) => (a.root_cause_ids || []).map(String)));
   const unaddressed = causes.filter((c) => c.is_priority && !covered.has(String(c.id)));
   // null = closed; { id } = editing that activity; { objectiveId } = adding under that objective ('' = unlinked).
@@ -322,6 +343,13 @@ export default function ActionsTab({
             Each activity is a change idea: it serves one SMART objective and fixes one or more root causes. Every activity needs a
             responsible person, a due date and an expected output before the plan is submitted.
           </p>
+          {pdsa && (
+            <p className="mt-1.5 max-w-4xl text-sm text-[#4d6660]">
+              A change you are not sure about can be tested in small steps first. Each test is a PDSA cycle: <strong>Plan</strong> what
+              you will try, <strong>Do</strong> it on a few clients, <strong>Study</strong> the numbers, then <strong>Act</strong>: keep it,
+              change it, or drop it. PDSA is optional and does not change the activity's progress or status by itself.
+            </p>
+          )}
         </div>
         {canEdit && editing === null && (
           <button type="button" onClick={() => open({ objectiveId: objectives[0]?.id ?? '' })} className={`${primaryButton} inline-flex items-center gap-1.5`}>
@@ -345,6 +373,7 @@ export default function ActionsTab({
         </div>
       )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {pdsa?.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{pdsa.error}</p>}
       {loading && <p role="status" className="text-sm text-[#65857e]">Loading activities…</p>}
 
       {!objectives.length && (
@@ -392,6 +421,7 @@ export default function ActionsTab({
                 showProgress={showProgress}
                 onEdit={() => open({ id: item.id })}
                 onDeleted={done}
+                pdsa={pdsaFor(item)}
               />
             )))}
           </section>

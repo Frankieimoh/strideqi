@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   MapPinned,
   LayoutTemplate,
+  Lightbulb,
   UserRoundCheck,
 } from 'lucide-react';
 
@@ -29,6 +30,7 @@ import CQIPlans from './pages/CQIPlans';
 import PlansList from './pages/PlansList';
 import NewPlan from './pages/NewPlan';
 import Templates from './pages/Templates';
+import Recommendations from './pages/Recommendations';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
@@ -432,6 +434,9 @@ export default function App() {
   // Locations: national, state and LGA roles. Facility staff see their facility on My Profile.
   const canOpenLocations = roles.some((assignment) => ['national', 'state', 'lga'].includes(assignment.scopeType));
 
+  // Recommendations: everyone except GON Administrators, who do not see plans' working detail.
+  const canOpenRecommendations = roles.some((assignment) => assignment.roleCode !== 'gon_administrator');
+
   const primaryAssignment = roles[0];
 
   const roleLabel = primaryAssignment
@@ -466,6 +471,16 @@ export default function App() {
       label: 'CQI Plans',
       icon: ClipboardList
     },
+    ...(canOpenRecommendations
+      ? [
+          {
+            id: 'recommendations',
+            path: '/recommendations',
+            label: 'Recommendations',
+            icon: Lightbulb
+          }
+        ]
+      : []),
     {
       id: 'templates',
       path: '/templates',
@@ -664,6 +679,17 @@ export default function App() {
               path="/templates"
               element={
                 <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
+              }
+            />
+
+            <Route
+              path="/recommendations"
+              element={
+                canOpenRecommendations ? (
+                  <Recommendations token={session.accessToken} onSessionExpired={handleLogout} />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
               }
             />
 

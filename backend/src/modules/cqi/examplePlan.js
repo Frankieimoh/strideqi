@@ -33,7 +33,57 @@ const ACTIVITIES = [
   ['Review VL coverage on a run chart at the monthly CQI meeting', [8], 'Updated run chart and meeting notes', 'monthly', 'in_progress', 'Facility CQI Focal Person', 120]
 ];
 
+// Two finished PDSA cycles on "Draw blood in the consulting room" (ACT-EXAMPLE-02).
+const PDSA = [
+  {
+    plan_text: 'Bleed due clients in consulting room 2 on Tuesday clinic, with one clinician doing the blood draw.',
+    prediction: 'At least 80% of due clients have a sample taken on the day.',
+    measure: 'Due clients seen, and samples taken, from the VL due list.',
+    start: -60, end: -46,
+    do_text: 'Ran on two Tuesdays. The clinician drew blood between consultations; queues grew in the afternoon.',
+    num: 18, den: 22, expectation: 'better',
+    study_text: 'Better than expected, but the clinician lost about 10 minutes per client.',
+    decision: 'adapt',
+    act_text: 'A phlebotomist does the blood draw in the room, and Thursday clinic joins the test.'
+  },
+  {
+    plan_text: 'A phlebotomist sits in consulting room 2 on Tuesday and Thursday clinic and bleeds every due client before they leave.',
+    prediction: 'At least 85% of due clients bled on those days.',
+    measure: 'Due clients seen, and samples taken, from the VL due list.',
+    start: -39, end: -25,
+    do_text: 'Ran on four clinic days. The phlebotomist was called to the lab twice, so 3 clients were missed one morning.',
+    num: 41, den: 47, expectation: 'as',
+    study_text: 'In-room blood draw works when the phlebotomist stays in the room. Most misses happened when they were called away.',
+    decision: 'adopt',
+    act_text: 'Make in-room blood draw the routine on every clinic day. The lab sends a second phlebotomist when the first is needed elsewhere.'
+  }
+];
+
 const isoDay = (date) => date.toISOString().slice(0, 10);
+
+/** Adds the example's PDSA cycles once (also to an example made before PDSA existed). */
+async function ensureExamplePdsa(planId) {
+  const action = await pool.query(
+    `SELECT a.id, p.created_by FROM action_plans a JOIN cqi_plans p ON p.id = a.plan_id
+     WHERE a.plan_id = $1 AND a.reference_no = 'ACT-EXAMPLE-02'`,
+    [planId]
+  );
+  if (!action.rowCount) return;
+  const { id, created_by: createdBy } = action.rows[0];
+  const existing = await pool.query('SELECT 1 FROM pdsa_cycles WHERE action_plan_id = $1', [id]);
+  if (existing.rowCount) return;
+  for (const [index, c] of PDSA.entries()) {
+    await pool.query(
+      `INSERT INTO pdsa_cycles (plan_id, action_plan_id, cycle_no, status, plan_text, prediction, measure,
+         started_on, ended_on, do_text, result_numerator, result_denominator, expectation, study_text,
+         decision, act_text, created_by, updated_by, completed_at)
+       VALUES ($1, $2, $3, 'completed', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16, now())
+       ON CONFLICT DO NOTHING`,
+      [planId, id, index + 1, c.plan_text, c.prediction, c.measure, inDays(c.start), inDays(c.end),
+        c.do_text, c.num, c.den, c.expectation, c.study_text, c.decision, c.act_text, createdBy]
+    );
+  }
+}
 const inDays = (days) => isoDay(new Date(Date.now() + days * 86400000));
 
 /** Creates the example plan once. Returns its reference, or null when it cannot be made yet. */
@@ -46,6 +96,7 @@ export async function ensureExamplePlan() {
        WHERE plan_id = $1 AND target_date < CURRENT_DATE + 30`,
       [existing.rows[0].id, inDays(150)]
     );
+    await ensureExamplePdsa(existing.rows[0].id);
     return EXAMPLE_REFERENCE;
   }
 
@@ -140,6 +191,7 @@ export async function ensureExamplePlan() {
     }
 
     await c.query('COMMIT');
+    await ensureExamplePdsa(planId);
     return EXAMPLE_REFERENCE;
   } catch (err) {
     await c.query('ROLLBACK');

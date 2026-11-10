@@ -1,3 +1,4 @@
+import { RESPONDS_SQL } from '../recommendations/rules.js';
 import { pool } from '../../config/db.js';
 import { PLAN_VIEW_SQL, GON_REVIEW_SQL, ROLES } from '../shared/permissions.js';
 
@@ -468,6 +469,19 @@ export function periodOf(year, quarter) {
   return [start, end];
 }
 
+// Recommendations waiting for this user, and those they made that are still
+// open (requirements section 12).
+async function recommendationCounts(userId) {
+  const { rows } = await pool.query(
+    `SELECT
+       count(*) FILTER (WHERE ${RESPONDS_SQL} AND r.status IN ('open', 'acknowledged'))::int AS for_me,
+       count(*) FILTER (WHERE r.author_id = $1 AND r.status IN ('open', 'acknowledged'))::int AS made_open
+     FROM recommendations r`,
+    [userId]
+  );
+  return rows[0] ?? { for_me: 0, made_open: 0 };
+}
+
 export async function dashboardSummary(userId, roles, filters = {}) {
   const [periodStart, periodEnd] = periodOf(filters.year, filters.quarter);
   const params = [
@@ -491,7 +505,7 @@ export async function dashboardSummary(userId, roles, filters = {}) {
 
   const [
     totals, facilityTotals, statuses, stages, facilities, monthly,
-    validations, myReviews, users, activity, quarters, options
+    validations, myReviews, users, activity, quarters, options, recs
   ] = await Promise.all([
     kpis(params),
     facilitiesInScope(params),
@@ -504,7 +518,8 @@ export async function dashboardSummary(userId, roles, filters = {}) {
     isUserAdmin ? userAdministration(admin) : null,
     recentActivity(params, admin.superAdmin),
     quarterCounts(params),
-    filterOptions(userId)
+    filterOptions(userId),
+    recommendationCounts(userId)
   ]);
   const byLga = groupByLga(facilityTotals, facilities);
 
@@ -530,7 +545,9 @@ export async function dashboardSummary(userId, roles, filters = {}) {
       pending_validations: validations,
       pending_registrations: users?.pending_registrations ?? null,
       oldest_pending_registration: users?.oldest_pending_registration ?? null,
-      users_without_role: users?.users_without_role ?? null
+      users_without_role: users?.users_without_role ?? null,
+      recommendations_for_me: recs.for_me,
+      recommendations_made_open: recs.made_open
     },
     plan_status: statuses,
     pipeline: stages,

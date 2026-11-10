@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, History, RotateCcw } from 'lucide-react';
+import PdsaSummary from './PdsaSummary.jsx';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -315,7 +316,8 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, canReport, canCh
 }
 
 export default function ProgressTab({
-  api, plan, actions, loading, error, objectives, currentUserId, isFocal, isTeamMember, actionsPath, onChanged
+  api, plan, actions, loading, error, objectives, currentUserId, isFocal, isTeamMember, actionsPath, onChanged,
+  pdsaCycles = []
 }) {
   const [filter, setFilter] = useState('all');
   const [message, setMessage] = useState('');
@@ -390,6 +392,8 @@ export default function ProgressTab({
           </ul>
         </section>
       )}
+
+      <PdsaSummary actions={actions} cycles={pdsaCycles} actionsPath={actionsPath} />
 
       <section aria-labelledby="activities-title" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

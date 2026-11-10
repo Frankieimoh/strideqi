@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Lightbulb,
   Building2,
   CheckCircle2,
   ClipboardCheck,
@@ -470,6 +471,24 @@ export default function Dashboard({
   }
   if (isFocal) {
     cards.push({ icon: ListChecks, count: attention.pending_validations, label: 'Progress reports to validate', note: 'Reported by your team', to: '/plans' });
+  }
+  if (attention.recommendations_for_me > 0 || isFocal || isReviewer) {
+    cards.push({
+      icon: Lightbulb,
+      count: attention.recommendations_for_me ?? 0,
+      label: 'Recommendations for you',
+      note: 'Advice from the supervisory team, still open',
+      to: '/recommendations?view=for_me'
+    });
+  }
+  if (attention.recommendations_made_open > 0) {
+    cards.push({
+      icon: Lightbulb,
+      count: attention.recommendations_made_open,
+      label: 'Your recommendations still open',
+      note: 'Not yet marked addressed',
+      to: '/recommendations?view=mine'
+    });
   }
   cards.push({ icon: AlertTriangle, count: attention.overdue_actions, label: 'Overdue activities', note: 'Past their due date and not completed', to: '/plans' });
   if (attention.pending_registrations != null) {

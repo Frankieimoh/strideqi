@@ -14,6 +14,7 @@ import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
 import { planRowsFromTemplate } from './templates.js';
+import { linkPlanToRecommendation } from '../recommendations/routes.js';
 import {
   CAUSE_CATEGORIES,
   FREQUENCIES,
@@ -495,7 +496,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
     template_version_id: uuid.nullable().optional(),
     title: z.string().min(3).max(250),
     description: z.string().nullable().optional(),
-    ...gapSourceFields
+    ...gapSourceFields,
+    // Started from a "start a CQI project" recommendation.
+    recommendation_id: uuid.nullable().optional()
   }).safeParse(req.body);
 
   if (!p.success) {
@@ -564,12 +567,26 @@ router.post('/plans', asyncRoute(async (req, res) => {
         p.data.title,
         p.data.description ?? null,
         req.user.id,
-        p.data.gap_source ?? null,
-        p.data.gap_source === 'other' ? (p.data.gap_source_note || null) : null
+        p.data.recommendation_id ? 'recommendation' : p.data.gap_source ?? null,
+        !p.data.recommendation_id && p.data.gap_source === 'other' ? (p.data.gap_source_note || null) : null
       ]
     );
 
     const plan = r.rows[0];
+
+    if (p.data.recommendation_id) {
+      const problem = await linkPlanToRecommendation(c, {
+        recommendationId: p.data.recommendation_id,
+        plan,
+        userId: req.user.id
+      });
+      if (problem) {
+        await c.query('ROLLBACK');
+        return res.status(400).json({ error: problem });
+      }
+      await c.query('UPDATE cqi_plans SET recommendation_id = $2 WHERE id = $1', [plan.id, p.data.recommendation_id]);
+      plan.recommendation_id = p.data.recommendation_id;
+    }
     const copied = { causes: 0, objectives: 0, activities: 0 };
 
     // Copy the template's suggested causes, objectives and activities as

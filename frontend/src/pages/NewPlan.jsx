@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Check, FilePlus2, LayoutTemplate } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, FilePlus2, LayoutTemplate, Lightbulb } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { CAUSE_CATEGORIES, GAP_SOURCES } from '../lib/rootCauses.js';
 
@@ -88,8 +88,37 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
   const [titleTouched, setTitleTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Started from a recommendation that asks for a CQI project (?recommendation=<id>).
+  const [params] = useSearchParams();
+  const recommendationId = params.get('recommendation');
+  const [recommendation, setRecommendation] = useState(null);
+  const [recommendationError, setRecommendationError] = useState('');
 
   const mine = useMemo(() => focalFacilityIds(roles), [roles]);
+
+  useEffect(() => {
+    if (!recommendationId) return undefined;
+    let active = true;
+    api(`/recommendations/${encodeURIComponent(recommendationId)}`)
+      .then((rec) => {
+        if (!active) return;
+        if (!rec.can_start_plan) {
+          setRecommendationError('This recommendation cannot be used to start a plan. It may already be addressed or withdrawn, or it is for another facility.');
+          return;
+        }
+        setRecommendation(rec);
+        setTitleTouched(true);
+        setForm((prev) => ({
+          ...prev,
+          facility_id: rec.facility_id,
+          title: prev.title || rec.title,
+          description: prev.description || rec.body,
+          gap_source: 'recommendation'
+        }));
+      })
+      .catch((err) => { if (active) setRecommendationError(err.message); });
+    return () => { active = false; };
+  }, [api, recommendationId]);
 
   useEffect(() => {
     let active = true;
@@ -99,7 +128,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
         const own = (facilityData || []).filter((f) => mine.has(String(f.id)));
         setFacilities(own);
         setTemplates(templateData || []);
-        if (own.length === 1) setForm((prev) => ({ ...prev, facility_id: own[0].id }));
+        if (own.length === 1) setForm((prev) => ({ ...prev, facility_id: prev.facility_id || own[0].id }));
         if (!(templateData || []).length) setChoice('custom');
       })
       .catch((err) => { if (active) setLoadError(err.message); });
@@ -127,7 +156,8 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           title: form.title.trim(),
           description: form.description.trim() || null,
           gap_source: form.gap_source || null,
-          gap_source_note: form.gap_source === 'other' ? form.gap_source_note.trim() || null : null
+          gap_source_note: form.gap_source === 'other' ? form.gap_source_note.trim() || null : null,
+          ...(recommendation ? { recommendation_id: recommendation.id } : {})
         })
       });
       navigate(`/plans/${encodeURIComponent(created.reference_no)}/overview`, { replace: true });
@@ -158,6 +188,20 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
       </div>
 
       {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
+      {recommendationError && <p role="alert" className="rounded-lg bg-[#fff8ec] p-3 text-sm text-[#8a4b08]">{recommendationError}</p>}
+      {recommendation && (
+        <div role="note" className="flex items-start gap-3 rounded-xl border border-[#9fd0c5] bg-[#e6f4f0] p-4 text-sm text-[#064b3e]">
+          <Lightbulb aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Starting from a recommendation: {recommendation.title}</p>
+            <p className="mt-0.5">
+              From {recommendation.author_name}. Its details are copied into the problem statement below, so edit them into your own words
+              and numbers. When you save, the plan is linked to the recommendation and {recommendation.author_name} is told.{' '}
+              <Link to={`/recommendations?open=${recommendation.id}`} className="font-semibold underline">Read the recommendation</Link>
+            </p>
+          </div>
+        </div>
+      )}
 
       <section aria-labelledby="start-title" className="space-y-3">
         <div>
@@ -208,13 +252,15 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           </div>
           <label className={label}>
             Facility
-            <select required value={form.facility_id} onChange={(e) => setForm((p) => ({ ...p, facility_id: e.target.value }))} className={field}>
+            <select required disabled={Boolean(recommendation)} value={form.facility_id} onChange={(e) => setForm((p) => ({ ...p, facility_id: e.target.value }))} className={field}>
               <option value="">Select your facility</option>
               {(facilities || []).map((f) => (
                 <option key={f.id} value={f.id}>{f.name}{f.lga_name ? ` (${f.lga_name})` : ''}</option>
               ))}
             </select>
-            <span className="mt-1 block text-xs font-normal text-[#65857e]">Only facilities where you are the Focal Person are listed.</span>
+            <span className="mt-1 block text-xs font-normal text-[#65857e]">
+              {recommendation ? 'Set by the recommendation.' : 'Only facilities where you are the Focal Person are listed.'}
+            </span>
           </label>
           <label className={label}>
             Plan title

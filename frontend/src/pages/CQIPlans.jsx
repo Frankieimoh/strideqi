@@ -9,6 +9,7 @@ import PlanReview from '../components/plan/PlanReview.jsx';
 import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 import ProgressTab from '../components/plan/ProgressTab.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
+import { usePlanPdsa } from '../lib/pdsa.js';
 import RootCausesTab from '../components/plan/RootCausesTab.jsx';
 import { BookOpen } from 'lucide-react';
 
@@ -84,6 +85,9 @@ export default function CQIPlans({
   } = usePlanActions(api, selectedPlan?.id ?? null);
 
   const { approval, approvalError, reloadApproval } = usePlanApproval(api, selectedPlan?.id ?? null);
+  // PDSA cycles exist only on approved plans (and the worked example).
+  const pdsaEnabled = selectedPlan?.approval_status === 'approved';
+  const pdsa = usePlanPdsa(api, selectedPlan?.id ?? null, pdsaEnabled);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
@@ -395,6 +399,7 @@ export default function CQIPlans({
           isTeamMember={hasFacilityRole('facility_team_member', selectedPlan.facility_id)}
           actionsPath={`${planBase}/actions`}
           onChanged={() => { refreshActions(); refreshSelectedPlan(); }}
+          pdsaCycles={pdsa.cycles}
         />
       )}
 
@@ -413,6 +418,16 @@ export default function CQIPlans({
           objectivesPath={`${planBase}/objectives`}
           causesPath={`${planBase}/causes`}
           onChanged={() => { refreshActions(); reloadApproval(); setCausesReload((key) => key + 1); }}
+          pdsa={pdsaEnabled ? {
+            cycles: pdsa.cycles,
+            writable: pdsa.writable,
+            error: pdsa.error,
+            isFocal: hasFacilityRole('facility_focal', selectedPlan.facility_id),
+            onChanged: (activityChanged) => {
+              pdsa.reload();
+              if (activityChanged) { refreshActions(); refreshSelectedPlan(); }
+            }
+          } : null}
         />
       )}
 
