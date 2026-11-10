@@ -92,7 +92,7 @@ async function facilitiesInScope(params) {
 
 // The places the user may filter by: every active facility they can
 // see, whatever filter is applied now, plus the years that have plans.
-async function filterOptions(userId) {
+export async function filterOptions(userId) {
   const [{ rows }, years] = await Promise.all([
     pool.query(
       `SELECT l.state_id, s.name AS state_name, f.lga_id, l.name AS lga_name,

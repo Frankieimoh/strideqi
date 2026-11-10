@@ -1561,6 +1561,13 @@ router.post(
         });
       }
 
+      if (['completed', 'closed'].includes(plan.implementation_status)) {
+        await c.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'This plan is completed. Progress can no longer be recorded.'
+        });
+      }
+
       const r = await c.query(
         `INSERT INTO action_updates
          (

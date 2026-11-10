@@ -9,6 +9,8 @@ import PlanReview from '../components/plan/PlanReview.jsx';
 import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 import ProgressTab from '../components/plan/ProgressTab.jsx';
 import ResultsTab from '../components/plan/ResultsTab.jsx';
+import CompletionPanel from '../components/plan/CompletionPanel.jsx';
+import PrintPlanButton from '../components/plan/PrintPlanButton.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
 import { usePlanPdsa } from '../lib/pdsa.js';
 import RootCausesTab from '../components/plan/RootCausesTab.jsx';
@@ -334,6 +336,10 @@ export default function CQIPlans({
         <div role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">{approvalError}</div>
       )}
 
+      {selectedPlan && tab === 'overview' && !selectedPlan.is_example && roles.some((a) => (a.roleCode ?? a.code ?? a.role_code) !== 'facility_team_member') && (
+        <PrintPlanButton api={api} plan={selectedPlan} />
+      )}
+
       {selectedPlan && tab === 'overview' && (
         <PlanOverview
           plan={selectedPlan}
@@ -351,6 +357,10 @@ export default function CQIPlans({
           submitting={submitting}
           submitError={submitError}
         />
+      )}
+
+      {selectedPlan && tab === 'overview' && selectedPlan.approval_status === 'approved' && !selectedPlan.is_example && (
+        <CompletionPanel api={api} plan={selectedPlan} planBase={planBase} onChanged={refreshSelectedPlan} />
       )}
 
       {selectedPlan && tab === 'review' && (

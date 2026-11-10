@@ -37,7 +37,7 @@ const cycleFields = z.object({
 async function loadAction(actionId, client = pool) {
   const r = await client.query(
     `SELECT a.id, a.plan_id, a.assigned_to, a.title, a.status,
-            p.facility_id, p.approval_status, p.is_example
+            p.facility_id, p.approval_status, p.implementation_status, p.is_example
      FROM action_plans a
      JOIN cqi_plans p ON p.id = a.plan_id
      WHERE a.id = $1`,
@@ -49,6 +49,7 @@ async function loadAction(actionId, client = pool) {
 /** The Facility Focal Person of the plan's facility, or the activity's responsible person. */
 async function canWrite(userId, action) {
   if (action.is_example || action.approval_status !== 'approved') return false;
+  if (['completed', 'closed'].includes(action.implementation_status)) return false;
   if (action.assigned_to && String(action.assigned_to) === String(userId)) return true;
   const roles = await rolesFor(userId);
   return roles.some((r) => r.code === 'facility_focal' && r.scope_type === 'facility' && String(r.facility_id) === String(action.facility_id));
@@ -57,6 +58,7 @@ async function canWrite(userId, action) {
 function refusal(action) {
   if (action.is_example) return 'This is the training example plan. It cannot be changed.';
   if (action.approval_status !== 'approved') return 'PDSA tests start once the plan is approved.';
+  if (['completed', 'closed'].includes(action.implementation_status)) return 'This plan is completed. PDSA cycles can no longer be changed.';
   return 'Only the Facility Focal Person and the activity\'s responsible person can record PDSA cycles.';
 }
 
@@ -90,7 +92,7 @@ router.get('/plans/:id/pdsa', asyncRoute(async (req, res) => {
   const actions = await pool.query('SELECT id, assigned_to FROM action_plans WHERE plan_id = $1', [plan.id]);
   const writable = [];
   for (const a of actions.rows) {
-    if (await canWrite(req.user.id, { ...a, facility_id: plan.facility_id, approval_status: plan.approval_status, is_example: plan.is_example })) {
+    if (await canWrite(req.user.id, { ...a, facility_id: plan.facility_id, approval_status: plan.approval_status, implementation_status: plan.implementation_status, is_example: plan.is_example })) {
       writable.push(a.id);
     }
   }

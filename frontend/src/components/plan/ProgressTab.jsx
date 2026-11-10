@@ -327,8 +327,9 @@ export default function ProgressTab({
   const objectiveLabel = new Map(objectives.map((o, i) => [String(o.id), `Objective ${i + 1}`]));
   const mine = actions.filter((a) => String(a.assigned_to) === String(currentUserId));
   const shown = filter === 'mine' ? mine : actions;
+  const completed = ['completed', 'closed'].includes(plan.implementation_status);
   const queue = isFocal && implementing ? actions.filter((a) => a.pending_update_id) : [];
-  const canReport = (item) => implementing && (isFocal || (isTeamMember && String(item.assigned_to) === String(currentUserId)));
+  const canReport = (item) => implementing && !completed && (isFocal || (isTeamMember && String(item.assigned_to) === String(currentUserId)));
 
   const changed = (text) => {
     setMessage(text);
@@ -430,7 +431,7 @@ export default function ProgressTab({
               now={now}
               isFocal={isFocal}
               canReport={canReport(item)}
-              canChangeStatus={implementing && isFocal}
+              canChangeStatus={implementing && !completed && isFocal}
               onSaved={changed}
             />
           ))}

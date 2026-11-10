@@ -16,6 +16,7 @@ import {
   LayoutTemplate,
   Lightbulb,
   ShieldCheck,
+  FileBarChart,
   UserRoundCheck,
 } from 'lucide-react';
 
@@ -33,6 +34,7 @@ import NewPlan from './pages/NewPlan';
 import Templates from './pages/Templates';
 import Recommendations from './pages/Recommendations';
 import Verification from './pages/Verification';
+import Reports from './pages/Reports';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
@@ -439,6 +441,8 @@ export default function App() {
   // Recommendations: everyone except GON Administrators, who do not see plans' working detail.
   const canOpenRecommendations = roles.some((assignment) => assignment.roleCode !== 'gon_administrator');
   // Verification of results: M&E Officers, and the Super Administrator.
+  // Reports: every role except Facility Team Members (requirements section 14).
+  const canOpenReports = roles.some((assignment) => assignment.roleCode !== 'facility_team_member');
   const canOpenVerification = roles.some((assignment) => assignment.roleCode === 'me_officer' || assignment.roleCode === 'super_admin');
 
   const primaryAssignment = roles[0];
@@ -475,6 +479,16 @@ export default function App() {
       label: 'CQI Plans',
       icon: ClipboardList
     },
+    ...(canOpenReports
+      ? [
+          {
+            id: 'reports',
+            path: '/reports',
+            label: 'Reports',
+            icon: FileBarChart
+          }
+        ]
+      : []),
     ...(canOpenVerification
       ? [
           {
@@ -693,6 +707,17 @@ export default function App() {
               path="/templates"
               element={
                 <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
+              }
+            />
+
+            <Route
+              path="/reports"
+              element={
+                canOpenReports ? (
+                  <Reports token={session.accessToken} onSessionExpired={handleLogout} />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
               }
             />
 

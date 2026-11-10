@@ -69,7 +69,7 @@ export function resultProblems(input, objective, today = localToday()) {
 
 /** Which kinds of result the Focal Person may record on a plan in this state. */
 export function recordableKinds(plan) {
-  if (!plan || plan.is_example) return [];
+  if (!plan || plan.is_example || ['completed', 'closed'].includes(plan.implementation_status)) return [];
   if (['draft', 'revision_required'].includes(plan.approval_status)) return ['baseline'];
   if (plan.approval_status === 'approved') return [...KINDS];
   return [];

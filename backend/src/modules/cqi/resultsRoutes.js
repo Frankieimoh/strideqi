@@ -69,6 +69,7 @@ async function loadPlan(client, planId) {
 
 function recordRefusal(plan, kind) {
   if (plan.is_example) return 'This is the training example plan. It cannot be changed.';
+  if (['completed', 'closed'].includes(plan.implementation_status)) return 'This plan is completed. Its results can no longer be changed.';
   if (kind === 'baseline') return 'Baseline numbers can be recorded while the plan is a draft, returned, or approved, not while it is being reviewed.';
   return 'Monthly results and the endline are recorded once the plan is approved.';
 }
@@ -156,12 +157,12 @@ router.post('/objectives/:id/results', asyncRoute(async (req, res) => {
   try {
     await c.query('BEGIN');
     const objective = (await c.query(
-      `SELECT o.*, p.facility_id, p.approval_status, p.is_example, p.reference_no
+      `SELECT o.*, p.facility_id, p.approval_status, p.implementation_status, p.is_example, p.reference_no
        FROM cqi_objectives o JOIN cqi_plans p ON p.id = o.plan_id WHERE o.id = $1 FOR UPDATE OF p`,
       [req.params.id]
     )).rows[0];
     if (!objective) { await c.query('ROLLBACK'); return res.sendStatus(404); }
-    const plan = { id: objective.plan_id, facility_id: objective.facility_id, approval_status: objective.approval_status, is_example: objective.is_example };
+    const plan = { id: objective.plan_id, facility_id: objective.facility_id, approval_status: objective.approval_status, implementation_status: objective.implementation_status, is_example: objective.is_example };
     if (!await isFocalFor(req.user.id, plan.facility_id)) {
       await c.query('ROLLBACK');
       return res.status(403).json({ error: 'Only the Facility Focal Person records results.' });
@@ -217,7 +218,7 @@ router.post('/objectives/:id/results', asyncRoute(async (req, res) => {
 
 async function loadResult(client, id, lock = false) {
   return (await client.query(
-    `SELECT r.*, o.unit, o.statement, p.facility_id, p.approval_status, p.is_example, p.reference_no, p.id AS plan_id
+    `SELECT r.*, o.unit, o.statement, p.facility_id, p.approval_status, p.implementation_status, p.is_example, p.reference_no, p.id AS plan_id
      FROM objective_results r
      JOIN cqi_objectives o ON o.id = r.objective_id
      JOIN cqi_plans p ON p.id = r.plan_id
@@ -238,7 +239,7 @@ router.put('/results/:id', asyncRoute(async (req, res) => {
     await c.query('BEGIN');
     const current = await loadResult(c, req.params.id, true);
     if (!current) { await c.query('ROLLBACK'); return res.sendStatus(404); }
-    const plan = { id: current.plan_id, facility_id: current.facility_id, approval_status: current.approval_status, is_example: current.is_example };
+    const plan = { id: current.plan_id, facility_id: current.facility_id, approval_status: current.approval_status, implementation_status: current.implementation_status, is_example: current.is_example };
     if (!await isFocalFor(req.user.id, plan.facility_id)) {
       await c.query('ROLLBACK');
       return res.status(403).json({ error: 'Only the Facility Focal Person records results.' });
@@ -295,7 +296,7 @@ router.delete('/results/:id', asyncRoute(async (req, res) => {
     await c.query('BEGIN');
     const current = await loadResult(c, req.params.id, true);
     if (!current) { await c.query('ROLLBACK'); return res.sendStatus(404); }
-    const plan = { facility_id: current.facility_id, approval_status: current.approval_status, is_example: current.is_example };
+    const plan = { facility_id: current.facility_id, approval_status: current.approval_status, implementation_status: current.implementation_status, is_example: current.is_example };
     if (!await isFocalFor(req.user.id, plan.facility_id) || !recordableKinds(plan).includes(current.kind)) {
       await c.query('ROLLBACK');
       return res.status(403).json({ error: 'You cannot remove this result.' });

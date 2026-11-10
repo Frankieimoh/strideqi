@@ -53,9 +53,13 @@ export default function PlanHeader({ plan, approval, tabs }) {
               {[plan.facility_name, plan.lga_name && `${plan.lga_name} LGA`, plan.state_name].filter(Boolean).join(' · ')}
             </p>
           </div>
-          <span className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${STATUS[plan.approval_status]?.className ?? ''}`}>
-            {statusLabel(plan.approval_status)}
-          </span>
+          {['completed', 'closed'].includes(plan.implementation_status) ? (
+            <span className="whitespace-nowrap rounded-full bg-[#0f3d36] px-3 py-1 text-sm font-semibold text-white">Completed</span>
+          ) : (
+            <span className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${STATUS[plan.approval_status]?.className ?? ''}`}>
+              {statusLabel(plan.approval_status)}
+            </span>
+          )}
         </div>
 
         <ol aria-label="Plan stage" className="mt-5 grid gap-2 sm:grid-cols-5">

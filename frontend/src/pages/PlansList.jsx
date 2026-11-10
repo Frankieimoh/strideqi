@@ -330,9 +330,13 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
                       <span className="block text-xs text-[#65857e]">{plan.lga_name} · {plan.state_name}</span>
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${status?.className ?? ''}`}>
-                        {statusLabel(plan.approval_status, { short: true })}
-                      </span>
+                      {['completed', 'closed'].includes(plan.implementation_status) ? (
+                        <span className="inline-block whitespace-nowrap rounded-full bg-[#0f3d36] px-2.5 py-0.5 text-xs font-semibold text-white">Completed</span>
+                      ) : (
+                        <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${status?.className ?? ''}`}>
+                          {statusLabel(plan.approval_status, { short: true })}
+                        </span>
+                      )}
                     </td>
                     <td className={`px-4 py-3.5 ${where.warn ? 'font-semibold text-[#8a4b08]' : ''}`}>
                       {where.text}
