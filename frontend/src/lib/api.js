@@ -2,8 +2,13 @@ import { useCallback } from 'react';
 
 // One place for the backend address. Set VITE_API_BASE_URL in frontend/.env
 // for deployment; the localhost default is for development only.
-export const API_BASE =
-  import.meta.env?.VITE_API_BASE_URL || 'http://localhost:4000/api';
+// Without that setting, the backend is looked for on the same computer the page
+// came from, port 4000: localhost on the laptop, the laptop's network address
+// (for example 192.168.1.20) on a tablet or phone on the same Wi-Fi.
+const sameHost = typeof window !== 'undefined' && window.location?.hostname
+  ? `${window.location.protocol}//${window.location.hostname}:4000/api`
+  : 'http://localhost:4000/api';
+export const API_BASE = import.meta.env?.VITE_API_BASE_URL || sameHost;
 
 export class ApiError extends Error {
   constructor(message, status, data) {

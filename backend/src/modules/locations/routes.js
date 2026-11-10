@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit, notify, PAGE_SIZES } from '../shared/admin.js';
+import { GON_REVIEW_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { approvalLabel, progressStatus, quarterOf } from '../reports/rules.js';
 import {
   COORDINATE_SOURCES, normalizeNhfr, nhfrProblem, toCoordinate, coordinateProblem, farFromState,
   samePoint, nameKey, bestCandidate, placeKey, closestName
@@ -180,6 +182,72 @@ router.get('/facilities', (req, res, next) => withClient(res, next, async (clien
 }));
 
 // Every located facility in scope, for the map.
+// The CQI project each facility is working on now, for the map label.
+// "Now" = the newest plan that is not completed or rejected, preferring one in
+// implementation, then one in review, then one being written. Only plans the
+// viewer may open are given (same rule as the plan reports), and never the
+// worked example. $1 = the viewer, $2 = the facility ids.
+const PLAN_SEEN_SQL = `(
+  ${PLAN_VIEW_SQL}
+  OR ${GON_REVIEW_SQL}
+  OR (p.approval_status = 'approved' AND EXISTS (
+    SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
+    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator' AND ga.state_id = l.state_id))
+)`;
+
+async function currentPlans(client, userId, facilityIds) {
+  if (!facilityIds.length) return new Map();
+  const rows = (await client.query(
+    `WITH seen AS (
+       SELECT p.id, p.facility_id, p.reference_no, p.title, p.approval_status, p.implementation_status, p.created_at,
+              (SELECT max(o.target_date) FROM cqi_objectives o WHERE o.plan_id = p.id) AS ends_on,
+              (SELECT st ->> 'role_code' FROM plan_approval_instances i JOIN cqi_plan_versions v ON v.id = i.plan_version_id,
+                      jsonb_array_elements(i.workflow_snapshot -> 'steps') st
+                WHERE v.plan_id = p.id AND i.status = 'pending' AND (st ->> 'step_order')::int = i.current_step
+                ORDER BY i.started_at DESC LIMIT 1) AS stage_role,
+              (SELECT round(avg(coalesce((
+                  SELECT u.progress_percent FROM action_updates u
+                   WHERE u.action_plan_id = a.id AND u.validation_status IN ('validated', 'self_reported')
+                   ORDER BY u.created_at DESC LIMIT 1), 0)))
+                 FROM action_plans a WHERE a.plan_id = p.id AND a.status <> 'cancelled') AS average_progress,
+              (p.implementation_status IN ('completed', 'closed') OR p.approval_status = 'rejected') AS finished
+         FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id
+        WHERE p.facility_id = ANY($2::uuid[]) AND NOT p.is_example AND ${PLAN_SEEN_SQL}
+     ),
+     ranked AS (
+       SELECT *, row_number() OVER (PARTITION BY facility_id ORDER BY finished,
+                CASE WHEN approval_status = 'approved' THEN 0
+                     WHEN approval_status IN ('submitted', 'under_review') THEN 1
+                     WHEN approval_status = 'revision_required' THEN 2 ELSE 3 END,
+                created_at DESC, id) AS n,
+              count(*) FILTER (WHERE NOT finished) OVER (PARTITION BY facility_id) AS open_count,
+              count(*) FILTER (WHERE implementation_status IN ('completed', 'closed')) OVER (PARTITION BY facility_id) AS done_count
+         FROM seen
+     )
+     SELECT * FROM ranked WHERE n = 1`,
+    [userId, facilityIds])).rows;
+  const out = new Map();
+  for (const r of rows) {
+    const entry = { current: null, open: Number(r.open_count), completed: Number(r.done_count) };
+    if (!r.finished) {
+      const day = (d) => (d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : '');
+      const start = quarterOf(day(r.created_at));
+      const end = quarterOf(day(r.ends_on));
+      entry.current = {
+        reference_no: r.reference_no,
+        title: r.title,
+        status: approvalLabel(r.approval_status, r.stage_role),
+        progress: progressStatus(r),
+        average_progress: r.approval_status === 'approved' ? Number(r.average_progress ?? 0) : null,
+        period: end && end !== start ? `${start} to ${end}` : start,
+        implementing: r.approval_status === 'approved'
+      };
+    }
+    out.set(r.facility_id, entry);
+  }
+  return out;
+}
+
 router.get('/map', (req, res, next) => withClient(res, next, async (client) => {
   const v = await requireViewer(client, req, res);
   if (!v) return;
@@ -193,13 +261,19 @@ router.get('/map', (req, res, next) => withClient(res, next, async (client) => {
       WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NOT NULL AND ($4::uuid IS NULL OR s.id = $4) AND ($5::uuid IS NULL OR l.id = $5)
       ORDER BY f.name`,
     [...visibleArgs(v), stateId, lgaId])).rows;
-  const missing = (await client.query(
-    `SELECT count(*)::int AS n FROM facilities f JOIN lgas l ON l.id = f.lga_id
-      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NULL AND ($4::uuid IS NULL OR l.state_id = $4) AND ($5::uuid IS NULL OR l.id = $5)`,
-    [...visibleArgs(v), stateId, lgaId])).rows[0].n;
+  // Facilities with no location cannot be drawn, but they are listed so the
+  // person can see which ones still need a location.
+  const unplaced = (await client.query(
+    `SELECT f.id, f.name, l.name AS lga_name FROM facilities f JOIN lgas l ON l.id = f.lga_id
+      WHERE ${VISIBLE} AND f.is_active AND f.latitude IS NULL AND ($4::uuid IS NULL OR l.state_id = $4) AND ($5::uuid IS NULL OR l.id = $5)
+      ORDER BY f.name`,
+    [...visibleArgs(v), stateId, lgaId])).rows;
+  const plans = await currentPlans(client, req.user.id, [...rows, ...unplaced].map((r) => r.id));
+  const planOf = (id) => plans.get(id) || { current: null, open: 0, completed: 0 };
   res.json({
-    points: rows.map((r) => ({ id: r.id, name: r.name, lga: r.lga_name, state: r.state_name, lat: Number(r.latitude), lon: Number(r.longitude), verified: r.coordinate_source === 'Field verified', has_focal: r.has_focal })),
-    missing
+    points: rows.map((r) => ({ id: r.id, name: r.name, lga: r.lga_name, state: r.state_name, lat: Number(r.latitude), lon: Number(r.longitude), verified: r.coordinate_source === 'Field verified', has_focal: r.has_focal, cqi: planOf(r.id) })),
+    missing: unplaced.length,
+    unplaced: unplaced.map((r) => ({ id: r.id, name: r.name, lga: r.lga_name, cqi: planOf(r.id) }))
   });
 }));
 
