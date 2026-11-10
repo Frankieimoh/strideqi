@@ -39,6 +39,7 @@ import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import { refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
+import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 // Opens one plan by its reference and tab, e.g. /plans/CQI-AK-2026-00006/review.
@@ -220,6 +221,13 @@ export default function App() {
     setAccountOpen(false);
     setMobileSidebarOpen(false);
   }, []);
+
+  // Sign out a tab left open with nobody using it (shared facility computers).
+  const handleIdle = useCallback(() => {
+    setLoginNotice('You were signed out because nobody used the app for a while. Please sign in again.');
+    handleLogout();
+  }, [handleLogout]);
+  const idle = useIdleSignOut({ active: Boolean(session), onTimeout: handleIdle });
 
   // ============================================
   // ACCOUNT DROPDOWN POSITIONING
@@ -545,6 +553,30 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f2f8f6] text-[#123f3a]">
+
+      {/* IDLE WARNING: shown shortly before signing out an unused tab */}
+      {idle.secondsLeft !== null && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="idle-title" aria-describedby="idle-text"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+            <h2 id="idle-title" className="text-lg font-bold text-[#123f3a]">Are you still there?</h2>
+            <p id="idle-text" className="mt-2 text-sm text-[#4d6660]">
+              Nobody has used the app for a while. To keep the account safe on a shared computer, you will be signed out in{' '}
+              <strong aria-live="polite">{idle.secondsLeft >= 60 ? `${Math.ceil(idle.secondsLeft / 60)} minute${idle.secondsLeft > 60 ? 's' : ''}` : `${idle.secondsLeft} seconds`}</strong>.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={handleLogout}
+                className="rounded-lg border border-[#c9d8d4] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6]">
+                Sign out now
+              </button>
+              <button type="button" onClick={idle.stayActive} autoFocus
+                className="rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60]">
+                Stay signed in
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MOBILE SIDEBAR BACKDROP */}
       {mobileSidebarOpen && (
