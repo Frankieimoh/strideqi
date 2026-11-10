@@ -47,6 +47,18 @@ export default function RecOverview({ request, stateId, lgaId }) {
   const total = stillOpen + t.addressed;
   const levelName = data.by_area.some((r) => r.level === 'lga') ? 'LGA' : 'State';
 
+  // Nothing made yet: one line instead of a whole empty section.
+  if (total === 0) {
+    return (
+      <section aria-label="Recommendations" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cddcd7] bg-white px-5 py-3 shadow-sm">
+        <p className="text-sm text-[#4a6660]">
+          <span className="font-semibold text-[#123f3a]">Recommendations:</span> none made in this area yet.
+        </p>
+        <Link to="/recommendations?view=all" className="text-sm font-semibold text-[#087f73] underline">Open Recommendations</Link>
+      </section>
+    );
+  }
+
   return (
     <section aria-labelledby="rec-overview-title" className="rounded-2xl border border-[#cddcd7] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -57,9 +69,7 @@ export default function RecOverview({ request, stateId, lgaId }) {
         <Link to="/recommendations?view=all" className="text-sm font-semibold text-[#087f73] underline">Open Recommendations</Link>
       </div>
 
-      {total === 0 ? (
-        <p className="py-8 text-center text-sm text-[#4a6660]">No recommendations in this area yet.</p>
-      ) : (
+      {(
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Tile label="Still open" value={stillOpen} note={`${t.open} waiting for a reply, ${t.acknowledged} acknowledged`} />

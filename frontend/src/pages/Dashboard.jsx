@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  BadgeCheck,
+  ChevronRight,
+  CornerUpLeft,
   Lightbulb,
   ShieldCheck,
   Building2,
@@ -21,7 +24,7 @@ import MeResults from '../components/dashboard/MeResults.jsx';
 import RecOverview from '../components/dashboard/RecOverview.jsx';
 import { useApi } from '../lib/api.js';
 import { STAGE_LABELS } from '../lib/planStatus.js';
-import { ProgressTrend, StatusDonut } from '../components/dashboard/Charts.jsx';
+import { ProgressTrend } from '../components/dashboard/Charts.jsx';
 
 const ROLE_NAMES = {
   super_admin: 'Super Administrator',
@@ -126,6 +129,28 @@ function greeting() {
 
 const pct = (value) => (value == null ? '–' : `${value}%`);
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthName = (month) => `${MONTH_NAMES.at(Number(month.slice(5, 7)) - 1)} ${month.slice(0, 4)}`;
+
+// The latest value in words above the chart, with the change from the month
+// before, so the reader gets the point without reading the line.
+function TrendHeadline({ rows }) {
+  const last = rows.at(-1);
+  const before = rows.length > 1 ? rows.at(-2) : null;
+  const change = before && before.accepted_progress != null ? last.accepted_progress - before.accepted_progress : null;
+  return (
+    <p className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm text-[#4a6660]">
+      <span className="text-2xl font-bold text-[#123f3a]">{last.accepted_progress}%</span>
+      <span>at the end of {monthName(last.month)}</span>
+      {change != null && (
+        <span className={`font-semibold ${change > 0 ? 'text-[#06695f]' : change < 0 ? 'text-[#a3361f]' : 'text-[#4a6660]'}`}>
+          {change > 0 ? `up ${change} points` : change < 0 ? `down ${-change} points` : 'no change'} from {MONTH_NAMES.at(Number(before.month.slice(5, 7)) - 1)}
+        </span>
+      )}
+    </p>
+  );
+}
+
 // ============================================
 // SMALL PIECES
 // ============================================
@@ -165,18 +190,25 @@ function Select({ label, value, onChange, children, disabled, compact = false })
   );
 }
 
-function AttentionCard({ icon: Icon, count, label, note, to }) {
+// Two tones: "urgent" for work that is already late (overdue activities),
+// "task" for things waiting to be done (reviews, registrations, results).
+// The label always says what it is, so colour only adds emphasis.
+const TONES = {
+  urgent: { card: 'border-[#f3c4bb] bg-[#fff4f1] hover:border-[#e59a8b]', icon: 'bg-[#fde3dd] text-[#a3361f]' },
+  task: { card: 'border-[#a8d3c8] bg-[#f1f9f6] hover:border-[#6fb5a5]', icon: 'bg-[#dcefe9] text-[#06695f]' }
+};
+
+function AttentionCard({ icon: Icon, count, label, note, to, tone = 'task' }) {
   const clear = !count;
+  const look = TONES[tone] ?? TONES.task;
   return (
     <Link
       to={to}
       className={`group flex items-start gap-3 rounded-2xl border p-4 transition ${
-        clear
-          ? 'border-[#cddcd7] bg-white hover:border-[#b9d6cc]'
-          : 'border-[#f1d6a4] bg-[#fffaf0] hover:border-[#e2b866]'
+        clear ? 'border-[#cddcd7] bg-white hover:border-[#b9d6cc]' : look.card
       }`}
     >
-      <div className={`rounded-xl p-2.5 ${clear ? 'bg-[#eaf5f0] text-[#087f73]' : 'bg-[#fff1d6] text-[#8a4b08]'}`}>
+      <div className={`rounded-xl p-2.5 ${clear ? 'bg-[#eaf5f0] text-[#087f73]' : look.icon}`}>
         {clear ? <CheckCircle2 size={20} /> : <Icon size={20} />}
       </div>
       <div className="min-w-0">
@@ -208,21 +240,51 @@ function quarterNote(thisQuarter, lastQuarter) {
 }
 
 // Validated and self-reported shares of the average, side by side, with a
-// small gap between them. The text under the bar names both parts.
+// small gap between them. Each part is named right under the bar, in a
+// readable size, with its colour swatch.
 function ProgressSplit({ validated = 0, selfReported = 0 }) {
   return (
     <div className="mt-3">
-      <div className="flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-[#edf2f0]" aria-hidden="true">
+      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-[#edf2f0]" aria-hidden="true">
         {validated > 0 && <div className="h-full rounded-l-full bg-[#087f73]" style={{ width: `${validated}%` }} />}
         {selfReported > 0 && <div className="h-full bg-[#7cc4b6]" style={{ width: `${selfReported}%` }} />}
       </div>
-      <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-[#4a6660]">
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#087f73]" />Validated {validated}%</span>
-        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#7cc4b6]" />Self-reported {selfReported}%</span>
+      <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#087f73]" aria-hidden="true" />
+          <dt className="text-[#4a6660]">Validated</dt><dd className="ml-auto font-semibold text-[#123f3a]">{validated}%</dd>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-[#7cc4b6]" aria-hidden="true" />
+          <dt className="text-[#4a6660]">Self-reported</dt><dd className="ml-auto font-semibold text-[#123f3a]">{selfReported}%</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+// "7 of 286 facilities (2%) have a CQI plan", with a thin bar, so the
+// coverage gap is seen at once.
+function Coverage({ part, whole, what }) {
+  const share = whole ? Math.round((part / whole) * 100) : 0;
+  return (
+    <div className="mt-3">
+      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#edf2f0]" aria-hidden="true">
+        <div className="h-full rounded-full bg-[#087f73]" style={{ width: `${part && share < 1 ? 1 : share}%` }} />
+      </div>
+      <p className="mt-2 text-sm text-[#4a6660]">
+        <span className="font-semibold text-[#123f3a]">{part} of {whole}</span> ({whole && part && share < 1 ? 'under 1' : share}%) {what}
       </p>
     </div>
   );
 }
+
+// The approval route left to right: Draft, then the three reviewers, then
+// Approved. Each stage's bar is sized against the busiest stage, so where
+// plans are piling up shows at a glance; empty stages fade back. Returned
+// plans are not a step on the route: they go back to the Focal Person, so they
+// sit under the route as a loop back to Draft.
+const FLOW = ['draft', 'lga_supervisor', 'state_coordinator', 'gon_administrator', 'approved'];
 
 function Pipeline({ statusCounts, stages }) {
   const byRole = Object.fromEntries(stages.map((row) => [row.role_code, row]));
@@ -231,39 +293,66 @@ function Pipeline({ statusCounts, stages }) {
     if (step) return { ...stage, plans: step.plans, late: step.over_limit, wait: step.longest_wait_days, due: step.due_days };
     return { ...stage, plans: statusCounts[stage.key] ?? 0 };
   });
+  const cell = (key) => cells.find((c) => c.key === key);
+  const route = FLOW.map(cell);
+  const returned = cell('returned');
+  const most = Math.max(1, ...cells.map((c) => c.plans));
 
   return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-      {cells.map((cell, index) => (
-        <li
-          key={cell.key}
-          className={`relative rounded-xl border px-3 py-3 ${
-            cell.late ? 'border-[#f1d6a4] bg-[#fffaf0]' : 'border-[#cddcd7] bg-[#f8fbfa]'
-          }`}
-        >
-          <p className="text-xs font-medium text-[#4a6660]">
-            <span className="mr-1 text-[#6b8580]">{index + 1}</span>{cell.label}
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[#123f3a]">{cell.plans}</p>
-          {cell.late > 0 ? (
-            <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-[#8a4b08]">
-              <Clock3 size={12} /> {cell.late} past {cell.due} days
-            </p>
-          ) : cell.wait != null && cell.plans > 0 ? (
-            <p className="mt-0.5 text-xs text-[#4a6660]">Longest wait {cell.wait} d</p>
-          ) : (
-            <p className="mt-0.5 text-xs text-transparent">-</p>
-          )}
-        </li>
-      ))}
-    </ol>
+    <div>
+      <ol className="flex flex-col gap-2 lg:flex-row lg:items-stretch lg:gap-0" aria-label="Approval route">
+        {route.map((c, index) => {
+          const empty = c.plans === 0;
+          const last = index === route.length - 1;
+          return (
+            <li key={c.key} className="flex flex-col lg:flex-1 lg:flex-row lg:items-center">
+              <div className={`flex-1 rounded-xl border px-3 py-3 transition ${
+                c.late ? 'border-[#f3c4bb] bg-[#fff4f1]'
+                  : last && !empty ? 'border-[#9fd0c5] bg-[#eef8f4]'
+                    : empty ? 'border-[#e0e9e6] bg-[#fafcfb]' : 'border-[#cddcd7] bg-white'
+              }`}>
+                <p className={`text-xs font-semibold ${empty ? 'text-[#6b8580]' : 'text-[#2e4a44]'}`}>{c.label}</p>
+                <p className={`mt-1 text-2xl font-bold ${empty ? 'text-[#9fb3ad]' : 'text-[#123f3a]'}`}>{c.plans}</p>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#edf2f0]" aria-hidden="true">
+                  {!empty && <div className={`h-full rounded-full ${last ? 'bg-[#0b8a3a]' : 'bg-[#087f73]'}`} style={{ width: `${Math.max(6, (c.plans / most) * 100)}%` }} />}
+                </div>
+                {c.late > 0 ? (
+                  <p className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-[#a3361f]">
+                    <Clock3 size={12} /> {c.late} past {c.due} days
+                  </p>
+                ) : c.wait != null && c.plans > 0 ? (
+                  <p className="mt-1.5 text-xs text-[#4a6660]">Longest wait {c.wait} d</p>
+                ) : (
+                  <p className="mt-1.5 text-xs text-transparent" aria-hidden="true">-</p>
+                )}
+              </div>
+              {!last && (
+                <span className="flex justify-center py-0.5 text-[#9fb3ad] lg:px-1 lg:py-0" aria-hidden="true">
+                  <ChevronRight size={20} className="rotate-90 lg:rotate-0" />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className={`mt-3 flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm ${
+        returned.plans ? 'border-[#e3a857] bg-[#fff8ec] text-[#6b3a06]' : 'border-[#d5e2de] text-[#4a6660]'
+      }`}>
+        <CornerUpLeft size={16} aria-hidden="true" />
+        <span>
+          <span className="font-semibold">{returned.plans}</span> returned to the Focal Person for changes
+          {returned.plans ? ', back at Draft until resubmitted' : ''}
+        </span>
+      </div>
+    </div>
   );
 }
 
 function Ranking({ rows, levelName, onPick }) {
   const [view, setView] = useState('top');
   const ranked = rows.filter((row) => row.progress != null);
-  const unranked = rows.length - ranked.length;
+  const noActivities = rows.filter((row) => row.progress == null && row.plans > 0).length;
+  const noPlans = rows.filter((row) => !row.plans).map((row) => row.name).sort((a, b) => a.localeCompare(b));
   const sorted = [...ranked].sort((a, b) =>
     view === 'top' ? b.progress - a.progress || a.name.localeCompare(b.name)
       : a.progress - b.progress || a.name.localeCompare(b.name));
@@ -328,10 +417,20 @@ function Ranking({ rows, levelName, onPick }) {
           </tbody>
         </table>
       )}
-      {unranked > 0 && (
-        <p className="mt-3 text-xs text-[#4a6660]">
-          {unranked} {unranked === 1 ? levelName.single : levelName.plural} with plans but no activities yet.
+      {noActivities > 0 && (
+        <p className="mt-3 text-sm text-[#4a6660]">
+          {noActivities} {noActivities === 1 ? levelName.single : levelName.plural} with plans but no activities yet.
         </p>
+      )}
+      {noPlans.length > 0 && (
+        <div className="mt-3 rounded-xl border border-[#f1d6a4] bg-[#fff8ec] px-3 py-2.5 text-sm text-[#6b3a06]">
+          <p className="font-semibold">
+            {noPlans.length} {noPlans.length === 1 ? levelName.single : levelName.plural} with no CQI plan yet
+          </p>
+          <p className="mt-0.5">
+            {noPlans.slice(0, 12).join(', ')}{noPlans.length > 12 ? `, and ${noPlans.length - 12} more` : ''}
+          </p>
+        </div>
       )}
     </Card>
   );
@@ -422,10 +521,6 @@ export default function Dashboard({
     return counts;
   }, [data]);
 
-  const donut = STATUS_PARTS
-    .filter((part) => statusCounts[part.key])
-    .map((part) => ({ ...part, plans: statusCounts[part.key] }));
-
   // Rank the level below the current filter.
   const ranking = useMemo(() => {
     if (!data || filters.facility) return null;
@@ -466,8 +561,12 @@ export default function Dashboard({
     };
   }, [data, filters.facility, filters.lga, filters.state, options, setFilter]);
 
+  // The trend starts at the first month that had any activities, so a new
+  // system does not show a long empty line before its first report.
   const trendRows = data?.trend ?? [];
-  const trend = filters.year ? trendRows : trendRows.slice(-range);
+  const firstWithData = trendRows.findIndex((row) => row.actions > 0 && row.accepted_progress != null);
+  const fromFirst = firstWithData < 0 ? [] : trendRows.slice(firstWithData);
+  const trend = filters.year ? fromFirst : fromFirst.slice(-range);
 
   const attention = data?.attention ?? {};
   const cards = [];
@@ -504,7 +603,7 @@ export default function Dashboard({
       to: '/recommendations?view=mine'
     });
   }
-  cards.push({ icon: AlertTriangle, count: attention.overdue_actions, label: 'Overdue activities', note: 'Past their due date and not completed', to: '/plans' });
+  cards.push({ icon: AlertTriangle, count: attention.overdue_actions, label: 'Overdue activities', note: 'Past their due date and not completed', to: '/plans', tone: 'urgent' });
   if (attention.pending_registrations != null) {
     cards.push({
       icon: UserPlus,
@@ -626,12 +725,9 @@ export default function Dashboard({
 
           {/* KPI tiles */}
           <section aria-label="Key figures" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-            <KpiTile
-              icon={Building2}
-              label="Facilities"
-              value={kpis.facilities_in_scope}
-              note={`${kpis.facilities_with_plans} with a CQI plan`}
-            />
+            <KpiTile icon={Building2} label="Facilities" value={kpis.facilities_in_scope}>
+              <Coverage part={kpis.facilities_with_plans} whole={kpis.facilities_in_scope} what="have a CQI plan" />
+            </KpiTile>
             <KpiTile
               icon={ClipboardList}
               label="CQI plans"
@@ -654,10 +750,10 @@ export default function Dashboard({
               <ProgressSplit validated={kpis.validated_progress ?? 0} selfReported={kpis.self_reported_progress ?? 0} />
             </KpiTile>
             <KpiTile
-              icon={Clock3}
-              label="Overdue activities"
-              value={kpis.overdue_actions}
-              note={kpis.overdue_actions ? 'Past due and not completed' : 'None overdue'}
+              icon={BadgeCheck}
+              label="Approved plans"
+              value={statusCounts.approved ?? 0}
+              note={kpis.plans ? `${Math.round(((statusCounts.approved ?? 0) / kpis.plans) * 100)}% of all plans; being carried out or completed` : 'No plans yet'}
             />
           </section>
 
@@ -673,49 +769,35 @@ export default function Dashboard({
             )}
           </Card>
 
-          {/* Charts */}
-          <div className="grid gap-6 lg:grid-cols-3">
-            <Card
-              className="lg:col-span-2"
-              title="Average activity progress"
-              subtitle="At the end of each month, across all activities. No report yet counts as 0%."
-              action={!filters.year && (
-                <Select compact label="Range" value={String(range)} onChange={(v) => setRange(Number(v))}>
-                  <option value="6">Last 6 months</option>
-                  <option value="12">Last 12 months</option>
-                </Select>
-              )}
-            >
-              {trend.some((row) => row.accepted_progress != null)
-                ? <ProgressTrend data={trend} />
-                : <p className="py-16 text-center text-sm text-[#4a6660]">No activities in this period yet.</p>}
-            </Card>
-
-            <Card title="Plan status">
-              {donut.length ? (
-                <div className="flex flex-wrap items-center gap-6 sm:flex-nowrap lg:flex-wrap xl:flex-nowrap">
-                  <StatusDonut data={donut} />
-                  <ul className="w-full space-y-2 text-sm">
-                    {donut.map((part) => (
-                      <li key={part.key} className="flex items-center justify-between gap-3">
-                        <span className="flex items-center gap-2 text-[#24443e]">
-                          <span className="h-3 w-3 rounded-sm" style={{ background: part.color }} />
-                          {part.label}
-                        </span>
-                        <span className="font-semibold text-[#123f3a]">{part.plans}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <p className="py-16 text-center text-sm text-[#4a6660]">No plans yet.</p>
-              )}
-            </Card>
-          </div>
+          {/* Progress trend, full width */}
+          <Card
+            title="Average activity progress"
+            subtitle="At the end of each month, across all activities. No report yet counts as 0%."
+            action={!filters.year && trend.length > 6 && (
+              <Select compact label="Range" value={String(range)} onChange={(v) => setRange(Number(v))}>
+                <option value="6">Last 6 months</option>
+                <option value="12">Last 12 months</option>
+              </Select>
+            )}
+          >
+            {trend.length ? (
+              <>
+                <TrendHeadline rows={trend} />
+                {trend.length > 1 && <ProgressTrend data={trend} />}
+                {trend.length < 3 && (
+                  <p className="mt-2 text-sm text-[#4a6660]">
+                    {trend.length === 1
+                      ? `Activities started in ${monthName(trend[0].month)}. The line appears once a second month is reported.`
+                      : `The line starts in ${monthName(trend[0].month)}, the first month with activities. It fills in as more months are reported.`}
+                  </p>
+                )}
+              </>
+            ) : <p className="py-16 text-center text-sm text-[#4a6660]">No activities in this period yet.</p>}
+          </Card>
 
           {/* Ranking and activity */}
           <div className="grid gap-6 lg:grid-cols-2">
-            {ranking && ranking.rows.length > 1
+            {ranking && ranking.rows.length > 0 && !(ranking.level.title === 'Facility' && ranking.rows.length < 2)
               ? <Ranking key={ranking.level.title} rows={ranking.rows} levelName={ranking.level} onPick={ranking.pick} />
               : (
                 <Card title="Your facility" subtitle="Plans and progress at a glance">
