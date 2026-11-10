@@ -194,6 +194,73 @@ router.get('/summary', asyncRoute(async (req, res) => {
   return res.json({ ...r.rows[0], can_recommend: roles.some((role) => AUTHOR_ROLES.has(role.code)) });
 }));
 
+// Overview for the dashboard (requirements section 15): recommendations the
+// user can see in the filtered area, by status and by state or LGA, with
+// the oldest still open.
+const overviewQuery = z.object({ state_id: uuid.optional(), lga_id: uuid.optional() });
+router.get('/overview', asyncRoute(async (req, res) => {
+  const q = overviewQuery.safeParse(req.query);
+  if (!q.success) return res.status(400).json({ error: 'Invalid filter' });
+  const params = [req.user.id];
+  let area = '';
+  if (q.data.state_id) { params.push(q.data.state_id); area += ` AND r.state_id = $${params.length}`; }
+  if (q.data.lga_id) { params.push(q.data.lga_id); area += ` AND r.lga_id = $${params.length}`; }
+  const active = `r.status IN ('open', 'acknowledged')`;
+  const overdue = `(${active} AND r.due_date < CURRENT_DATE)`;
+
+  const totals = (await pool.query(
+    `SELECT count(*) FILTER (WHERE r.status = 'open')::int AS open,
+            count(*) FILTER (WHERE r.status = 'acknowledged')::int AS acknowledged,
+            count(*) FILTER (WHERE r.status = 'addressed')::int AS addressed,
+            count(*) FILTER (WHERE r.status = 'withdrawn')::int AS withdrawn,
+            count(*) FILTER (WHERE ${overdue})::int AS overdue,
+            count(*) FILTER (WHERE r.kind = 'start_project')::int AS project_requests,
+            count(*) FILTER (WHERE r.kind = 'start_project'
+              AND EXISTS (SELECT 1 FROM cqi_plans p WHERE p.recommendation_id = r.id))::int AS projects_started,
+            round(avg(EXTRACT(EPOCH FROM (
+              (SELECT min(e.created_at) FROM recommendation_events e
+                WHERE e.recommendation_id = r.id AND e.action = 'addressed') - r.created_at)) / 86400)
+              FILTER (WHERE r.status = 'addressed'))::int AS days_to_address
+     FROM recommendations r
+     WHERE ${VISIBLE_SQL}${area}`,
+    params
+  )).rows[0];
+
+  // One row per state when no state is chosen and several are visible;
+  // otherwise one row per LGA, with state-level recommendations on their own row.
+  const counts = `count(*) FILTER (WHERE r.status = 'open')::int AS open,
+                  count(*) FILTER (WHERE r.status = 'acknowledged')::int AS acknowledged,
+                  count(*) FILTER (WHERE r.status = 'addressed')::int AS addressed,
+                  count(*) FILTER (WHERE ${overdue})::int AS overdue`;
+  const where = `WHERE r.status <> 'withdrawn' AND ${VISIBLE_SQL}${area}`;
+  let rows = [];
+  if (!q.data.state_id && !q.data.lga_id) {
+    rows = (await pool.query(
+      `SELECT s.id, s.name, 'state' AS level, ${counts}
+       FROM recommendations r JOIN states s ON s.id = r.state_id ${where}
+       GROUP BY s.id, s.name ORDER BY s.name`,
+      params
+    )).rows;
+  }
+  if (rows.length < 2) {
+    rows = (await pool.query(
+      `SELECT l.id, coalesce(l.name, 'Whole state') AS name,
+              CASE WHEN l.id IS NULL THEN 'state' ELSE 'lga' END AS level, ${counts}
+       FROM recommendations r LEFT JOIN lgas l ON l.id = r.lga_id ${where}
+       GROUP BY l.id, l.name ORDER BY (l.id IS NULL) DESC, l.name`,
+      params
+    )).rows;
+  }
+
+  const roles = await rolesFor(req.user.id);
+  const oldest = (await pool.query(
+    `${SELECT} WHERE ${VISIBLE_SQL}${area} AND ${active} ORDER BY r.created_at ASC LIMIT 5`,
+    params
+  )).rows.map((row) => present(row, req.user.id, roles));
+
+  return res.json({ totals, by_area: rows, oldest_open: oldest });
+}));
+
 router.get('/:id', asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
   const row = (await pool.query(`${SELECT} WHERE r.id = $2 AND ${VISIBLE_SQL}`, [req.user.id, req.params.id])).rows[0];

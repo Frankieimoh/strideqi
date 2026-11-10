@@ -18,6 +18,7 @@ import {
   Users
 } from 'lucide-react';
 import MeResults from '../components/dashboard/MeResults.jsx';
+import RecOverview from '../components/dashboard/RecOverview.jsx';
 import { useApi } from '../lib/api.js';
 import { STAGE_LABELS } from '../lib/planStatus.js';
 import { ProgressTrend, StatusDonut } from '../components/dashboard/Charts.jsx';
@@ -404,6 +405,7 @@ export default function Dashboard({
   const isReviewer = roleCodes.some((code) => REVIEWER_ROLES.includes(code));
   const isFocal = roleCodes.includes('facility_focal');
   const isMe = roleCodes.includes('me_officer');
+  const isOversight = roleCodes.some((code) => ['super_admin', 'national_admin', 'state_admin'].includes(code));
 
   const stateOptions = options?.states ?? [];
   const lgaOptions = (options?.lgas ?? []).filter((lga) => !filters.state || lga.state_id === filters.state);
@@ -660,6 +662,8 @@ export default function Dashboard({
           </section>
 
           {isMe && <MeResults request={request} stateId={filters.state} lgaId={filters.lga} />}
+
+          {isOversight && <RecOverview request={request} stateId={filters.state} lgaId={filters.lga} />}
 
           {/* Approval pipeline */}
           <Card title="Approval pipeline" subtitle="Where plans are now. Each reviewer has a set number of days.">
