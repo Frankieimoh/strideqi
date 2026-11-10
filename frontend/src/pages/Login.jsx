@@ -53,7 +53,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
         })
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         if (response.status === 401) {
@@ -78,7 +78,7 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
 
         if (response.status === 429) {
           throw new Error(
-            'Too many login attempts. Please wait a few minutes before trying again.'
+            data.error || 'Too many sign-in attempts. Please wait 15 minutes and try again.'
           );
         }
 

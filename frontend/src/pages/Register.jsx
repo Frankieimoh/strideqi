@@ -95,7 +95,7 @@ export default function Register({ onBackToLogin }) {
           throw new Error('Unable to load states.');
         }
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         setStates(Array.isArray(data) ? data : []);
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -136,7 +136,7 @@ export default function Register({ onBackToLogin }) {
           throw new Error('Unable to load LGAs.');
         }
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         setLgas(Array.isArray(data) ? data : []);
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -177,7 +177,7 @@ export default function Register({ onBackToLogin }) {
           throw new Error('Unable to load facilities.');
         }
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
         setFacilities(Array.isArray(data) ? data : []);
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -249,7 +249,7 @@ export default function Register({ onBackToLogin }) {
         }
       );
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         if (response.status === 409) {
