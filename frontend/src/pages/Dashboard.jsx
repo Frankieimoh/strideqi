@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Lightbulb,
+  ShieldCheck,
   Building2,
   CheckCircle2,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
   UserX,
   Users
 } from 'lucide-react';
+import MeResults from '../components/dashboard/MeResults.jsx';
 import { useApi } from '../lib/api.js';
 import { STAGE_LABELS } from '../lib/planStatus.js';
 import { ProgressTrend, StatusDonut } from '../components/dashboard/Charts.jsx';
@@ -401,6 +403,7 @@ export default function Dashboard({
   const roleCodes = roles.map((role) => role.roleCode);
   const isReviewer = roleCodes.some((code) => REVIEWER_ROLES.includes(code));
   const isFocal = roleCodes.includes('facility_focal');
+  const isMe = roleCodes.includes('me_officer');
 
   const stateOptions = options?.states ?? [];
   const lgaOptions = (options?.lgas ?? []).filter((lga) => !filters.state || lga.state_id === filters.state);
@@ -471,6 +474,15 @@ export default function Dashboard({
   }
   if (isFocal) {
     cards.push({ icon: ListChecks, count: attention.pending_validations, label: 'Progress reports to validate', note: 'Reported by your team', to: '/plans' });
+  }
+  if (isMe) {
+    cards.push({
+      icon: ShieldCheck,
+      count: attention.results_to_verify ?? 0,
+      label: 'Results to verify',
+      note: 'Recorded by facilities in your area',
+      to: '/verification'
+    });
   }
   if (attention.recommendations_for_me > 0 || isFocal || isReviewer) {
     cards.push({
@@ -646,6 +658,8 @@ export default function Dashboard({
               note={kpis.overdue_actions ? 'Past due and not completed' : 'None overdue'}
             />
           </section>
+
+          {isMe && <MeResults request={request} stateId={filters.state} lgaId={filters.lga} />}
 
           {/* Approval pipeline */}
           <Card title="Approval pipeline" subtitle="Where plans are now. Each reviewer has a set number of days.">

@@ -12,7 +12,8 @@ const goodObjective = {
   unit: 'Percent',
   target_date: future,
   feasibility_evidence: 'Sample transport is in place',
-  relevance_rationale: 'National 95-95-95 target'
+  relevance_rationale: 'National 95-95-95 target',
+  has_baseline: true
 };
 const goodAction = {
   id: 'a1', objective_id: 'o1', title: 'Audit VL register', assigned_to: 'u1', due_date: future,
@@ -27,8 +28,17 @@ const causes = [
 test('complete plan passes every check', () => {
   const result = planChecklist(plan, [goodObjective], [goodAction], causes);
   assert.equal(result.ready, true);
-  assert.equal(result.passed, 8);
-  assert.equal(result.total, 8);
+  assert.equal(result.passed, 9);
+  assert.equal(result.total, 9);
+});
+
+test('an objective without recorded baseline numbers is named', () => {
+  const second = { ...goodObjective, id: 'o2', has_baseline: false };
+  const result = planChecklist(plan, [goodObjective, second], [goodAction, { ...goodAction, id: 'a2', objective_id: 'o2' }], causes);
+  assert.deepEqual(result.checks.find((c) => c.key === 'baselines_recorded').issues, [
+    'Objective 2: record the baseline numbers on the Results tab'
+  ]);
+  assert.equal(result.ready, false);
 });
 
 test('empty plan fails the problem, gap source, cause and objective checks', () => {
@@ -68,7 +78,7 @@ test('flags objectives without activities and activities without owner or due da
   assert.deepEqual(result.checks.find((c) => c.key === 'activities_complete').issues, [
     '"Phone reminders": add a responsible person, a due date and an expected output'
   ]);
-  assert.equal(result.passed, 6);
+  assert.equal(result.passed, 7);
 });
 
 test('objectives with no activities at all asks for an activity', () => {

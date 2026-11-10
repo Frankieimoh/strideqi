@@ -8,6 +8,7 @@ import PlanOverview from '../components/plan/PlanOverview.jsx';
 import PlanReview from '../components/plan/PlanReview.jsx';
 import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 import ProgressTab from '../components/plan/ProgressTab.jsx';
+import ResultsTab from '../components/plan/ResultsTab.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
 import { usePlanPdsa } from '../lib/pdsa.js';
 import RootCausesTab from '../components/plan/RootCausesTab.jsx';
@@ -170,6 +171,7 @@ export default function CQIPlans({
     { path: `${planBase}/objectives`, label: 'SMART Objectives', count: savedObjectives.length },
     { path: `${planBase}/actions`, label: 'Action Plans', count: actions.length },
     { path: `${planBase}/progress`, label: 'Progress' },
+    { path: `${planBase}/results`, label: 'Results' },
     { path: `${planBase}/review`, label: 'Review & Approval', count: commentCount || null }
   ];
 
@@ -400,6 +402,14 @@ export default function CQIPlans({
           actionsPath={`${planBase}/actions`}
           onChanged={() => { refreshActions(); refreshSelectedPlan(); }}
           pdsaCycles={pdsa.cycles}
+        />
+      )}
+
+      {selectedPlan && tab === 'results' && (
+        <ResultsTab
+          api={api}
+          plan={selectedPlan}
+          onChanged={() => { reloadApproval(); setObjectivesReload((key) => key + 1); }}
         />
       )}
 

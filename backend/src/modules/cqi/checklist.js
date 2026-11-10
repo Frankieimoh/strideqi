@@ -73,6 +73,10 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
     return [`"${a.title}": add ${list}`];
   });
 
+  const noBaseline = objectives
+    .filter((o) => !o.has_baseline)
+    .map((o) => `${labelFor.get(String(o.id))}: record the baseline numbers on the Results tab`);
+
   const codes = causeCodes(causes);
   const priority = causes.filter((c) => c.is_priority);
   const addressed = new Set(actions.flatMap((a) => (a.root_cause_ids || []).map(String)));
@@ -111,6 +115,11 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
       issues: objectives.length ? [] : ['Add a SMART objective']
     },
     { key: 'objectives_smart', label: 'Every objective passes SMART review', issues: objectives.length ? smartIssues : [] },
+    {
+      key: 'baselines_recorded',
+      label: 'Baseline numbers recorded for every objective',
+      issues: noBaseline
+    },
     {
       key: 'objectives_have_activities',
       label: 'Every objective has an activity',

@@ -1,4 +1,5 @@
 import { RESPONDS_SQL } from '../recommendations/rules.js';
+import { ME_COVERS_SQL } from '../cqi/resultsRules.js';
 import { pool } from '../../config/db.js';
 import { PLAN_VIEW_SQL, GON_REVIEW_SQL, ROLES } from '../shared/permissions.js';
 
@@ -482,6 +483,19 @@ async function recommendationCounts(userId) {
   return rows[0] ?? { for_me: 0, made_open: 0 };
 }
 
+// Results waiting for this M&E Officer to verify (requirements section 13).
+async function resultsToVerify(userId) {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS n
+     FROM objective_results r
+     JOIN cqi_plans p ON p.id = r.plan_id AND NOT p.is_example
+     JOIN facilities f ON f.id = p.facility_id
+     WHERE r.status = 'submitted' AND ${ME_COVERS_SQL}`,
+    [userId]
+  );
+  return rows[0]?.n ?? 0;
+}
+
 export async function dashboardSummary(userId, roles, filters = {}) {
   const [periodStart, periodEnd] = periodOf(filters.year, filters.quarter);
   const params = [
@@ -505,7 +519,7 @@ export async function dashboardSummary(userId, roles, filters = {}) {
 
   const [
     totals, facilityTotals, statuses, stages, facilities, monthly,
-    validations, myReviews, users, activity, quarters, options, recs
+    validations, myReviews, users, activity, quarters, options, recs, toVerify
   ] = await Promise.all([
     kpis(params),
     facilitiesInScope(params),
@@ -519,7 +533,8 @@ export async function dashboardSummary(userId, roles, filters = {}) {
     recentActivity(params, admin.superAdmin),
     quarterCounts(params),
     filterOptions(userId),
-    recommendationCounts(userId)
+    recommendationCounts(userId),
+    roles.some(r => r.code === 'me_officer') ? resultsToVerify(userId) : 0
   ]);
   const byLga = groupByLga(facilityTotals, facilities);
 
@@ -547,7 +562,8 @@ export async function dashboardSummary(userId, roles, filters = {}) {
       oldest_pending_registration: users?.oldest_pending_registration ?? null,
       users_without_role: users?.users_without_role ?? null,
       recommendations_for_me: recs.for_me,
-      recommendations_made_open: recs.made_open
+      recommendations_made_open: recs.made_open,
+      results_to_verify: toVerify
     },
     plan_status: statuses,
     pipeline: stages,

@@ -86,6 +86,42 @@ async function ensureExamplePdsa(planId) {
 }
 const inDays = (days) => isoDay(new Date(Date.now() + days * 86400000));
 
+// The month `back` months before this one, as [first day, last day].
+function monthBack(back) {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getFullYear(), now.getMonth() - back, 1));
+  const last = new Date(Date.UTC(now.getFullYear(), now.getMonth() - back + 1, 0));
+  return [isoDay(first), isoDay(last)];
+}
+
+/** Adds the example's baseline and monthly results once, dated relative to today. */
+async function ensureExampleResults(planId) {
+  const o = await pool.query(
+    `SELECT o.id, p.created_by FROM cqi_objectives o JOIN cqi_plans p ON p.id = o.plan_id WHERE o.plan_id = $1 LIMIT 1`,
+    [planId]
+  );
+  if (!o.rowCount) return;
+  const { id, created_by: createdBy } = o.rows[0];
+  const existing = await pool.query('SELECT 1 FROM objective_results WHERE objective_id = $1', [id]);
+  if (existing.rowCount) return;
+  const rows = [
+    ['baseline', monthBack(6)[0], monthBack(4)[1], 312, 520, 'VL due list and lab sample register, three months before the plan', 'verified'],
+    ['monthly', ...monthBack(3), 110, 178, 'VL due list and lab sample register', 'verified'],
+    ['monthly', ...monthBack(2), 128, 180, 'VL due list and lab sample register', 'verified'],
+    ['monthly', ...monthBack(1), 140, 177, 'VL due list and lab sample register', 'submitted']
+  ];
+  for (const [kind, start, end, num, den, source, status] of rows) {
+    await pool.query(
+      `INSERT INTO objective_results (plan_id, objective_id, kind, period_start, period_end, numerator, denominator,
+         value, source_note, status, recorded_by, updated_by, reviewed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, round($6::numeric / $7 * 100, 2), $8, $9::varchar, $10, $10,
+               CASE WHEN $9::varchar = 'verified' THEN now() END)
+       ON CONFLICT DO NOTHING`,
+      [planId, id, kind, start, end, num, den, source, status, createdBy]
+    );
+  }
+}
+
 /** Creates the example plan once. Returns its reference, or null when it cannot be made yet. */
 export async function ensureExamplePlan() {
   const existing = await pool.query('SELECT id FROM cqi_plans WHERE is_example');
@@ -97,6 +133,7 @@ export async function ensureExamplePlan() {
       [existing.rows[0].id, inDays(150)]
     );
     await ensureExamplePdsa(existing.rows[0].id);
+    await ensureExampleResults(existing.rows[0].id);
     return EXAMPLE_REFERENCE;
   }
 
@@ -192,6 +229,7 @@ export async function ensureExamplePlan() {
 
     await c.query('COMMIT');
     await ensureExamplePdsa(planId);
+    await ensureExampleResults(planId);
     return EXAMPLE_REFERENCE;
   } catch (err) {
     await c.query('ROLLBACK');

@@ -1,0 +1,117 @@
+// Results against SMART objectives (requirements section 13). Pure rules, so
+// the unit tests can load them without a database.
+
+export const KINDS = ['baseline', 'monthly', 'endline'];
+export const KIND_LABELS = { baseline: 'Baseline', monthly: 'Monthly result', endline: 'Endline' };
+
+/** Objectives measured as a percentage need a count (for example 28 of 47). */
+export function isPercentUnit(unit) {
+  return /percent|%/i.test(String(unit || ''));
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** '2026-10' → ['2026-10-01', '2026-10-31']. */
+export function monthRange(month) {
+  if (!MONTH.test(String(month || ''))) return null;
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
+}
+
+/** Today as YYYY-MM-DD in the server's local calendar. */
+export function localToday(now = new Date()) {
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+}
+
+/** The value to store: a percentage from the count, or the value entered. */
+export function resultValue(input, unit) {
+  if (isPercentUnit(unit)) {
+    if (input.numerator == null || input.denominator == null || !(input.denominator > 0)) return null;
+    return Math.round((input.numerator / input.denominator) * 10000) / 100;
+  }
+  return input.value == null ? null : input.value;
+}
+
+/**
+ * What is missing or wrong in a result before it can be saved, in plain words.
+ * input: { kind, period_start, period_end, numerator, denominator, value, source_note }
+ */
+export function resultProblems(input, objective, today = localToday()) {
+  const problems = [];
+  const percent = isPercentUnit(objective?.unit);
+  const hasNum = input.numerator != null;
+  const hasDen = input.denominator != null;
+
+  if (!input.period_start || !input.period_end || !DAY.test(input.period_start) || !DAY.test(input.period_end)) {
+    problems.push(input.kind === 'monthly' ? 'Choose the month.' : 'Enter the start and end of the period the numbers cover.');
+  } else {
+    if (input.period_end < input.period_start) problems.push('The end of the period is before its start.');
+    if (input.period_start > today) problems.push('The period has not started yet. Record results for a period that has begun.');
+  }
+
+  if (percent) {
+    if (!hasNum || !hasDen) problems.push('Enter the count, for example 28 of 47.');
+  } else if (input.value == null) {
+    problems.push(`Enter the value${objective?.unit ? ` (${objective.unit})` : ''}.`);
+  }
+  if (hasNum !== hasDen) problems.push('Enter both numbers of the count, or neither.');
+  if (hasDen && !(input.denominator > 0)) problems.push('The second number of the count must be more than 0.');
+  if (hasNum && input.numerator < 0) problems.push('The count cannot be negative.');
+  if (hasNum && hasDen && input.numerator > input.denominator) problems.push('The first number cannot be bigger than the second.');
+
+  if ((input.source_note || '').trim().length < 3) {
+    problems.push('Say where the numbers came from, for example "VL register, October 2026".');
+  }
+  return problems;
+}
+
+/** Which kinds of result the Focal Person may record on a plan in this state. */
+export function recordableKinds(plan) {
+  if (!plan || plan.is_example) return [];
+  if (['draft', 'revision_required'].includes(plan.approval_status)) return ['baseline'];
+  if (plan.approval_status === 'approved') return [...KINDS];
+  return [];
+}
+
+/** Previous calendar month as 'YYYY-MM', the month facilities should have reported. */
+export function lastFullMonth(now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * How far a result has moved from the baseline towards the target, as a
+ * percentage (0 = still at baseline, 100 = target reached). Works for targets
+ * that go up or down. Null when it cannot be worked out.
+ */
+export function towardsTarget(baseline, latest, target) {
+  const b = Number(baseline);
+  const l = Number(latest);
+  const t = Number(target);
+  if (![b, l, t].every(Number.isFinite) || t === b) return null;
+  return Math.round(((l - b) / (t - b)) * 100);
+}
+
+// SQL: the user ($1) is an M&E Officer whose area covers the facility (alias f).
+export const ME_COVERS_SQL = `
+  EXISTS (
+    SELECT 1 FROM user_role_assignments ma JOIN roles mr ON mr.id = ma.role_id
+    JOIN lgas ml ON ml.id = f.lga_id
+    WHERE ma.user_id = $1 AND mr.code = 'me_officer' AND (
+      ma.scope_type = 'national'
+      OR (ma.scope_type = 'state' AND ma.state_id = ml.state_id)
+      OR (ma.scope_type = 'lga' AND ma.lga_id = f.lga_id)
+    )
+  )`;
+
+// SQL: the user ($1) may see verification lists for the facility (alias f):
+// M&E Officers in their area, and the Super Administrator.
+export const VERIFY_LIST_SQL = `(
+  ${ME_COVERS_SQL}
+  OR EXISTS (
+    SELECT 1 FROM user_role_assignments sa JOIN roles sr ON sr.id = sa.role_id
+    WHERE sa.user_id = $1 AND sr.code = 'super_admin' AND sa.scope_type = 'national'
+  )
+)`;

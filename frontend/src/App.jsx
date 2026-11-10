@@ -15,6 +15,7 @@ import {
   MapPinned,
   LayoutTemplate,
   Lightbulb,
+  ShieldCheck,
   UserRoundCheck,
 } from 'lucide-react';
 
@@ -31,6 +32,7 @@ import PlansList from './pages/PlansList';
 import NewPlan from './pages/NewPlan';
 import Templates from './pages/Templates';
 import Recommendations from './pages/Recommendations';
+import Verification from './pages/Verification';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
@@ -436,6 +438,8 @@ export default function App() {
 
   // Recommendations: everyone except GON Administrators, who do not see plans' working detail.
   const canOpenRecommendations = roles.some((assignment) => assignment.roleCode !== 'gon_administrator');
+  // Verification of results: M&E Officers, and the Super Administrator.
+  const canOpenVerification = roles.some((assignment) => assignment.roleCode === 'me_officer' || assignment.roleCode === 'super_admin');
 
   const primaryAssignment = roles[0];
 
@@ -471,6 +475,16 @@ export default function App() {
       label: 'CQI Plans',
       icon: ClipboardList
     },
+    ...(canOpenVerification
+      ? [
+          {
+            id: 'verification',
+            path: '/verification',
+            label: 'Verification',
+            icon: ShieldCheck
+          }
+        ]
+      : []),
     ...(canOpenRecommendations
       ? [
           {
@@ -679,6 +693,17 @@ export default function App() {
               path="/templates"
               element={
                 <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
+              }
+            />
+
+            <Route
+              path="/verification"
+              element={
+                canOpenVerification ? (
+                  <Verification token={session.accessToken} onSessionExpired={handleLogout} />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
               }
             />
 
