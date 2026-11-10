@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, FileUp } from 'lucide-react';
 import { downloadCsv, guessColumns, readTableFile } from '../../lib/sheets.js';
 import { FACILITY_COLUMNS, GRID3_COLUMNS, formatDate, placeKey, ui } from './shared.js';
 
@@ -66,8 +66,32 @@ function ColumnPicker({ fields, headers, cols, setCols, idPrefix }) {
   );
 }
 
+// A clear "Choose a file" button. The browser's own file box loses its button
+// look under the app's styles and reads as plain text, so the real input is
+// hidden behind this label, which still opens it by click or keyboard.
+function FilePicker({ id, accept, onChange, file, hint }) {
+  return (
+    <div>
+      <label htmlFor={id}
+        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border-2 border-[#087f73] bg-[#e6f4f0] px-4 py-2.5 text-sm font-semibold text-[#064b3e] transition hover:bg-[#d9efe9] focus-within:ring-2 focus-within:ring-[#087f73]/40">
+        <FileUp size={18} aria-hidden="true" />
+        {file ? 'Choose a different file' : 'Choose a file'}
+        <input id={id} type="file" accept={accept} onChange={onChange} className="sr-only" />
+      </label>
+      <p className="mt-2 text-sm text-[#2e4a44]">
+        {file ? <>Selected: <span className="font-semibold">{file.name}</span></> : <span className="text-[#4a6660]">{hint}</span>}
+      </p>
+    </div>
+  );
+}
+
+// "Akwa Ibom (AK), switched on, 31 LGAs" or "Lagos (LA), off, no LGAs yet".
+const stateOption = (s) =>
+  `${s.name} (${s.code}), ${s.is_active ? 'switched on' : 'off'}, ${s.lgas ? `${s.lgas} LGA${s.lgas === 1 ? '' : 's'}` : 'no LGAs yet'}`;
+
 function FacilityImport({ api, states, initialStateId, onDone }) {
-  const [stateId, setStateId] = useState(initialStateId || states[0]?.id || '');
+  // Opens on a state that is switched on, since that is where staff are working.
+  const [stateId, setStateId] = useState(initialStateId || states.find((s) => s.is_active)?.id || states[0]?.id || '');
   const [preview, setPreview] = useState(null);
   const f = useTableFile(FACILITY_COLUMNS, () => setPreview(null));
   const { cols, setCols } = f;
@@ -111,15 +135,14 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
           <p className="font-semibold text-[#17322d]">1. State</p>
           <label htmlFor="imp-state" className={ui.label}>Import into
             <select id="imp-state" value={stateId} onChange={(e) => { setStateId(e.target.value); setPreview(null); }} className={ui.field}>
-              {states.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code}){s.lgas ? '' : ', no LGAs yet'}</option>)}
+              {states.map((s) => <option key={s.id} value={s.id}>{stateOption(s)}</option>)}
             </select>
           </label>
         </div>
         <div className="space-y-2 rounded-lg border border-[#cddcd7] p-4">
           <p className="font-semibold text-[#17322d]">2. Spreadsheet</p>
-          <label htmlFor="imp-file" className={ui.label}>Excel (.xlsx) or CSV file
-            <input id="imp-file" type="file" accept=".xlsx,.csv" onChange={f.pick} className="mt-1 block w-full text-sm" />
-          </label>
+          <p className="text-sm text-[#2e4a44]">Excel (.xlsx) or CSV file with LGA and Facility columns.</p>
+          <FilePicker id="imp-file" accept=".xlsx,.csv" onChange={f.pick} file={f.file} hint="No file chosen yet." />
           {f.tables.length > 1 && (
             <label htmlFor="imp-sheet" className={ui.label}>Sheet
               <select id="imp-sheet" value={f.sheet} onChange={(e) => f.setSheet(Number(e.target.value))} className={ui.field}>
@@ -244,9 +267,10 @@ function Grid3Load({ api, states, grid3, onDone }) {
           {grid3?.rows ? `Loaded: ${grid3.rows} GRID3 facilities from ${grid3.file_name}, on ${formatDate(grid3.loaded_at)}.` : 'Not loaded yet.'}
         </p>
       </div>
-      <label htmlFor="g3-file" className={`${ui.label} max-w-md`}>GRID3 file
-        <input id="g3-file" type="file" accept=".csv,.xlsx,.geojson,.json" onChange={f.pick} className="mt-1 block w-full text-sm" />
-      </label>
+      <div className="max-w-md space-y-1">
+        <p className={ui.label}>GRID3 file (CSV, Excel or GeoJSON)</p>
+        <FilePicker id="g3-file" accept=".csv,.xlsx,.geojson,.json" onChange={f.pick} file={f.file} hint="No GRID3 file chosen yet." />
+      </div>
       {f.error && <p role="alert" className="text-sm text-red-700">{f.error}</p>}
       {f.table && (
         <div className="space-y-3 rounded-lg border border-[#cddcd7] p-4">
