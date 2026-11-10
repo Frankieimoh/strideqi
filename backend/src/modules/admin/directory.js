@@ -275,6 +275,8 @@ async function setSuspended(req, res, next, suspend) {
       `UPDATE users SET account_status = $2, is_active = $3, updated_at = now() WHERE id = $1`,
       [user.id, suspend ? 'suspended' : 'approved', !suspend]
     );
+    // A suspended person is signed out everywhere at once.
+    if (suspend) await client.query('UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [user.id]);
     await audit(client, req.user.id, suspend ? 'user_suspended' : 'user_reactivated', 'user', user.id, { reason: p.data.reason });
     if (!suspend) await notify(client, user.id, 'user_reactivated', 'Account reactivated', 'Your account is active again.', '/');
     await client.query('COMMIT');

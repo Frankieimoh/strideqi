@@ -33,6 +33,8 @@ export async function setPassword(client, userId, password, { mustChange = false
     `UPDATE users SET password_hash = $2, must_change_password = $3, password_changed_at = now(), updated_at = now() WHERE id = $1`,
     [userId, hash, mustChange]
   );
+  // A new password ends every sign-in session for the account.
+  await client.query('UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
 }
 
 // A session token is refused when it was issued before the last password change.

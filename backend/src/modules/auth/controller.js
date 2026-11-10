@@ -1,9 +1,18 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { audit, notifyCoordinatorsOf } from '../shared/admin.js';
 import { DUMMY_HASH, PASSWORD_MAX, passwordProblem, setPassword } from '../shared/credentials.js';
 import { pool } from '../../config/db.js';
+import {
+  ACCESS_TOKEN_SECONDS,
+  clearSessionCookie,
+  createSession,
+  hashToken,
+  issueAccessToken,
+  readCookie,
+  sessionProblem,
+  setSessionCookie
+} from './sessions.js';
 
 import {
   loginSchema,
@@ -120,18 +129,72 @@ export async function login(req, res, next) {
 
     const assignments = await getUserAssignments(user.id);
 
-    const token = jwt.sign({}, process.env.JWT_SECRET, {
-      subject: user.id,
-      expiresIn: '15m',
-      algorithm: 'HS256'
-    });
+    // The session key goes into an HttpOnly cookie; the access token is
+    // returned for the page to keep in memory only.
+    const { token: sessionToken, session } = await createSession(pool, user.id, req.headers['user-agent']);
+    setSessionCookie(res, sessionToken, session.expires_at);
 
     return res.json({
-      accessToken: token,
+      accessToken: issueAccessToken(user.id, session.id),
       tokenType: 'Bearer',
-      expiresIn: 900,
+      expiresIn: ACCESS_TOKEN_SECONDS,
       user: publicUser(user, assignments)
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// A new access token from the session cookie. Used when the page opens, and
+// before the current access token runs out.
+export async function refreshSession(req, res, next) {
+  try {
+    const token = readCookie(req);
+    if (!token) return res.status(401).json({ error: 'Not signed in', code: 'no_session' });
+
+    const row = (await pool.query(
+      `SELECT s.id, s.user_id, s.expires_at, s.revoked_at, s.last_used_at, s.created_at,
+              u.full_name, u.email, u.is_active, u.account_status, u.password_changed_at, u.must_change_password
+       FROM user_sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.refresh_token_hash = $1`,
+      [hashToken(token)]
+    )).rows[0];
+
+    const problem = sessionProblem(row, row);
+    if (problem || row.must_change_password) {
+      if (row && !row.revoked_at) await pool.query('UPDATE user_sessions SET revoked_at = now() WHERE id = $1', [row.id]);
+      clearSessionCookie(res);
+      return res.status(401).json({
+        error: problem === 'Password changed' ? 'Your password was changed. Please sign in again.' : 'Your session has ended. Please sign in again.',
+        code: 'session_ended'
+      });
+    }
+
+    await pool.query('UPDATE user_sessions SET last_used_at = now() WHERE id = $1', [row.id]);
+    const assignments = await getUserAssignments(row.user_id);
+    return res.json({
+      accessToken: issueAccessToken(row.user_id, row.id),
+      tokenType: 'Bearer',
+      expiresIn: ACCESS_TOKEN_SECONDS,
+      user: publicUser({ id: row.user_id, full_name: row.full_name, email: row.email, account_status: row.account_status }, assignments)
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sign out: end the session on the server and remove the cookie.
+export async function logout(req, res, next) {
+  try {
+    const token = readCookie(req);
+    if (token) {
+      await pool.query(
+        'UPDATE user_sessions SET revoked_at = now() WHERE refresh_token_hash = $1 AND revoked_at IS NULL',
+        [hashToken(token)]
+      );
+    }
+    clearSessionCookie(res);
+    return res.json({ message: 'Signed out.' });
   } catch (error) {
     next(error);
   }

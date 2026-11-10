@@ -33,6 +33,16 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Your password was changed. Please sign in again.' });
     }
 
+    // Access tokens carry their session (sid): signing out or a revoked
+    // session stops them at once instead of when they run out.
+    if (claims.sid) {
+      const session = await pool.query(
+        'SELECT 1 FROM user_sessions WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()',
+        [claims.sid, claims.sub]
+      );
+      if (!session.rowCount) return res.status(401).json({ error: 'Your session has ended. Please sign in again.' });
+    }
+
     req.user = result.rows[0];
     next();
   } catch (e) {

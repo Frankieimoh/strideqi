@@ -11,8 +11,11 @@ import {
   listRegistrationFacilities,
   registerUser,
   answerClarification,
-  replaceTemporaryPassword
+  replaceTemporaryPassword,
+  refreshSession,
+  logout
 } from './controller.js';
+import { CSRF_HEADER } from './sessions.js';
 
 const router = Router();
 
@@ -28,6 +31,29 @@ router.post(
   }),
   login
 );
+
+// Refresh and sign-out read the session cookie, so they also need the header
+// our own page sends; a request forged by another site cannot carry it.
+function requirePageHeader(req, res, next) {
+  if (req.get(CSRF_HEADER) !== '1') return res.status(403).json({ error: 'Request refused.' });
+  return next();
+}
+
+// NEW ACCESS TOKEN FROM THE SESSION COOKIE
+router.post(
+  '/refresh',
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false
+  }),
+  requirePageHeader,
+  refreshSession
+);
+
+// SIGN OUT
+router.post('/logout', requirePageHeader, logout);
 
 // CORRECT A REGISTRATION RETURNED FOR CLARIFICATION
 router.post(

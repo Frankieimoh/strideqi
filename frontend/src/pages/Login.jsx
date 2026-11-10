@@ -42,6 +42,8 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
     try {
       const response = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
+        // Lets the server set the HttpOnly session cookie.
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json'
         },

@@ -38,7 +38,7 @@ import Reports from './pages/Reports';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
-import { API_BASE } from './lib/api.js';
+import { refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 // Opens one plan by its reference and tab, e.g. /plans/CQI-AK-2026-00006/review.
@@ -118,62 +118,27 @@ export default function App() {
   const [sessionChecking, setSessionChecking] = useState(true);
   const [sessionError, setSessionError] = useState(false);
   const [verificationAttempt, setVerificationAttempt] = useState(0);
+  const [loginNotice, setLoginNotice] = useState('');
 
-  const SESSION_KEY = 'ecews_bridge_cqi_session';
-
+  // The sign-in session lives in an HttpOnly cookie the page cannot read.
+  // The access token is held only here, in memory, and renewed from the
+  // cookie before it runs out. Nothing about the session is kept in browser
+  // storage.
   useEffect(() => {
     let active = true;
 
     async function restoreSession() {
       setSessionError(false);
+      // Older versions kept the token in sessionStorage; remove any copy left behind.
+      try { sessionStorage.removeItem('ecews_bridge_cqi_session'); } catch { /* storage unavailable */ }
 
       try {
-        const stored = sessionStorage.getItem(SESSION_KEY);
-
-        if (!stored) return;
-
-        const savedSession = JSON.parse(stored);
-
-        if (
-          !savedSession?.accessToken ||
-          typeof savedSession.accessToken !== 'string'
-        ) {
-          sessionStorage.removeItem(SESSION_KEY);
-          return;
-        }
-
-        const response = await fetch(`${API_BASE}/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${savedSession.accessToken}`
-          }
-        });
-
-        if (response.status === 401 || response.status === 403) {
-          sessionStorage.removeItem(SESSION_KEY);
-          return;
-        }
-
-        if (!response.ok) {
-          throw new Error('Session verification failed.');
-        }
-
-        const data = await response.json();
-
-        if (!data?.user) {
-          sessionStorage.removeItem(SESSION_KEY);
-          return;
-        }
-
-        if (active) {
-          setSession({
-            ...savedSession,
-            user: data.user
-          });
-        }
+        const data = await sessionCall('/auth/refresh');
+        if (active && data?.accessToken && data?.user) setSession(data);
       } catch (error) {
-        console.error('Session restoration failed:', error);
-
-        if (active) {
+        // 401: not signed in, or the session ended. Anything else: the server could not be reached.
+        if (active && error?.status !== 401 && error?.status !== 403) {
+          console.error('Session restoration failed:', error);
           setSessionError(true);
         }
       } finally {
@@ -187,6 +152,37 @@ export default function App() {
       active = false;
     };
   }, [verificationAttempt]);
+
+  // How a renewed access token is stored: API calls that get 401 use this,
+  // and so does the timer below.
+  useEffect(() => {
+    setRefreshHandler(async () => {
+      try {
+        const data = await sessionCall('/auth/refresh');
+        setSession((current) => (current ? { ...current, ...data } : current));
+        return data.accessToken;
+      } catch {
+        return null;
+      }
+    });
+    return () => setRefreshHandler(null);
+  }, []);
+
+  // Renew the access token a minute before it runs out.
+  const sessionToken = session?.accessToken;
+  const sessionSeconds = session?.expiresIn;
+  useEffect(() => {
+    if (!sessionToken) return undefined;
+    const wait = Math.max(30, (Number(sessionSeconds) || 900) - 60) * 1000;
+    const timer = setTimeout(async () => {
+      const fresh = await refreshAccessToken();
+      if (!fresh) {
+        setLoginNotice('Your session has ended. Please sign in again.');
+        setSession(null);
+      }
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [sessionToken, sessionSeconds]);
   const [authPage, setAuthPage] = useState('login');
   // The current page comes from the web address, so every page can be
   // bookmarked, refreshed and opened from a link (e.g. a notification).
@@ -215,10 +211,11 @@ export default function App() {
   // LOGOUT
   // ============================================
 
-  const [loginNotice, setLoginNotice] = useState('');
 
   const handleLogout = useCallback(() => {
-    sessionStorage.removeItem('ecews_bridge_cqi_session');
+    // End the session on the server and remove the cookie; sign out here
+    // straight away even if the server cannot be reached.
+    sessionCall('/auth/logout').catch(() => {});
     setSession(null);
     setAccountOpen(false);
     setMobileSidebarOpen(false);
@@ -389,10 +386,6 @@ export default function App() {
         notice={loginNotice}
         onLogin={(data) => {
           setLoginNotice('');
-          sessionStorage.setItem(
-            'ecews_bridge_cqi_session',
-            JSON.stringify(data)
-          );
           // Stay on the address the user asked for, so a link opened
           // before signing in still lands on the right page.
           setSession(data);

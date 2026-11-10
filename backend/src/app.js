@@ -20,7 +20,7 @@ import resultsRoutes from './modules/cqi/resultsRoutes.js';
 import completionRoutes from './modules/cqi/completionRoutes.js';
 import reportRoutes from './modules/reports/routes.js';
 import verificationRoutes from './modules/verification/routes.js';
-const app=express();app.disable('x-powered-by');app.use(helmet());app.use(cors({origin:process.env.FRONTEND_ORIGIN||'http://localhost:5173'}));app.use(express.json({limit:'1mb'}));
+const app=express();app.disable('x-powered-by');app.use(helmet());app.use(cors({origin:process.env.FRONTEND_ORIGIN||'http://localhost:5173',credentials:true}));app.use(express.json({limit:'1mb'}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'ECEWS Bridge CQI API'}));
 app.use('/api/admin',directoryRoutes);app.use('/api/admin',adminRegistrationRoutes);app.use('/api/redeployments',redeployRoutes);app.use('/api/me',meRoutes);app.use('/api/locations',locationRoutes);app.use('/api/auth',authRoutes);app.use('/api/users',userRoutes);
 app.use('/api/geography',geographyRoutes);app.use('/api/assignments',assignmentRoutes);app.use('/api/cqi',templateRoutes);app.use('/api/cqi',cqiRoutes);app.use('/api/cqi',approvalRoutes);app.use('/api/cqi',pdsaRoutes);app.use('/api/cqi',resultsRoutes);app.use('/api/cqi',completionRoutes);app.use('/api/verification',verificationRoutes);app.use('/api/reports',reportRoutes);app.use('/api/recommendations',recommendationRoutes);app.use('/api/dashboard',dashboardRoutes);

@@ -35,6 +35,45 @@ function errorMessage(data, status) {
   );
 }
 
+// ------------------------------------------------------------ session
+// The sign-in session lives in an HttpOnly cookie the page cannot read. The
+// short access token is kept in memory only (App state) and renewed from the
+// cookie through /auth/refresh. Requests that get 401 renew once and retry.
+
+const SESSION_HEADERS = { 'X-CQI-Request': '1' };
+
+/** POST to /auth/refresh or /auth/logout with the session cookie. */
+export async function sessionCall(path) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: SESSION_HEADERS
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(errorMessage(data, response.status), response.status, data);
+  return data;
+}
+
+let refreshHandler = null;
+let refreshing = null;
+
+/** App registers how a renewed token is stored; it returns the new token or null. */
+export function setRefreshHandler(handler) {
+  refreshHandler = handler;
+}
+
+/** Renews the access token once, however many requests ask at the same time. */
+export function refreshAccessToken() {
+  if (!refreshHandler) return Promise.resolve(null);
+  if (!refreshing) {
+    refreshing = Promise.resolve()
+      .then(() => refreshHandler())
+      .catch(() => null)
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
 /**
  * Call the backend API.
  *
@@ -45,7 +84,8 @@ function errorMessage(data, status) {
  *   A plain object body is sent as JSON.
  * @returns {Promise<any>} Parsed JSON, text, or null for empty responses.
  */
-export async function apiRequest(path, { token, onUnauthorized, body, headers, ...init } = {}) {
+export async function apiRequest(path, options = {}) {
+  const { token, onUnauthorized, body, headers, retried, ...init } = options;
   const hasBody = body !== undefined && body !== null;
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -59,6 +99,12 @@ export async function apiRequest(path, { token, onUnauthorized, body, headers, .
   });
 
   if (response.status === 401 && token) {
+    // The access token ran out or was refused: renew it from the session
+    // cookie once and try again before giving up.
+    if (!retried) {
+      const fresh = await refreshAccessToken();
+      if (fresh) return apiRequest(path, { ...options, token: fresh, retried: true });
+    }
     onUnauthorized?.();
     throw new ApiError('Your session has expired. Please sign in again.', 401);
   }
