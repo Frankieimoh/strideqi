@@ -230,6 +230,16 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
     }else if(newStatus==='approved'){
       await tellAll(c,team,req.user.id,'cqi.approval.approved',`Plan approved: ${plan.reference_no}`,
         `${plan.title} has final approval. The team can now report progress and results.`,planLink(plan,'overview'));
+      // Now the work can start: tell each other person responsible for activities.
+      const owners=(await c.query(`SELECT a.assigned_to AS user_id,count(*)::int AS n,min(a.title) AS title
+        FROM action_plans a JOIN users u ON u.id=a.assigned_to AND u.is_active
+        WHERE a.plan_id=$1 GROUP BY a.assigned_to`,[plan.id])).rows
+        .filter(o=>!team.some(t=>String(t)===String(o.user_id))&&String(o.user_id)!==String(req.user.id));
+      for(const o of owners){
+        await notify(c,o.user_id,'cqi.action.assigned',`Plan approved: ${plan.reference_no}`,
+          o.n===1?`${plan.title} is approved. You can now report progress on "${o.title}".`
+            :`${plan.title} is approved. You can now report progress on your ${o.n} activities.`,planLink(plan,'progress'));
+      }
     }else{
       const returned=newStatus==='revision_required';
       await tellAll(c,team,req.user.id,returned?'cqi.approval.returned':'cqi.approval.rejected',

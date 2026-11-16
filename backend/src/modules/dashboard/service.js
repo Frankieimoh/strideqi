@@ -1,7 +1,8 @@
 import { RESPONDS_SQL } from '../recommendations/rules.js';
 import { ME_COVERS_SQL } from '../cqi/resultsRules.js';
 import { pool } from '../../config/db.js';
-import { PLAN_VIEW_SQL, GON_REVIEW_SQL, ROLES } from '../shared/permissions.js';
+import { PLAN_VIEW_SQL, GON_SEEN_SQL, GON_STATE_SQL, ROLES } from '../shared/permissions.js';
+import { towardsTarget } from '../cqi/resultsRules.js';
 
 // Queries on plans take six parameters:
 //   $1 user id, $2 state filter, $3 LGA filter, $4 facility filter,
@@ -23,7 +24,7 @@ const VISIBLE_PLANS = `
     JOIN facilities f ON f.id = p.facility_id
     JOIN lgas l ON l.id = f.lga_id
     JOIN states s ON s.id = l.state_id
-    WHERE (${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+    WHERE (${PLAN_VIEW_SQL} OR ${GON_SEEN_SQL})
       AND NOT p.is_example
       AND ${FILTERS}
       AND ($5::date IS NULL OR p.created_at >= $5::date)
@@ -83,7 +84,7 @@ async function facilitiesInScope(params) {
      FROM facilities f
      JOIN lgas l ON l.id = f.lga_id
      JOIN states s ON s.id = l.state_id
-     WHERE ${PLAN_VIEW_SQL} AND ${FILTERS} AND f.is_active
+     WHERE (${PLAN_VIEW_SQL} OR ${GON_STATE_SQL}) AND ${FILTERS} AND f.is_active
      GROUP BY l.state_id, s.name, f.lga_id, l.name`,
     params.slice(0, 4)
   );
@@ -100,7 +101,7 @@ export async function filterOptions(userId) {
        FROM facilities f
        JOIN lgas l ON l.id = f.lga_id
        JOIN states s ON s.id = l.state_id
-       WHERE ${PLAN_VIEW_SQL} AND f.is_active
+       WHERE (${PLAN_VIEW_SQL} OR ${GON_STATE_SQL}) AND f.is_active
        ORDER BY s.name, l.name, f.name`,
       [userId]
     ),
@@ -574,5 +575,94 @@ export async function dashboardSummary(userId, roles, filters = {}) {
     users_by_role: users?.users_by_role ?? null,
     suspended_users: users?.suspended_users ?? null,
     recent_activity: activity
+  };
+}
+
+// The GON Administrator's part of the dashboard (agreed 16 November 2026):
+// plans waiting for their final approval, what they decided, and how the
+// state's approved plans are doing. Same filters as the rest of the
+// dashboard; only plans that reached GON review in the user's state.
+export async function gonOverview(userId, filters = {}) {
+  const [periodStart, periodEnd] = periodOf(filters.year, filters.quarter);
+  const params = [userId, filters.stateId ?? null, filters.lgaId ?? null, filters.facilityId ?? null, periodStart, periodEnd];
+
+  const waiting = (await pool.query(
+    `WITH ${VISIBLE_PLANS}
+     SELECT vp.id, i.started_at,
+            (SELECT max(x.created_at) FROM plan_approval_actions x WHERE x.instance_id = i.id AND x.step_order < i.current_step) AS since,
+            (SELECT (s ->> 'due_days')::int FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
+              WHERE (s ->> 'step_order')::int = i.current_step) AS due_days
+     FROM visible_plans vp
+     JOIN cqi_plan_versions v ON v.plan_id = vp.id
+     JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
+     WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
+                   WHERE (s ->> 'step_order')::int = i.current_step AND s ->> 'role_code' = 'gon_administrator')`,
+    params
+  )).rows;
+  const now = Date.now();
+  const days = waiting.map((w) => Math.floor((now - new Date(w.since || w.started_at).getTime()) / 86400000));
+  const overdue = waiting.filter((w, i) => days[i] >= (w.due_days || 5)).length;
+
+  const decided = (await pool.query(
+    `WITH ${VISIBLE_PLANS}
+     SELECT pa.action, count(DISTINCT vp.id)::int AS plans
+     FROM visible_plans vp
+     JOIN cqi_plan_versions v ON v.plan_id = vp.id
+     JOIN plan_approval_instances i ON i.plan_version_id = v.id
+     JOIN plan_approval_actions pa ON pa.instance_id = i.id AND pa.actor_id = $1
+     GROUP BY pa.action`,
+    params
+  )).rows;
+  const decidedBy = Object.fromEntries(decided.map((d) => [d.action, d.plans]));
+
+  const plans = (await pool.query(
+    `WITH ${VISIBLE_PLANS}, ${ACTION_PROGRESS}
+     SELECT p.id, p.reference_no, p.title, p.implementation_status, vp.facility_name, vp.lga_name,
+            (SELECT max(pa.created_at) FROM cqi_plan_versions v JOIN plan_approval_instances i ON i.plan_version_id = v.id
+               JOIN plan_approval_actions pa ON pa.instance_id = i.id AND pa.action = 'approve'
+              WHERE v.plan_id = p.id) AS approved_at,
+            (SELECT round(avg(coalesce(ap.progress_percent, 0)))::int FROM action_progress ap WHERE ap.plan_id = p.id) AS progress,
+            (SELECT count(*)::int FROM action_plans a WHERE a.plan_id = p.id AND ${OVERDUE}) AS overdue_actions,
+            o.unit, o.target::float8 AS target, o.baseline::float8 AS planned_baseline,
+            b.value::float8 AS baseline, b.status AS baseline_status,
+            r.value::float8 AS latest, r.kind AS latest_kind, r.status AS latest_status
+     FROM visible_plans vp
+     JOIN cqi_plans p ON p.id = vp.id
+     LEFT JOIN LATERAL (
+       SELECT * FROM cqi_objectives o WHERE o.plan_id = p.id ORDER BY o.target_date ASC NULLS LAST, o.id LIMIT 1
+     ) o ON true
+     LEFT JOIN objective_results b ON b.objective_id = o.id AND b.kind = 'baseline'
+     LEFT JOIN LATERAL (
+       SELECT x.value, x.kind, x.status FROM objective_results x
+       WHERE x.objective_id = o.id AND x.kind IN ('monthly', 'endline')
+       ORDER BY CASE x.kind WHEN 'endline' THEN 1 ELSE 0 END DESC, x.period_end DESC LIMIT 1
+     ) r ON true
+     WHERE vp.approval_status = 'approved'
+     ORDER BY CASE WHEN p.implementation_status IN ('completed', 'closed') THEN 1 ELSE 0 END, approved_at DESC NULLS LAST
+     LIMIT 50`,
+    params
+  )).rows.map((row) => {
+    const baseline = row.baseline ?? row.planned_baseline;
+    return {
+      ...row,
+      completed: ['completed', 'closed'].includes(row.implementation_status),
+      baseline,
+      towards_target: row.latest == null ? null : towardsTarget(baseline, row.latest, row.target)
+    };
+  });
+
+  const carrying = plans.filter((p) => !p.completed);
+  return {
+    waiting: waiting.length,
+    waiting_overdue: overdue,
+    oldest_waiting_days: days.length ? Math.max(...days) : null,
+    approved_by_me: decidedBy.approve ?? 0,
+    returned_by_me: decidedBy.request_revision ?? 0,
+    rejected_by_me: decidedBy.reject ?? 0,
+    carrying_out: carrying.length,
+    completed: plans.length - carrying.length,
+    average_progress: carrying.length ? Math.round(carrying.reduce((s, p) => s + (p.progress ?? 0), 0) / carrying.length) : null,
+    with_overdue_activities: carrying.filter((p) => p.overdue_actions > 0).length,
+    plans
   };
 }

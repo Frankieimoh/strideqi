@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit, notify, PAGE_SIZES } from '../shared/admin.js';
-import { GON_REVIEW_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { GON_SEEN_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
 import { approvalLabel, progressStatus, quarterOf } from '../reports/rules.js';
 import {
   COORDINATE_SOURCES, normalizeNhfr, nhfrProblem, toCoordinate, coordinateProblem, farFromState,
@@ -189,10 +189,7 @@ router.get('/facilities', (req, res, next) => withClient(res, next, async (clien
 // worked example. $1 = the viewer, $2 = the facility ids.
 const PLAN_SEEN_SQL = `(
   ${PLAN_VIEW_SQL}
-  OR ${GON_REVIEW_SQL}
-  OR (p.approval_status = 'approved' AND EXISTS (
-    SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
-    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator' AND ga.state_id = l.state_id))
+  OR ${GON_SEEN_SQL}
 )`;
 
 async function currentPlans(client, userId, facilityIds) {

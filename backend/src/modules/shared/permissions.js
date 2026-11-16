@@ -130,6 +130,47 @@ export const PLAN_VIEW_SQL = `
 
 // SQL fragment: the plan is waiting at the GON step and the user is the GON
 // Administrator for the plan's state. Same parameter and alias expectations.
+// SQL: the user ($1) is a GON Administrator of the plan's state (aliases p,
+// l) and the plan has reached GON review at some point: waiting for it now,
+// approved, or returned or not approved by GON. GON Administrators read these
+// plans (agreed 16 November 2026); drafts and plans still at LGA or State
+// review stay hidden from them. GON_REVIEW_SQL below is the narrower "waiting
+// for GON now" queue.
+export const GON_SEEN_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM user_role_assignments ga
+    JOIN roles gr ON gr.id = ga.role_id
+    WHERE ga.user_id = $1
+      AND gr.code = 'gon_administrator'
+      AND ga.scope_type = 'state'
+      AND ga.state_id = l.state_id
+      AND NOT p.is_example
+      AND (
+        p.approval_status = 'approved'
+        OR EXISTS (
+          SELECT 1
+          FROM cqi_plan_versions gv
+          JOIN plan_approval_instances gi ON gi.plan_version_id = gv.id
+          WHERE gv.plan_id = p.id
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(gi.workflow_snapshot -> 'steps') gs
+              WHERE (gs ->> 'step_order')::int = gi.current_step
+                AND gs ->> 'role_code' = 'gon_administrator'
+            )
+        )
+      )
+  )`;
+
+// SQL: the user ($1) is a GON Administrator of the state l.state_id. Used for
+// the facilities a GON Administrator's dashboard counts and filters by.
+export const GON_STATE_SQL = `
+  EXISTS (
+    SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
+    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator'
+      AND ga.scope_type = 'state' AND ga.state_id = l.state_id
+  )`;
+
 export const GON_REVIEW_SQL = `
   EXISTS (
     SELECT 1

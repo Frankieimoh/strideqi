@@ -1,7 +1,7 @@
 import { pool } from '../../config/db.js';
 import {
   ROLES,
-  GON_REVIEW_SQL,
+  GON_SEEN_SQL,
   isSuperAdminAssignment,
   roleCanEditFacilityPlans,
   roleCanViewFacility
@@ -75,7 +75,7 @@ export async function canViewPlan(userId, plan) {
      FROM cqi_plans p
      JOIN facilities f ON f.id = p.facility_id
      JOIN lgas l ON l.id = f.lga_id
-     WHERE p.id = $2 AND ${GON_REVIEW_SQL}`,
+     WHERE p.id = $2 AND ${GON_SEEN_SQL}`,
     [userId, plan.id]
   );
   return r.rowCount > 0;

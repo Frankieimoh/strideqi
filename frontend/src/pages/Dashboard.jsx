@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import MeResults from '../components/dashboard/MeResults.jsx';
 import RecOverview from '../components/dashboard/RecOverview.jsx';
+import GonOverview from '../components/dashboard/GonOverview.jsx';
 import { useApi } from '../lib/api.js';
 import { STAGE_LABELS } from '../lib/planStatus.js';
 import { ProgressTrend } from '../components/dashboard/Charts.jsx';
@@ -504,6 +505,7 @@ export default function Dashboard({
   const isReviewer = roleCodes.some((code) => REVIEWER_ROLES.includes(code));
   const isFocal = roleCodes.includes('facility_focal');
   const isMe = roleCodes.includes('me_officer');
+  const isGon = roleCodes.includes('gon_administrator');
   const isOversight = roleCodes.some((code) => ['super_admin', 'national_admin', 'state_admin'].includes(code));
 
   const stateOptions = options?.states ?? [];
@@ -756,6 +758,10 @@ export default function Dashboard({
               note={kpis.plans ? `${Math.round(((statusCounts.approved ?? 0) / kpis.plans) * 100)}% of all plans; being carried out or completed` : 'No plans yet'}
             />
           </section>
+
+          {isGon && (
+            <GonOverview request={request} stateId={filters.state} lgaId={filters.lga} facilityId={filters.facility} year={filters.year} quarter={filters.quarter} />
+          )}
 
           {isMe && <MeResults request={request} stateId={filters.state} lgaId={filters.lga} />}
 

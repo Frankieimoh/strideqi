@@ -4,7 +4,7 @@ import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit } from '../shared/admin.js';
 import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
-import { GON_REVIEW_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { GON_SEEN_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
 import { VISIBLE_SQL } from '../recommendations/rules.js';
 import { filterOptions, periodOf } from '../dashboard/service.js';
 import { causeCodes } from '../cqi/rootCauses.js';
@@ -36,10 +36,7 @@ const filters = z.object({
 // Administrators see their state's plans at or past GON review.
 const PLAN_REPORT_SQL = `(
   ${PLAN_VIEW_SQL}
-  OR ${GON_REVIEW_SQL}
-  OR (p.approval_status = 'approved' AND EXISTS (
-    SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
-    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator' AND ga.state_id = l.state_id))
+  OR ${GON_SEEN_SQL}
 )`;
 
 const day = (v) => (v ? (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10)) : '');

@@ -9,7 +9,7 @@ import { rolesFor,
   canViewPlan,
   isSuperAdmin
 } from '../shared/scope.js';
-import { PLAN_VIEW_SQL, GON_REVIEW_SQL } from '../shared/permissions.js';
+import { PLAN_VIEW_SQL, GON_SEEN_SQL } from '../shared/permissions.js';
 import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
@@ -149,8 +149,12 @@ function handleActionDatabaseError(err, res) {
 // =====================================================
 
 // Tell a person an activity is now theirs (not when they assign it to themselves).
+// While the plan is being written nobody can report on it yet, so people are
+// told about their activities when the plan gets final approval instead
+// (approvals/routes.js); this notice is only for an approved plan.
 async function tellAssignee(client, action, plan, actorId, previous = null) {
   const to = action.assigned_to;
+  if (plan.approval_status !== 'approved') return;
   if (!to || String(to) === String(actorId) || String(to) === String(previous)) return;
   await notify(client, to, 'cqi.action.assigned', `Activity for you: ${plan.reference_no}`,
     `You are responsible for "${action.title}"${action.due_date ? `, due ${action.due_date}` : ''}.`,
@@ -479,11 +483,11 @@ router.get('/plans', asyncRoute(async (req, res) => {
      WHERE (
          $2::text IS NULL
          AND NOT p.is_example
-         AND (${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+         AND (${PLAN_VIEW_SQL} OR ${GON_SEEN_SQL})
        )
        OR (
          p.reference_no = $2::text
-         AND (p.is_example OR ${PLAN_VIEW_SQL} OR ${GON_REVIEW_SQL})
+         AND (p.is_example OR ${PLAN_VIEW_SQL} OR ${GON_SEEN_SQL})
        )
      ORDER BY p.created_at DESC
      LIMIT 500`,
