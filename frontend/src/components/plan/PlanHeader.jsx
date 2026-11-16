@@ -92,7 +92,10 @@ export default function PlanHeader({ plan, approval, tabs }) {
           >
             {tab.label}
             {tab.count != null && (
-              <span className="ml-1.5 rounded-full bg-[#edf2f0] px-2 py-0.5 text-xs text-[#4d6660]">{tab.count}</span>
+              <span className={`ml-1.5 rounded-full px-2 py-0.5 text-xs ${tab.alert ? 'bg-[#fde3dd] font-bold text-[#a3361f]' : 'bg-[#edf2f0] text-[#4d6660]'}`}>
+                {tab.count}
+                {tab.countLabel && <span className="sr-only"> {tab.countLabel}</span>}
+              </span>
             )}
           </NavLink>
         ))}

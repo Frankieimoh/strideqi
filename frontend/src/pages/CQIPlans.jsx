@@ -10,6 +10,7 @@ import ObjectivesTab from '../components/plan/ObjectivesTab.jsx';
 import ProgressTab from '../components/plan/ProgressTab.jsx';
 import ResultsTab from '../components/plan/ResultsTab.jsx';
 import CompletionPanel from '../components/plan/CompletionPanel.jsx';
+import PlanRecommendations from '../components/plan/PlanRecommendations.jsx';
 import PrintPlanButton from '../components/plan/PrintPlanButton.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
 import { usePlanPdsa } from '../lib/pdsa.js';
@@ -71,6 +72,9 @@ export default function CQIPlans({
   const [causesLoading, setCausesLoading] = useState(false);
   const [causesError, setCausesError] = useState('');
   const [causesReload, setCausesReload] = useState(0);
+  // Recommendations about this plan, shown on its Overview tab.
+  const [recs, setRecs] = useState({ planId: null, data: null });
+  const [recsReload, setRecsReload] = useState(0);
   const [examplePath, setExamplePath] = useState(null);
 
   const [error, setError] = useState('');
@@ -167,8 +171,10 @@ export default function CQIPlans({
   const lastReturn = selectedPlan?.approval_status === 'revision_required'
     ? [...(approval?.timeline || [])].reverse().find((event) => event.type === 'request_revision')
     : null;
+  const planRecs = recs.planId === selectedPlan?.id ? recs.data : null;
+  const waitingRecs = (planRecs?.recommendations || []).filter((r) => r.can_acknowledge).length;
   const planTabs = [
-    { path: `${planBase}/overview`, label: 'Overview' },
+    { path: `${planBase}/overview`, label: 'Overview', count: waitingRecs || null, alert: waitingRecs > 0, countLabel: 'waiting for your reply' },
     { path: `${planBase}/causes`, label: 'Root Causes', count: causes.length ? `${priorityCauses} priority` : null },
     { path: `${planBase}/objectives`, label: 'SMART Objectives', count: savedObjectives.length },
     { path: `${planBase}/actions`, label: 'Action Plans', count: actions.length },
@@ -187,6 +193,15 @@ export default function CQIPlans({
       .finally(() => { if (active) setObjectivesLoading(false); });
     return () => { active = false; };
   }, [selectedPlan?.id, api, objectivesReload]);
+
+  useEffect(() => {
+    if (!selectedPlan?.id) return;
+    let active = true;
+    api(`/recommendations/plan/${selectedPlan.id}`)
+      .then((data) => { if (active) setRecs({ planId: selectedPlan.id, data }); })
+      .catch(() => { if (active) setRecs({ planId: selectedPlan.id, data: null }); });
+    return () => { active = false; };
+  }, [selectedPlan?.id, api, recsReload]);
 
   useEffect(() => {
     if (!selectedPlan?.id) return;
@@ -338,6 +353,10 @@ export default function CQIPlans({
 
       {selectedPlan && tab === 'overview' && !selectedPlan.is_example && roles.some((a) => (a.roleCode ?? a.code ?? a.role_code) !== 'facility_team_member') && (
         <PrintPlanButton api={api} plan={selectedPlan} />
+      )}
+
+      {selectedPlan && tab === 'overview' && (
+        <PlanRecommendations api={api} plan={selectedPlan} data={planRecs} onChanged={() => setRecsReload((k) => k + 1)} />
       )}
 
       {selectedPlan && tab === 'overview' && (

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { asyncRoute, rolesFor } from '../shared/scope.js';
+import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
 import { notify } from '../shared/admin.js';
 import {
   AUTHOR_ROLES,
@@ -176,6 +176,43 @@ router.get('/', asyncRoute(async (req, res) => {
 
   const roles = await rolesFor(req.user.id);
   return res.json(rows.map((row) => present(row, req.user.id, roles)));
+}));
+
+// Everything the plan's Overview tab shows (agreed 16 November 2026): the
+// recommendations made about this plan, the one it was started from, how many
+// are still open for its facility as a whole, and whether the viewer may make
+// one about the plan. Only recommendations the viewer may see are counted.
+router.get('/plan/:planId', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.planId).success) return res.sendStatus(400);
+  const plan = (await pool.query(
+    `SELECT p.*, f.lga_id, l.state_id FROM cqi_plans p
+     JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id WHERE p.id = $1`,
+    [req.params.planId]
+  )).rows[0];
+  if (!plan) return res.sendStatus(404);
+  if (!await canViewPlan(req.user.id, plan)) return res.sendStatus(403);
+  const roles = await rolesFor(req.user.id);
+  if (plan.is_example) return res.json({ recommendations: [], started_from: null, facility_active: 0, can_recommend: false });
+
+  const order = `ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'acknowledged' THEN 1 WHEN 'addressed' THEN 2 ELSE 3 END, r.created_at DESC`;
+  const forPlan = (await pool.query(`${SELECT} WHERE r.plan_id = $2 AND ${VISIBLE_SQL} ${order}`, [req.user.id, plan.id])).rows;
+  const startedFrom = plan.recommendation_id
+    ? (await pool.query(`${SELECT} WHERE r.id = $2 AND ${VISIBLE_SQL}`, [req.user.id, plan.recommendation_id])).rows[0] || null
+    : null;
+  const facilityActive = (await pool.query(
+    `SELECT count(*)::int AS n FROM recommendations r
+     WHERE r.target_type = 'facility' AND r.facility_id = $2 AND r.status IN ('open', 'acknowledged')
+       AND r.id IS DISTINCT FROM $3 AND ${VISIBLE_SQL}`,
+    [req.user.id, plan.facility_id, plan.recommendation_id]
+  )).rows[0].n;
+  const target = { target_type: 'plan', state_id: plan.state_id, lga_id: plan.lga_id };
+  return res.json({
+    recommendations: forPlan.map((row) => present(row, req.user.id, roles)),
+    started_from: startedFrom ? present(startedFrom, req.user.id, roles) : null,
+    facility_active: facilityActive,
+    facility_id: plan.facility_id,
+    can_recommend: roles.some((role) => roleCanRecommend(role, target))
+  });
 }));
 
 // Counts for the dashboard and the sidebar.
