@@ -19,8 +19,30 @@ const label = 'block text-sm font-semibold text-[#2e4a44]';
 const primaryButton = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
 const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
+const isPercent = (unit) => /percent|%/i.test(String(unit || ''));
+const num = (value) => (value === '' || value == null ? null : Number(value));
+const text = (value) => (value == null ? '' : String(Number(value)));
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** The percentage worked out from a count, rounded as the server rounds it. */
+function percentFrom(count, total) {
+  const n = num(count);
+  const d = num(total);
+  if (n == null || d == null || !(d > 0) || n < 0 || n > d) return null;
+  return Math.round((n / d) * 10000) / 100;
+}
+
 const toForm = (item) => ({
   statement: item?.statement || '',
+  bl_start: item?.baseline_record?.period_start || '',
+  bl_end: item?.baseline_record?.period_end || '',
+  bl_count: text(item?.baseline_record?.numerator),
+  bl_total: text(item?.baseline_record?.denominator),
+  bl_source: item?.baseline_record?.source_note || '',
+  bl_note: item?.baseline_record?.note || '',
   baseline: item?.baseline == null ? '' : String(Number(item.baseline)),
   target: item?.target == null ? '' : String(Number(item.target)),
   unit: item?.unit === '%' ? 'Percent' : item?.unit || 'Percent',
@@ -29,9 +51,17 @@ const toForm = (item) => ({
   relevance_rationale: item?.relevance_rationale || ''
 });
 
+/** The baseline the objective will carry: worked out from the count for a percentage. */
+const baselineOf = (form) => (isPercent(form.unit) ? percentFrom(form.bl_count, form.bl_total) : num(form.baseline));
+
+const hasBaselineEntry = (form) =>
+  [form.bl_start, form.bl_end, form.bl_count, form.bl_total, form.bl_source].some((v) => String(v).trim() !== '')
+  || (!isPercent(form.unit) && form.baseline !== '');
+
+// Only the objective fields: this is also what the AI check receives.
 const toPayload = (form) => ({
   statement: form.statement.trim(),
-  baseline: form.baseline === '' ? null : Number(form.baseline),
+  baseline: baselineOf(form),
   target: form.target === '' ? null : Number(form.target),
   unit: form.unit.trim() || null,
   target_date: form.target_date || null,
@@ -162,21 +192,110 @@ function AiPanel({ enabled, result, busy, error, onAsk, onUse, disabled }) {
   );
 }
 
+const BASELINE_STATUS = {
+  submitted: { text: 'Waiting for an M&E Officer to verify it.', className: 'bg-[#f2f7fd] text-[#1d4f91]' },
+  verified: { text: 'Verified by M&E. It can no longer be changed.', className: 'bg-[#e6f4f0] text-[#064b3e]' },
+  returned: { text: 'Returned by M&E. Correct it below and save; it goes back to them.', className: 'bg-[#fff4e5] text-[#7a4206]' }
+};
+
+/** The baseline: the starting number, the period and count it came from, and the source. */
+function BaselineFields({ form, set, record, legacy }) {
+  const percent = isPercent(form.unit);
+  const locked = record?.status === 'verified';
+  const worked = percentFrom(form.bl_count, form.bl_total);
+  const status = record && BASELINE_STATUS[record.status];
+  const max = today();
+  return (
+    <fieldset className="space-y-3 rounded-lg border border-[#cddcd7] bg-[#f9fbfa] p-4">
+      <legend className="px-1 text-sm font-semibold text-[#2e4a44]">Baseline: where the starting number came from</legend>
+      <p className="text-xs text-[#4a6660]">
+        A period that has already happened, before the improvement work starts. Numbers only. Do not type client names,
+        hospital numbers or other client details.
+      </p>
+      {status && (
+        <p role="status" className={`rounded-md px-3 py-2 text-xs font-semibold ${status.className}`}>
+          {status.text}
+          {record.status === 'returned' && record.review_comment && <span className="block font-normal">M&E said: {record.review_comment}</span>}
+        </p>
+      )}
+      {legacy != null && !record && (
+        <p className="rounded-md bg-[#fff4e5] px-3 py-2 text-xs text-[#7a4206]">
+          This objective was saved with a baseline of {legacy}. Enter the period and numbers it came from.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <label className={label}>Period from
+          <input type="date" max={max} disabled={locked} value={form.bl_start} onChange={set('bl_start')} className={`${field} w-44`} />
+        </label>
+        <label className={label}>to
+          <input type="date" max={max} disabled={locked} value={form.bl_end} onChange={set('bl_end')} className={`${field} w-44`} />
+        </label>
+      </div>
+      {percent ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className={label}>Count
+            <input type="number" min="0" inputMode="numeric" disabled={locked} value={form.bl_count} onChange={set('bl_count')} className={`${field} w-32`} />
+          </label>
+          <span className="pb-2 text-sm text-[#4a6660]">of</span>
+          <label className={label}>Total
+            <input type="number" min="1" inputMode="numeric" disabled={locked} value={form.bl_total} onChange={set('bl_total')} className={`${field} w-32`} />
+          </label>
+          <p aria-live="polite" className="rounded-lg bg-[#e3f2ed] px-3 py-2 text-sm font-semibold text-[#06695f]">
+            {worked == null ? 'Baseline: enter both numbers' : `Baseline = ${worked}%`}
+          </p>
+        </div>
+      ) : (
+        <label className={label}>Baseline value ({form.unit.toLowerCase()})
+          <input type="number" step="any" disabled={locked} value={form.baseline} onChange={set('baseline')} className={`${field} w-40`} />
+        </label>
+      )}
+      {percent && <p className="text-xs text-[#4a6660]">For example, 124 clients had a sample taken out of 200 who were due.</p>}
+      <label className={label}>Where did the numbers come from?
+        <input maxLength={300} disabled={locked} value={form.bl_source} onChange={set('bl_source')} className={field}
+          placeholder="For example: VL register, July to September 2026" />
+      </label>
+      <label className={label}>Note <span className="font-normal text-[#4a6660]">(optional)</span>
+        <input maxLength={1000} disabled={locked} value={form.bl_note} onChange={set('bl_note')} className={field} />
+      </label>
+    </fieldset>
+  );
+}
+
 function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
   const [form, setForm] = useState(() => toForm(item));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ai, setAi] = useState({ result: null, busy: false, error: '' });
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  const record = item?.baseline_record || null;
+  const baseline = baselineOf(form);
+  // What the coach and the SMART check read: the baseline worked out from the count.
+  const checked = { ...form, baseline: baseline == null ? '' : String(baseline) };
+  const legacy = !record && item?.baseline != null ? formatValue(item.baseline, item.unit) : null;
 
   async function save(event) {
     event.preventDefault();
+    if (form.bl_end && form.bl_end > today()) {
+      setError('A baseline describes what already happened, so its period must end on or before today.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       const data = await api(item ? `/cqi/objectives/${item.id}` : `/cqi/plans/${plan.id}/objectives`, {
         method: item ? 'PUT' : 'POST',
-        body: JSON.stringify(toPayload(form))
+        body: JSON.stringify({
+          ...toPayload(form),
+          baseline_record: record?.status !== 'verified' && hasBaselineEntry(form) ? {
+            period_start: form.bl_start || null,
+            period_end: form.bl_end || null,
+            numerator: isPercent(form.unit) ? num(form.bl_count) : null,
+            denominator: isPercent(form.unit) ? num(form.bl_total) : null,
+            value: isPercent(form.unit) ? null : num(form.baseline),
+            source_note: form.bl_source.trim(),
+            note: form.bl_note.trim() || null
+          } : null
+        })
       });
       onSaved({ ...data.objective, smart_review: data.smart_review }, Boolean(item));
     } catch (err) {
@@ -196,7 +315,7 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
   }
 
   return (
-    <form onSubmit={save} aria-label={item ? 'Edit objective' : 'New objective'} className="rounded-xl border-2 border-[#087f73] bg-white p-5">
+    <form noValidate onSubmit={save} aria-label={item ? 'Edit objective' : 'New objective'} className="rounded-xl border-2 border-[#087f73] bg-white p-5">
       <h4 className="font-semibold text-[#17322d]">{item ? 'Edit objective' : 'New objective'}</h4>
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
@@ -206,9 +325,11 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
               placeholder="Increase ART appointment adherence among adults from 71% to 90% by 31 December 2026." />
           </label>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <label className={label}>Baseline
-              <input type="number" step="any" value={form.baseline} onChange={set('baseline')} className={field} />
-            </label>
+            <div className={label}>Baseline
+              <p className="mt-1 rounded-lg border border-dashed border-[#b4c9c3] bg-[#f7faf9] px-3 py-2 text-sm font-normal text-[#17322d]">
+                {baseline == null ? <span className="text-[#4a6660]">Filled in below</span> : formatValue(baseline, form.unit)}
+              </p>
+            </div>
             <label className={label}>Target
               <input type="number" step="any" value={form.target} onChange={set('target')} className={field} />
             </label>
@@ -221,6 +342,7 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
               <input type="date" value={form.target_date} onChange={set('target_date')} className={field} />
             </label>
           </div>
+          <BaselineFields form={form} set={set} record={record} legacy={legacy} />
           <label className={label}>
             Why it is achievable
             <span className="block text-xs font-normal text-[#4a6660]">Resources, staff or past results that make this target realistic.</span>
@@ -240,7 +362,7 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
           </div>
         </div>
         <div className="space-y-4">
-          <CoachPanel form={form} planTitle={plan.title} onUse={(statement) => setForm((prev) => ({ ...prev, statement }))} />
+          <CoachPanel form={checked} planTitle={plan.title} onUse={(statement) => setForm((prev) => ({ ...prev, statement }))} />
           <AiPanel
             enabled={aiEnabled}
             {...ai}
@@ -267,6 +389,18 @@ function CoachSummary({ item, planTitle }) {
         {notes.map((note) => <CoachNote key={note.text} note={note} />)}
       </ul>
     </details>
+  );
+}
+
+const NOTE_STATUS = { submitted: 'waiting for M&E', verified: 'verified by M&E', returned: 'returned by M&E' };
+
+function BaselineNote({ record }) {
+  if (!record) return <span className="font-semibold text-[#8a4b08]">Baseline numbers not entered yet</span>;
+  const count = record.denominator != null ? `${Number(record.numerator)} of ${Number(record.denominator)}, ` : '';
+  return (
+    <span className="text-[#4d6660]">
+      Baseline from {count}{formatLongDate(record.period_start)} to {formatLongDate(record.period_end)} ({record.source_note}), {NOTE_STATUS[record.status] || record.status}
+    </span>
   );
 }
 
@@ -329,6 +463,7 @@ function ObjectiveCard({ api, item, index, activityCount, actionsPath, canEdit, 
           <span className="text-[#4a6660]">Target</span> <b>{target ?? 'not set'}</b>
         </span>
         <span><span className="text-[#4a6660]">By</span> <b>{date ?? 'no date'}</b></span>
+        <BaselineNote record={item.baseline_record} />
         {activityCount
           ? <span className="text-[#4d6660]">{activityCount} {activityCount === 1 ? 'activity' : 'activities'}</span>
           : <Link to={actionsPath} className="font-semibold text-[#8a4b08] hover:underline">No activity yet</Link>}

@@ -36,17 +36,17 @@ test('an objective without recorded baseline numbers is named', () => {
   const second = { ...goodObjective, id: 'o2', has_baseline: false };
   const result = planChecklist(plan, [goodObjective, second], [goodAction, { ...goodAction, id: 'a2', objective_id: 'o2' }], causes);
   assert.deepEqual(result.checks.find((c) => c.key === 'baselines_recorded').issues, [
-    'Objective 2: record the baseline numbers on the Results tab'
+    'Objective 2: enter the baseline count and where it came from on the SMART Objectives tab'
   ]);
   assert.equal(result.ready, false);
 });
 
-test('empty plan fails the problem, gap source, cause and objective checks', () => {
+test('empty plan passes no check: nothing to check is not a pass', () => {
   const result = planChecklist({ description: '' }, [], [], []);
   assert.equal(result.ready, false);
-  const failed = result.checks.filter((c) => !c.ok).map((c) => c.key);
-  assert.deepEqual(failed, ['problem_statement', 'gap_source', 'has_priority_cause', 'has_objective']);
-  assert.equal(result.checks.find((c) => c.key === 'objectives_smart').ok, true);
+  assert.equal(result.passed, 0);
+  assert.deepEqual(result.checks.find((c) => c.key === 'objectives_smart').issues, ['Add a SMART objective first']);
+  assert.deepEqual(result.checks.find((c) => c.key === 'activities_complete').issues, ['Add an activity first']);
   assert.deepEqual(result.checks.find((c) => c.key === 'has_priority_cause').issues, ['List the root causes on the Root Causes tab']);
 });
 
@@ -146,4 +146,12 @@ test('compareVersions does not report cause links against a version from before 
     'Root cause added under Processes and methods: "Unsuppressed clients are not line-listed" (priority).',
     'Root cause added under Clients and community: "Pill burden".'
   ]);
+});
+
+test('a new plan with only its problem statement and gap source passes 2 of 9', () => {
+  const result = planChecklist(plan, [], [], []);
+  assert.equal(result.passed, 2);
+  assert.deepEqual(result.checks.filter((c) => c.ok).map((c) => c.key), ['problem_statement', 'gap_source']);
+  assert.deepEqual(result.checks.find((c) => c.key === 'causes_have_activities').issues,
+    ['Mark the priority root causes first, then link an activity to each']);
 });

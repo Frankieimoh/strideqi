@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CheckCircle2, CircleDashed, RotateCcw, ShieldCheck } from 'lucide-react';
 import {
   KIND_LABEL,
@@ -262,17 +263,64 @@ function ReviewControls({ api, result, onDone }) {
   );
 }
 
-export { ReviewControls };
+/** M&E undoes a verification made by mistake; the result waits for verification again. */
+function UndoVerification({ api, result, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function undo() {
+    if (reason.trim().length < 10) {
+      setError('Say why the verification is being undone (at least 10 characters).');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api(`/cqi/results/${result.id}/unverify`, { method: 'POST', body: { reason: reason.trim() } });
+      onDone(r.message);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className={`${smallButton} mt-2 inline-flex items-center gap-1`}>
+        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" /> Undo verification
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      <label htmlFor={`undo-${result.id}`} className="block text-xs font-semibold text-[#2e4a44]">Why are you undoing the verification?</label>
+      <textarea id={`undo-${result.id}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} className={field}
+        placeholder="For example: I verified the wrong month" />
+      <p className="text-xs text-[#4a6660]">The result goes back to waiting for verification, and the Focal Person is told why.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={undo} className="rounded-md bg-[#a33a28] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60">
+          {busy ? 'Undoing…' : 'Undo verification'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => { setOpen(false); setError(''); }} className={smallButton}>Cancel</button>
+      </div>
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+export { ReviewControls, UndoVerification };
 
 // ------------------------------------------------------------- objective
 
-function ObjectiveResults({ api, objective, index, kinds, canVerify, planApproved, isExample, today, onChanged }) {
+function ObjectiveResults({ api, objective, index, kinds, canVerify, planApproved, planCompleted, isExample, today, objectivesPath, onChanged }) {
   const [editing, setEditing] = useState(null); // { kind, result }
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState('');
   const baseline = objective.results.find((r) => r.kind === 'baseline');
   const endline = objective.results.find((r) => r.kind === 'endline');
   const canRecord = (kind) => kinds.includes(kind);
+  // While the plan is being written, the baseline is entered with its objective.
+  const baselineOnObjective = canRecord('baseline') && !planApproved;
   const differs = planApproved && baseline && objective.baseline != null && Math.abs(Number(baseline.value) - Number(objective.baseline)) >= 0.5;
 
   const done = (text) => {
@@ -307,9 +355,9 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
       {!baseline && (
         <p className="rounded-lg border border-[#f1d6a4] bg-[#fff8ec] p-3 text-sm text-[#6b3a06]">
           No baseline numbers yet.{' '}
-          {canRecord('baseline')
-            ? planApproved ? 'Record them so progress can be measured.' : 'Record them before you submit the plan.'
-            : 'The Facility Focal Person records them.'}
+          {baselineOnObjective
+            ? <>Enter them with the objective on the <Link to={objectivesPath} className="font-semibold underline">SMART Objectives tab</Link> before you submit the plan.</>
+            : canRecord('baseline') ? 'Record them so progress can be measured.' : 'The Facility Focal Person records them.'}
         </p>
       )}
       {differs && (
@@ -334,7 +382,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
             </thead>
             <tbody>
               {objective.results.map((r) => {
-                const mine = canRecord(r.kind) && r.status !== 'verified';
+                const mine = canRecord(r.kind) && r.status !== 'verified' && !(r.kind === 'baseline' && baselineOnObjective);
                 return (
                   <tr key={r.id} className="border-t border-[#eaf0ee] align-top">
                     <td className="px-3 py-2.5">
@@ -352,6 +400,12 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
                       {r.status === 'verified' && r.reviewed_by_name && <span className="mt-1 block text-xs text-[#4a6660]">by {r.reviewed_by_name}</span>}
                       {r.review_comment && <span className={`mt-1 block text-xs ${r.status === 'returned' ? 'text-[#8f2b1c]' : 'text-[#4a6660]'}`}>“{r.review_comment}”</span>}
                       {canVerify && r.status === 'submitted' && <ReviewControls api={api} result={r} onDone={done} />}
+                      {canVerify && r.status === 'verified' && !planCompleted && <UndoVerification api={api} result={r} onDone={done} />}
+                      {r.kind === 'baseline' && baselineOnObjective && r.status !== 'verified' && (
+                        <Link to={objectivesPath} className="mt-2 block text-xs font-semibold text-[#087f73] underline">
+                          {r.status === 'returned' ? 'Correct it on the SMART Objectives tab' : 'Change it on the SMART Objectives tab'}
+                        </Link>
+                      )}
                       {mine && (
                         <div className="mt-2 flex flex-wrap gap-2">
                           <button type="button" onClick={() => { setMessage(''); setEditing({ kind: r.kind, result: r }); }} className={smallButton}>
@@ -384,7 +438,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
         />
       ) : (
         <div className="flex flex-wrap gap-2">
-          {canRecord('baseline') && !baseline && (
+          {canRecord('baseline') && !baselineOnObjective && !baseline && (
             <button type="button" onClick={() => { setMessage(''); setEditing({ kind: 'baseline' }); }} className={primaryButton}>Record the baseline</button>
           )}
           {canRecord('monthly') && (
@@ -422,7 +476,7 @@ export default function ResultsTab({ api, plan, onChanged }) {
       <div>
         <h3 id="results-title" className="text-xl font-semibold text-[#17322d]">Results</h3>
         <p className="mt-1 max-w-4xl text-sm text-[#4d6660]">
-          Each SMART objective is measured with numbers. Record the <strong>baseline</strong> before the plan is submitted, a
+          Each SMART objective is measured with numbers. The <strong>baseline</strong> is entered with the objective before the plan is submitted, a
           <strong> monthly result</strong> once it is approved, and the <strong>endline</strong> at the end. Say where every number
           came from. An M&E Officer checks each one against the facility's records and verifies it or returns it with a comment.
         </p>
@@ -453,8 +507,10 @@ export default function ResultsTab({ api, plan, onChanged }) {
           kinds={body.recordable_kinds}
           canVerify={body.can_verify}
           planApproved={approved}
+          planCompleted={['completed', 'closed'].includes(plan.implementation_status)}
           isExample={Boolean(plan.is_example)}
           today={body.today}
+          objectivesPath={`/plans/${encodeURIComponent(plan.reference_no)}/objectives`}
           onChanged={() => { setReload((k) => k + 1); onChanged?.(); }}
         />
       ))}

@@ -40,11 +40,11 @@ const scenarios = [
     expected: 403
   },
   {
-    name: 'Team Member cannot change activity status',
+    name: 'a status sent with a Team Member report is ignored, never applied',
     role: 'facility_team_member',
     assignedTo: ids.user,
     status: 'completed',
-    expected: 403
+    expected: 201
   },
   {
     name: 'Facility Focal can submit progress',
@@ -53,7 +53,7 @@ const scenarios = [
     expected: 201
   },
   {
-    name: 'Facility Focal can update activity status',
+    name: 'a status sent with a Focal report is ignored; 50% leaves an in-progress activity as it is',
     role: 'facility_focal',
     assignedTo: ids.other,
     status: 'completed',
@@ -193,6 +193,14 @@ for (const scenario of scenarios) {
           };
         }
 
+        // Progress already accepted, and a waiting report from this person: none.
+        if (sql.includes("validation_status IN ('validated', 'self_reported')")) {
+          return { rowCount: 0, rows: [] };
+        }
+        if (sql.includes("validation_status = 'pending'") && sql.includes('SELECT 1 FROM action_updates')) {
+          return { rowCount: 0, rows: [] };
+        }
+
         // Notifications to the Focal Person when a team member reports.
         if (sql.includes("r.code = 'facility_focal'")) {
           return { rowCount: 0, rows: [] };
@@ -270,8 +278,8 @@ for (const scenario of scenarios) {
 
         assert.equal(committed, scenario.expected === 201);
         assert.equal(inserted, scenario.expected === 201);
-        assert.equal(changedStatus, scenario.expected === 201 &&
-          Boolean(scenario.status));
+        // A report never sets a status it was sent; 50% on an in-progress activity changes nothing.
+        assert.equal(changedStatus, false);
 
         const progressInsert = queries.find(({ sql }) =>
           sql.includes('INSERT INTO action_updates')

@@ -113,6 +113,13 @@ router.get('/plans/:id/completion', asyncRoute(async (req, res) => {
     completed_at: plan.completed_at,
     completed_by_name: completedBy,
     closing_note: plan.closing_note,
+    // After a reopen: the earlier note's date and why the plan was reopened.
+    reopened: plan.reopened_at ? {
+      at: plan.reopened_at,
+      by_name: plan.reopened_by ? (await pool.query('SELECT full_name FROM users WHERE id = $1', [plan.reopened_by])).rows[0]?.full_name || null : null,
+      reason: plan.reopen_reason,
+      previous_completed_at: plan.previous_completed_at
+    } : null,
     checks,
     ready,
     can_complete: focal && !completed && plan.approval_status === 'approved',
@@ -140,17 +147,29 @@ router.post('/plans/:id/complete', asyncRoute(async (req, res) => {
       await c.query('ROLLBACK');
       return res.status(409).json({ error: 'This plan is not ready to complete. Fix the items listed first.', checks });
     }
+    // A new closing note replaces the earlier one, and the reopen details go with it.
     await c.query(
       `UPDATE cqi_plans SET implementation_status = 'completed', completed_at = now(), completed_by = $2,
-              closing_note = $3, updated_at = now() WHERE id = $1`,
+              closing_note = $3, reopened_at = NULL, reopened_by = NULL, reopen_reason = NULL,
+              previous_completed_at = NULL, updated_at = now() WHERE id = $1`,
       [plan.id, req.user.id, body.data.closing_note]
     );
     await audit(c, req.user.id, 'cqi.plan.completed', 'cqi_plan', plan.id, { reference_no: plan.reference_no });
 
+    // Everyone who reviewed, worked on or checked the plan hears it is done:
+    // the LGA Supervisor, State CQI Coordinator and GON Administrator of the
+    // plan's area, the team members with activities in it, and the M&E
+    // Officers who verified its results. Not the Focal Person who completed it.
     const recipients = (await c.query(
-      `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
-       WHERE (r.code = 'lga_supervisor' AND a.lga_id = $1) OR (r.code = 'state_coordinator' AND a.state_id = $2)`,
-      [plan.lga_id, plan.state_id]
+      `SELECT DISTINCT x.user_id FROM (
+         SELECT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+          WHERE (r.code = 'lga_supervisor' AND a.lga_id = $1)
+             OR (r.code IN ('state_coordinator', 'gon_administrator') AND a.state_id = $2)
+         UNION SELECT assigned_to FROM action_plans WHERE plan_id = $3 AND assigned_to IS NOT NULL
+         UNION SELECT reviewed_by FROM objective_results WHERE plan_id = $3 AND status = 'verified' AND reviewed_by IS NOT NULL
+       ) x JOIN users u ON u.id = x.user_id AND u.is_active = true
+       WHERE x.user_id <> $4`,
+      [plan.lga_id, plan.state_id, plan.id, req.user.id]
     )).rows;
     for (const r of recipients) {
       await notify(c, r.user_id, 'cqi.plan.completed', `Plan completed: ${plan.reference_no}`,
@@ -178,13 +197,15 @@ router.post('/plans/:id/reopen', asyncRoute(async (req, res) => {
     if (!plan) { await c.query('ROLLBACK'); return res.sendStatus(404); }
     if (plan.is_example || !await canReopen(req.user.id, plan)) {
       await c.query('ROLLBACK');
-      return res.status(403).json({ error: 'Only the State CQI Coordinator of this state can reopen a plan.' });
+      return res.status(403).json({ error: 'Only the State CQI Coordinator of this state or the Super Administrator can reopen a plan.' });
     }
     if (!isCompleted(plan)) { await c.query('ROLLBACK'); return res.status(409).json({ error: 'This plan is not completed.' }); }
     await c.query(
-      `UPDATE cqi_plans SET implementation_status = 'in_progress', completed_at = NULL, completed_by = NULL, updated_at = now()
+      `UPDATE cqi_plans SET implementation_status = 'in_progress', previous_completed_at = completed_at,
+              completed_at = NULL, completed_by = NULL, reopened_at = now(), reopened_by = $2, reopen_reason = $3,
+              updated_at = now()
        WHERE id = $1`,
-      [plan.id]
+      [plan.id, req.user.id, body.data.reason]
     );
     await audit(c, req.user.id, 'cqi.plan.reopened', 'cqi_plan', plan.id,
       { reference_no: plan.reference_no, reason: body.data.reason });
@@ -195,7 +216,7 @@ router.post('/plans/:id/reopen', asyncRoute(async (req, res) => {
     )).rows;
     for (const f of focals) {
       await notify(c, f.user_id, 'cqi.plan.reopened', `Plan reopened: ${plan.reference_no}`,
-        `The State CQI Coordinator reopened the plan: ${body.data.reason}`, `/plans/${encodeURIComponent(plan.reference_no)}/overview`);
+        `${req.user.full_name || 'The State CQI Coordinator'} reopened the plan: ${body.data.reason}`, `/plans/${encodeURIComponent(plan.reference_no)}/overview`);
     }
     await c.query('COMMIT');
     res.json({ message: 'The plan is reopened. The facility has been told.' });

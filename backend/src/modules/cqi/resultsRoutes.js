@@ -238,6 +238,77 @@ async function tellMe(client, facilityId, referenceNo, kind, resent) {
   }
 }
 
+/** A problem with the baseline sent with an objective, answered as 400 or 409. */
+export class BaselineError extends Error {
+  constructor(problems, status = 400) {
+    super(problems[0]);
+    this.problems = problems;
+    this.status = status;
+  }
+}
+
+export const baselineFields = resultFields.omit({ kind: true, month: true });
+
+/** The baseline records of a plan's objectives, keyed by objective id, for the objective form. */
+export async function baselineRecords(client, planId) {
+  const rows = (await client.query(`${RESULT_SELECT} WHERE r.plan_id = $1 AND r.kind = 'baseline'`, [planId])).rows;
+  return new Map(rows.map((r) => [String(r.objective_id), r]));
+}
+
+const same = (a, b) => (a == null && b == null) || (a != null && b != null && Number(a) === Number(b));
+
+/**
+ * Records or corrects an objective's baseline from the objective form, while
+ * the plan is being written. Returns the baseline value for the objective.
+ * The baseline is entered once, with the count and source it came from, so the
+ * objective's baseline and the one M&E verifies can never disagree.
+ */
+export async function saveObjectiveBaseline(client, userId, objective, plan, record) {
+  const { input, value, problems } = prepare(record, { unit: objective.unit }, 'baseline');
+  if (!problems.length) problems.push(...await checkOrder(client, objective.id, 'baseline', input));
+  if (problems.length) throw new BaselineError(problems);
+
+  const current = (await client.query(
+    `SELECT id, status, to_char(period_start,'YYYY-MM-DD') AS s, to_char(period_end,'YYYY-MM-DD') AS e,
+            numerator, denominator, value, source_note, note
+     FROM objective_results WHERE objective_id = $1 AND kind = 'baseline' FOR UPDATE`,
+    [objective.id]
+  )).rows[0];
+  const note = (record.note || '').trim() || null;
+  const unchanged = current && current.s === input.period_start && current.e === input.period_end
+    && same(current.numerator, input.numerator) && same(current.denominator, input.denominator)
+    && same(current.value, value) && current.source_note === input.source_note.trim() && (current.note || null) === note;
+  if (unchanged) return value;
+  if (current?.status === 'verified') {
+    throw new BaselineError(['M&E has verified this baseline, so it can no longer be changed.'], 409);
+  }
+
+  if (current) {
+    await client.query(
+      `UPDATE objective_results SET period_start = $2, period_end = $3, numerator = $4, denominator = $5, value = $6,
+              source_note = $7, note = $8, status = 'submitted', updated_by = $9, updated_at = now()
+       WHERE id = $1`,
+      [current.id, input.period_start, input.period_end, input.numerator, input.denominator, value,
+        input.source_note.trim(), note, userId]
+    );
+    await audit(client, userId, 'cqi.result.corrected', 'objective_result', current.id,
+      { plan_id: plan.id, kind: 'baseline', was: current.status });
+    if (current.status === 'returned') await tellMe(client, plan.facility_id, plan.reference_no, 'baseline', true);
+  } else {
+    const row = (await client.query(
+      `INSERT INTO objective_results (plan_id, objective_id, kind, period_start, period_end, numerator, denominator,
+                                      value, source_note, note, recorded_by, updated_by)
+       VALUES ($1,$2,'baseline',$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING id`,
+      [plan.id, objective.id, input.period_start, input.period_end, input.numerator, input.denominator,
+        value, input.source_note.trim(), note, userId]
+    )).rows[0];
+    await audit(client, userId, 'cqi.result.recorded', 'objective_result', row.id,
+      { plan_id: plan.id, objective_id: objective.id, kind: 'baseline' });
+    await tellMe(client, plan.facility_id, plan.reference_no, 'baseline', false);
+  }
+  return value;
+}
+
 async function loadResult(client, id, lock = false) {
   return (await client.query(
     `SELECT r.*, o.unit, o.statement, p.facility_id, p.approval_status, p.implementation_status, p.is_example, p.reference_no, p.id AS plan_id
@@ -397,5 +468,65 @@ for (const [action, status] of [['verify', 'verified'], ['return', 'returned']])
     }
   }));
 }
+
+// M&E undoes a verification made by mistake (corrections list, item 8). The
+// result goes back to waiting for verification, so the officer can then verify
+// or return it. Only while the plan is not completed: a completed plan is
+// reopened first by the State CQI Coordinator. The audit keeps the reason,
+// never the numbers.
+const undoFields = z.object({
+  reason: z.string().trim().min(10, 'Say why the verification is being undone (at least 10 characters).').max(1000)
+});
+
+router.post('/results/:id/unverify', asyncRoute(async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+  const parsed = undoFields.safeParse(req.body || {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+  const reason = parsed.data.reason;
+
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    const current = await loadResult(c, req.params.id, true);
+    if (!current) { await c.query('ROLLBACK'); return res.sendStatus(404); }
+    if (current.is_example || !await meCovers(c, req.user.id, current.facility_id)) {
+      await c.query('ROLLBACK');
+      return res.status(403).json({ error: 'Only an M&E Officer whose area covers this facility can undo a verification.' });
+    }
+    if (current.status !== 'verified') {
+      await c.query('ROLLBACK');
+      return res.status(409).json({ error: 'This result is not verified, so there is nothing to undo.' });
+    }
+    if (['completed', 'closed'].includes(current.implementation_status)) {
+      await c.query('ROLLBACK');
+      return res.status(409).json({ error: 'This plan is completed. Ask the State CQI Coordinator to reopen it first.' });
+    }
+    await c.query(
+      `UPDATE objective_results SET status = 'submitted', reviewed_by = NULL, reviewed_at = NULL, review_comment = NULL
+       WHERE id = $1`,
+      [current.id]
+    );
+    await audit(c, req.user.id, 'cqi.result.unverified', 'objective_result', current.id,
+      { plan_id: current.plan_id, kind: current.kind, reason });
+    const focals = (await c.query(
+      `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+       WHERE r.code = 'facility_focal' AND a.facility_id = $1`,
+      [current.facility_id]
+    )).rows;
+    for (const f of focals) {
+      await notify(c, f.user_id, 'cqi.result.unverified', `Verification undone on ${current.reference_no}`,
+        `An M&E Officer undid the verification of a ${current.kind} result: ${reason}`,
+        `/plans/${encodeURIComponent(current.reference_no)}/results`);
+    }
+    await c.query('COMMIT');
+    const result = (await pool.query(`${RESULT_SELECT} WHERE r.id = $1`, [current.id])).rows[0];
+    res.json({ result, message: 'Verification undone. The result is waiting for verification again.' });
+  } catch (err) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    c.release();
+  }
+}));
 
 export default router;

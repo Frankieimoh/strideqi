@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncRoute } from '../shared/scope.js';
-import { VERIFY_LIST_SQL, lastFullMonth, monthRange, towardsTarget } from '../cqi/resultsRules.js';
+import { ME_COVERS_SQL, VERIFY_LIST_SQL, lastFullMonth, monthRange, towardsTarget } from '../cqi/resultsRules.js';
 
 // The M&E Officer's work lists (requirements section 13): results waiting for
 // verification, reporting completeness, and results against target for the
@@ -75,6 +75,7 @@ router.get('/queue', guard(async (req, res) => {
             o.id AS objective_id, o.statement, o.unit, o.baseline::float8 AS planned_baseline, o.target::float8 AS target,
             to_char(o.target_date,'YYYY-MM-DD') AS target_date,
             p.id AS plan_id, p.reference_no, p.title AS plan_title,
+            (r.status = 'verified' AND p.implementation_status NOT IN ('completed', 'closed') AND ${ME_COVERS_SQL}) AS can_undo,
             f.name AS facility_name, l.name AS lga_name, s.name AS state_name,
             prev.value AS previous_value, prev.kind AS previous_kind, prev.period_end AS previous_period_end, prev.status AS previous_status
      FROM objective_results r

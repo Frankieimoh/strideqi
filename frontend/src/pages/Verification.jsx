@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { KIND_LABEL, monthName, periodText, resultText, shortDay, valueText } from '../lib/results.js';
-import { ReviewControls, StatusBadge } from '../components/plan/ResultsTab.jsx';
+import { ReviewControls, StatusBadge, UndoVerification } from '../components/plan/ResultsTab.jsx';
 
 // The M&E Officer's page (requirements section 13): results waiting for
 // verification, those returned or verified, and reporting completeness.
@@ -61,6 +61,7 @@ function ResultCard({ api, row, onDone }) {
         </p>
       )}
       {row.status === 'submitted' && <ReviewControls api={api} result={row} onDone={onDone} />}
+      {row.can_undo && <UndoVerification api={api} result={row} onDone={onDone} />}
     </li>
   );
 }

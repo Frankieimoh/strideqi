@@ -49,6 +49,9 @@ export function resultProblems(input, objective, today = localToday()) {
   } else {
     if (input.period_end < input.period_start) problems.push('The end of the period is before its start.');
     if (input.period_start > today) problems.push('The period has not started yet. Record results for a period that has begun.');
+    else if (input.kind === 'baseline' && input.period_end > today) {
+      problems.push('A baseline describes what already happened, so its period must end on or before today.');
+    }
   }
 
   if (percent) {

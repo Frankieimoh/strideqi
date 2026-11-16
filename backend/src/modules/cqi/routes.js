@@ -15,7 +15,9 @@ import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
 import { planRowsFromTemplate } from './templates.js';
 import { linkPlanToRecommendation } from '../recommendations/routes.js';
-import { notify } from '../shared/admin.js';
+import { audit, notify } from '../shared/admin.js';
+import { progressProblem, statusAfterProgress } from './progressRules.js';
+import { BaselineError, baselineFields, baselineRecords, saveObjectiveBaseline } from './resultsRoutes.js';
 import {
   CAUSE_CATEGORIES,
   FREQUENCIES,
@@ -45,7 +47,9 @@ const objective = z.object({
   unit: z.string().max(60).nullable().optional(),
   target_date: dateField.nullable().optional(),
   feasibility_evidence: z.string().nullable().optional(),
-  relevance_rationale: z.string().nullable().optional()
+  relevance_rationale: z.string().nullable().optional(),
+  // The baseline numbers and where they came from, entered with the objective.
+  baseline_record: baselineFields.nullable().optional()
 });
 
 // Progress is reported only while a plan is being implemented, i.e. after final approval.
@@ -84,11 +88,14 @@ const rootCauseSchema = z.object({
   is_priority: z.boolean().optional().default(false)
 });
 
+// The Focal Person changes an activity's status with its own request, so a
+// status change never saves a progress report.
 const progressSchema = z.object({
   progress_percent: z.number().int().min(0).max(100),
-  notes: z.string().max(5000).nullable().optional(),
-  status: z.enum(actionStatuses).optional()
+  notes: z.string().max(5000).nullable().optional()
 });
+
+const statusSchema = z.object({ status: z.enum(actionStatuses) });
 
 const progressReviewSchema = z.object({
   validation_status: z.enum(['validated', 'returned']),
@@ -244,6 +251,29 @@ async function getAction(actionId, client = pool, forUpdate = false) {
   );
 
   return result.rows[0] || null;
+}
+
+// The progress already counted for an activity: the latest validated or
+// self-reported figure, or null when nothing counts yet.
+async function acceptedPercent(client, actionId, excludeUpdateId = null) {
+  const r = await client.query(
+    `SELECT progress_percent FROM action_updates
+     WHERE action_plan_id = $1 AND validation_status IN ('validated', 'self_reported')
+       AND ($2::uuid IS NULL OR id <> $2)
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [actionId, excludeUpdateId]
+  );
+  return r.rows[0]?.progress_percent ?? null;
+}
+
+// Moves an activity's status on when its progress counts (see progressRules.js).
+async function followProgress(client, action, percent, actorId) {
+  const next = statusAfterProgress(action.status, percent);
+  if (!next) return null;
+  const row = (await client.query('UPDATE action_plans SET status = $2 WHERE id = $1 RETURNING *', [action.id, next])).rows[0];
+  await audit(client, actorId, 'cqi.action.status_changed', 'action_plan', action.id,
+    { plan_id: action.plan_id, from: action.status, to: next, reason: 'progress' });
+  return row;
 }
 
 // The plan's causes, with the given ids checked to belong to it.
@@ -904,9 +934,30 @@ router.get(
       [plan.id]
     );
 
-    return res.json(r.rows.map((row) => ({ ...row, smart_review: reviewStoredObjective(row) })));
+    const baselines = await baselineRecords(pool, plan.id);
+    return res.json(r.rows.map((row) => ({
+      ...row,
+      smart_review: reviewStoredObjective(row),
+      baseline_record: baselines.get(String(row.id)) || null
+    })));
   })
 );
+
+// Saves the baseline sent with an objective and makes the objective's
+// baseline the value worked out from it. Returns the response body.
+async function withBaseline(client, userId, row, plan, o) {
+  let objective = row;
+  if (o.baseline_record) {
+    const value = await saveObjectiveBaseline(client, userId, row, plan, o.baseline_record);
+    objective = (await client.query(
+      `UPDATE cqi_objectives SET baseline = $2 WHERE id = $1
+       RETURNING *, to_char(target_date, 'YYYY-MM-DD') AS target_date`,
+      [row.id, value]
+    )).rows[0];
+  }
+  const record = (await baselineRecords(client, plan.id)).get(String(row.id)) || null;
+  return { objective: { ...objective, baseline_record: record }, smart_review: reviewStoredObjective(objective) };
+}
 
 // =====================================================
 // CREATE SMART OBJECTIVE
@@ -967,15 +1018,14 @@ router.post(
         ]
       );
 
+      const saved = await withBaseline(c, req.user.id, r.rows[0], plan, o);
       await c.query('COMMIT');
 
-      return res.status(201).json({
-        objective: r.rows[0],
-        smart_review: smartReview(o)
-      });
+      return res.status(201).json(saved);
     } catch (err) {
       await c.query('ROLLBACK');
 
+      if (err instanceof BaselineError) return res.status(err.status).json({ error: err.message, problems: err.problems });
       if (handleDuplicate(err, res)) return;
 
       throw err;
@@ -1064,15 +1114,14 @@ router.put(
         return res.sendStatus(404);
       }
 
+      const saved = await withBaseline(c, req.user.id, r.rows[0], plan, o);
       await c.query('COMMIT');
 
-      return res.json({
-        objective: r.rows[0],
-        smart_review: smartReview(o)
-      });
+      return res.json(saved);
     } catch (err) {
       await c.query('ROLLBACK');
 
+      if (err instanceof BaselineError) return res.status(err.status).json({ error: err.message, problems: err.problems });
       if (handleDuplicate(err, res)) return;
 
       throw err;
@@ -1176,6 +1225,7 @@ router.get(
          pending.notes AS pending_notes,
          pending.created_at AS pending_at,
          pending.reported_by_name AS pending_reported_by_name,
+         pending.updated_by AS pending_reported_by,
          owner.full_name AS assigned_to_name
        FROM action_plans a
        LEFT JOIN users owner
@@ -1202,7 +1252,7 @@ router.get(
          LIMIT 1
        ) accepted ON true
        LEFT JOIN LATERAL (
-         SELECT u.id, u.progress_percent, u.notes, u.created_at, reporter.full_name AS reported_by_name
+         SELECT u.id, u.progress_percent, u.notes, u.created_at, u.updated_by, reporter.full_name AS reported_by_name
          FROM action_updates u
          LEFT JOIN users reporter ON reporter.id = u.updated_by
          WHERE u.action_plan_id = a.id
@@ -1559,13 +1609,6 @@ router.post(
         });
       }
 
-      if (isAssignedTeamMember && u.status !== undefined) {
-        await c.query('ROLLBACK');
-        return res.status(403).json({
-          error: 'Team Members cannot change activity status.'
-        });
-      }
-
       if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status)) {
         await c.query('ROLLBACK');
         return res.status(409).json({
@@ -1578,6 +1621,25 @@ router.post(
         return res.status(409).json({
           error: 'This plan is completed. Progress can no longer be recorded.'
         });
+      }
+
+      const problem = progressProblem(u.progress_percent, await acceptedPercent(c, existing.id));
+      if (problem) {
+        await c.query('ROLLBACK');
+        return res.status(400).json({ error: problem });
+      }
+
+      if (isAssignedTeamMember) {
+        const waiting = await c.query(
+          `SELECT 1 FROM action_updates WHERE action_plan_id = $1 AND updated_by = $2 AND validation_status = 'pending'`,
+          [existing.id, req.user.id]
+        );
+        if (waiting.rowCount) {
+          await c.query('ROLLBACK');
+          return res.status(409).json({
+            error: 'Your last report on this activity is still waiting for the Focal Person. Change that report instead of sending a new one.'
+          });
+        }
       }
 
       const r = await c.query(
@@ -1600,19 +1662,10 @@ router.post(
          ]
       );
 
-      let updatedAction = null;
-
-      if (u.status) {
-        const statusResult = await c.query(
-          `UPDATE action_plans
-           SET status = $1
-           WHERE id = $2
-           RETURNING *`,
-          [u.status, existing.id]
-        );
-
-        updatedAction = statusResult.rows[0];
-      }
+      // The Focal Person's own report counts at once, so the status follows it.
+      const updatedAction = isAssignedTeamMember
+        ? null
+        : await followProgress(c, existing, u.progress_percent, req.user.id);
 
       // A team member's report waits for the Focal Person.
       if (isAssignedTeamMember) {
@@ -1640,6 +1693,146 @@ router.post(
 
       if (handleActionDatabaseError(err, res)) return;
 
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// ACTION PLANS: CHANGE OR WITHDRAW A WAITING REPORT
+// =====================================================
+// The person who sent a report may correct or withdraw it while it is still
+// waiting for the Focal Person. Once validated or returned it is locked, so
+// the history shows what was accepted. A waiting report never counted, so
+// withdrawing it removes it, with an audit entry.
+
+// Loads a waiting report for its author, or answers the request and returns null.
+async function ownWaitingReport(client, req, res) {
+  if (!uuid.safeParse(req.params.id).success || !uuid.safeParse(req.params.updateId).success) {
+    res.sendStatus(400);
+    return null;
+  }
+  const row = (await client.query(
+    `SELECT u.*, p.approval_status, p.implementation_status, p.reference_no, a.plan_id, a.title
+     FROM action_updates u
+     JOIN action_plans a ON a.id = u.action_plan_id
+     JOIN cqi_plans p ON p.id = a.plan_id
+     WHERE u.id = $1 AND u.action_plan_id = $2
+     FOR UPDATE OF u`,
+    [req.params.updateId, req.params.id]
+  )).rows[0];
+  if (!row) { res.sendStatus(404); return null; }
+  if (String(row.updated_by) !== String(req.user.id)) {
+    res.status(403).json({ error: 'Only the person who sent a report can change or withdraw it.' });
+    return null;
+  }
+  if (row.validation_status !== 'pending') {
+    res.status(409).json({
+      error: row.validation_status === 'returned'
+        ? 'This report was returned. Send a new report with the corrections instead.'
+        : 'This report has been accepted, so it can no longer be changed.'
+    });
+    return null;
+  }
+  if (row.approval_status !== 'approved' || ['completed', 'closed'].includes(row.implementation_status)) {
+    res.status(409).json({ error: 'Progress can only be changed while the plan is being carried out.' });
+    return null;
+  }
+  return row;
+}
+
+router.put(
+  '/actions/:id/updates/:updateId',
+  asyncRoute(async (req, res) => {
+    const p = progressSchema.safeParse(req.body);
+    if (!p.success) return res.status(400).json(p.error.flatten());
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const report = await ownWaitingReport(c, req, res);
+      if (!report) { await c.query('ROLLBACK'); return; }
+      const problem = progressProblem(p.data.progress_percent, await acceptedPercent(c, report.action_plan_id));
+      if (problem) { await c.query('ROLLBACK'); return res.status(400).json({ error: problem }); }
+      const r = await c.query(
+        `UPDATE action_updates SET progress_percent = $2, notes = $3 WHERE id = $1 RETURNING *`,
+        [report.id, p.data.progress_percent, p.data.notes ?? null]
+      );
+      await audit(c, req.user.id, 'cqi.progress.changed', 'action_update', report.id,
+        { plan_id: report.plan_id, action_plan_id: report.action_plan_id, was: report.progress_percent, now: p.data.progress_percent });
+      await c.query('COMMIT');
+      return res.json({ message: 'Report changed. It is still waiting for the Focal Person.', update: r.rows[0] });
+    } catch (err) {
+      await c.query('ROLLBACK');
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+router.delete(
+  '/actions/:id/updates/:updateId',
+  asyncRoute(async (req, res) => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const report = await ownWaitingReport(c, req, res);
+      if (!report) { await c.query('ROLLBACK'); return; }
+      await c.query('DELETE FROM action_updates WHERE id = $1', [report.id]);
+      await audit(c, req.user.id, 'cqi.progress.withdrawn', 'action_update', report.id,
+        { plan_id: report.plan_id, action_plan_id: report.action_plan_id, progress_percent: report.progress_percent });
+      await c.query('COMMIT');
+      return res.json({ message: 'Report withdrawn.' });
+    } catch (err) {
+      await c.query('ROLLBACK');
+      throw err;
+    } finally {
+      c.release();
+    }
+  })
+);
+
+// =====================================================
+// ACTION PLANS: CHANGE STATUS (Focal Person)
+// =====================================================
+
+router.patch(
+  '/actions/:id/status',
+  asyncRoute(async (req, res) => {
+    if (!uuid.safeParse(req.params.id).success) return res.sendStatus(400);
+    const p = statusSchema.safeParse(req.body);
+    if (!p.success) return res.status(400).json({ error: 'Choose a status.' });
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const action = await getAction(req.params.id, c, true);
+      if (!action) { await c.query('ROLLBACK'); return res.sendStatus(404); }
+      const plan = await getPlan(action.plan_id, c);
+      if (!await checkPlanAccess(req, res, plan)) { await c.query('ROLLBACK'); return; }
+      const roles = await rolesFor(req.user.id);
+      const isFocal = roles.some((r) => r.code === 'facility_focal' && r.scope_type === 'facility' && r.facility_id === plan.facility_id);
+      if (!isFocal) {
+        await c.query('ROLLBACK');
+        return res.status(403).json({ error: 'Only the Facility CQI Focal Person can change an activity status.' });
+      }
+      if (!PROGRESS_REPORTING_STATUSES.includes(plan.approval_status) || ['completed', 'closed'].includes(plan.implementation_status)) {
+        await c.query('ROLLBACK');
+        return res.status(409).json({ error: 'An activity status can only be changed while the plan is being carried out.' });
+      }
+      const status = p.data.status;
+      if (status === action.status) {
+        await c.query('ROLLBACK');
+        return res.json({ message: 'No change.', action });
+      }
+      const row = (await c.query('UPDATE action_plans SET status = $2 WHERE id = $1 RETURNING *', [action.id, status])).rows[0];
+      await audit(c, req.user.id, 'cqi.action.status_changed', 'action_plan', action.id,
+        { plan_id: action.plan_id, from: action.status, to: status, reason: 'focal' });
+      await c.query('COMMIT');
+      return res.json({ message: 'Status changed.', action: row });
+    } catch (err) {
+      await c.query('ROLLBACK');
       throw err;
     } finally {
       c.release();
@@ -1751,8 +1944,10 @@ router.patch(
         });
       }
 
-      const ref = (await c.query('SELECT reference_no FROM cqi_plans WHERE id = $1', [action.plan_id])).rows[0].reference_no;
       const ok = validation_status === 'validated';
+      // A validated report counts, so the activity's status follows it.
+      const updatedAction = ok ? await followProgress(c, action, update.progress_percent, req.user.id) : null;
+      const ref = (await c.query('SELECT reference_no FROM cqi_plans WHERE id = $1', [action.plan_id])).rows[0].reference_no;
       await notify(c, update.updated_by, ok ? 'cqi.progress.validated' : 'cqi.progress.returned',
         `${ok ? 'Progress accepted' : 'Progress sent back'}: ${ref}`,
         ok ? `Your ${update.progress_percent}% report on "${action.title}" was accepted.`
@@ -1765,7 +1960,8 @@ router.patch(
         message: validation_status === 'validated'
           ? 'Progress validated successfully.'
           : 'Progress returned with feedback.',
-        update: result.rows[0]
+        update: result.rows[0],
+        action: updatedAction
       });
     } catch (err) {
       await c.query('ROLLBACK');

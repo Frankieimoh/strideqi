@@ -161,32 +161,40 @@ function ReviewItem({ api, item, now, onDone }) {
   );
 }
 
-function UpdateForm({ api, item, canChangeStatus, isFocal, onSaved, onCancel }) {
-  const [percent, setPercent] = useState(String(item.pending_progress_percent ?? item.validated_progress_percent ?? 0));
-  const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState('');
+/** Mirrors the server rule: more than 0%, and not below what is already accepted. */
+function percentProblem(value, floor) {
+  if (!Number.isInteger(value) || value < 1 || value > 100) return 'Progress must be a whole number from 1 to 100.';
+  if (floor != null && value < floor) return `This activity is already at ${floor}%. Report ${floor}% or more.`;
+  return null;
+}
+
+// A new report, or (with report) a change to the person's own waiting report.
+function UpdateForm({ api, item, isFocal, report, onSaved, onCancel }) {
+  const floor = item.validated_progress_percent == null ? null : Number(item.validated_progress_percent);
+  const start = report ? report.progress_percent : floor;
+  const [percent, setPercent] = useState(start == null ? '' : String(start));
+  const [notes, setNotes] = useState(report?.notes || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function save(event) {
     event.preventDefault();
     const value = Number(percent);
-    if (!Number.isInteger(value) || value < 0 || value > 100) {
-      setError('Progress must be a whole number from 0 to 100.');
+    const problem = percentProblem(value, floor);
+    if (problem) {
+      setError(problem);
       return;
     }
     setBusy(true);
     setError('');
     try {
-      await api(`/cqi/actions/${item.id}/updates`, {
-        method: 'POST',
-        body: JSON.stringify({
-          progress_percent: value,
-          notes: notes.trim() || null,
-          ...(canChangeStatus && status ? { status } : {})
-        })
+      await api(report ? `/cqi/actions/${item.id}/updates/${report.id}` : `/cqi/actions/${item.id}/updates`, {
+        method: report ? 'PUT' : 'POST',
+        body: JSON.stringify({ progress_percent: value, notes: notes.trim() || null })
       });
-      onSaved(isFocal ? 'Progress saved.' : 'Progress sent to the Focal Person for validation.');
+      onSaved(report
+        ? 'Report changed. It is still waiting for the Focal Person.'
+        : isFocal ? 'Progress saved.' : 'Progress sent to the Focal Person for validation.');
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -194,33 +202,102 @@ function UpdateForm({ api, item, canChangeStatus, isFocal, onSaved, onCancel }) 
   }
 
   return (
-    <form onSubmit={save} aria-label={`Update progress: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
-      <div className="grid gap-4 sm:grid-cols-[140px_minmax(0,1fr)]">
-        <label className="text-sm font-semibold text-[#2e4a44]">
-          Progress (%)
-          <input type="number" min="0" max="100" step="1" value={percent} onChange={(e) => setPercent(e.target.value)} className={field} />
-        </label>
-        {canChangeStatus && (
-          <label className="text-sm font-semibold text-[#2e4a44]">
-            Activity status (optional)
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
-              <option value="">Keep as {STATUS_TEXT[item.status] || item.status}</option>
-              {Object.entries(STATUS_TEXT).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-            </select>
-          </label>
-        )}
-      </div>
+    <form noValidate onSubmit={save} aria-label={`${report ? 'Change my report' : 'Update progress'}: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
+      <label className="block max-w-[180px] text-sm font-semibold text-[#2e4a44]">
+        Progress (%)
+        <input type="number" min={Math.max(1, floor ?? 1)} max="100" step="1" value={percent} onChange={(e) => setPercent(e.target.value)} className={field} />
+      </label>
+      <p className="mt-1 text-xs text-[#4a6660]">
+        {floor == null ? 'How far the whole activity has got, from 1 to 100.' : `Already accepted: ${floor}%. Enter the new total, ${floor}% or more.`}
+      </p>
       <label className="mt-3 block text-sm font-semibold text-[#2e4a44]">
         What was done
         <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={field} />
       </label>
-      {!isFocal && <p className="mt-2 text-xs text-[#4a6660]">The Focal Person checks your update before it counts towards the plan.</p>}
+      {!isFocal && <p className="mt-2 text-xs text-[#4a6660]">The Focal Person checks your update before it counts towards the plan. You can change or withdraw it until then.</p>}
+      {isFocal && <p className="mt-2 text-xs text-[#4a6660]">Your report counts straight away. At 100% the activity is marked completed.</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       <div className="mt-3 flex gap-2">
-        <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save progress'}</button>
+        <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : report ? 'Save changes' : 'Save progress'}</button>
         <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+// The Focal Person sets the status directly; no progress report is saved.
+function StatusForm({ api, item, onSaved, onCancel }) {
+  const [status, setStatus] = useState(item.status);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/cqi/actions/${item.id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      onSaved(`Status of "${item.title}" is now ${STATUS_TEXT[status]}.`);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={save} aria-label={`Change status: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
+      <label className="block max-w-xs text-sm font-semibold text-[#2e4a44]">
+        Activity status
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
+          {Object.entries(STATUS_TEXT).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </select>
+      </label>
+      <p className="mt-2 text-xs text-[#4a6660]">
+        This changes the status only; no progress report is saved. Validated reports already move the status on by themselves.
+      </p>
+      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" disabled={busy || status === item.status} className={primaryButton}>{busy ? 'Saving…' : 'Save status'}</button>
+        <button type="button" disabled={busy} onClick={onCancel} className={secondaryButton}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+// The team member's own report while it waits: change it or withdraw it.
+function MyWaitingReport({ api, item, onEdit, onSaved }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function withdraw() {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/cqi/actions/${item.id}/updates/${item.pending_update_id}`, { method: 'DELETE' });
+      onSaved('Report withdrawn.');
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-3 rounded-lg border border-[#f1d6a4] bg-[#fff8ec] p-3 text-sm">
+      <p className="font-semibold text-[#8a4b08]">Your report of {item.pending_progress_percent}% is waiting for the Focal Person.</p>
+      {item.pending_notes && <p className="mt-0.5 italic text-[#4d6660]">“{item.pending_notes}”</p>}
+      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {confirming ? (
+          <>
+            <span className="self-center text-[#8f2b1c]">Withdraw this report?</span>
+            <button type="button" disabled={busy} onClick={withdraw} className="rounded-lg bg-[#a33a28] px-3 py-1.5 font-semibold text-white disabled:opacity-60">{busy ? 'Withdrawing…' : 'Yes, withdraw'}</button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={secondaryButton}>Cancel</button>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={onEdit} className={secondaryButton}>Change my report</button>
+            <button type="button" onClick={() => setConfirming(true)} className={`${secondaryButton} text-[#8f2b1c]`}>Withdraw</button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -260,8 +337,10 @@ function UpdateHistory({ api, item }) {
   );
 }
 
-function ActivityRow({ api, item, objectiveLabel, now, isFocal, canReport, canChangeStatus, onSaved }) {
-  const [open, setOpen] = useState(null); // 'update' | 'history' | null
+function ActivityRow({ api, item, objectiveLabel, now, isFocal, currentUserId, canReport, canChangeStatus, onSaved }) {
+  const [open, setOpen] = useState(null); // 'update' | 'edit' | 'status' | 'history' | null
+  const myWaiting = Boolean(item.pending_update_id) && String(item.pending_reported_by) === String(currentUserId);
+  const done = (message) => { setOpen(null); onSaved(message); };
   const late = overdueDays(item, now);
   return (
     <li className="rounded-xl border border-[#cddcd7] bg-white p-4">
@@ -281,9 +360,14 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, canReport, canCh
           </p>
         </div>
         <div className="flex gap-2">
-          {canReport && (
+          {canReport && !myWaiting && (
             <button type="button" onClick={() => setOpen(open === 'update' ? null : 'update')} className={primaryButton}>
               Update progress
+            </button>
+          )}
+          {canChangeStatus && (
+            <button type="button" aria-label={`Change status: ${item.title}`} onClick={() => setOpen(open === 'status' ? null : 'status')} className={secondaryButton}>
+              Change status
             </button>
           )}
           <button
@@ -300,16 +384,23 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, canReport, canCh
         <div className="flex-1"><ProgressBar item={item} /></div>
         <p className="w-72 shrink-0 text-right text-sm text-[#2e4a44]">{progressText(item, isFocal)}</p>
       </div>
+      {canReport && myWaiting && open !== 'edit' && (
+        <MyWaitingReport api={api} item={item} onEdit={() => setOpen('edit')} onSaved={done} />
+      )}
       {open === 'update' && (
+        <UpdateForm api={api} item={item} isFocal={isFocal} onCancel={() => setOpen(null)} onSaved={done} />
+      )}
+      {open === 'edit' && (
         <UpdateForm
           api={api}
           item={item}
           isFocal={isFocal}
-          canChangeStatus={canChangeStatus}
+          report={{ id: item.pending_update_id, progress_percent: item.pending_progress_percent, notes: item.pending_notes }}
           onCancel={() => setOpen(null)}
-          onSaved={(message) => { setOpen(null); onSaved(message); }}
+          onSaved={done}
         />
       )}
+      {open === 'status' && <StatusForm api={api} item={item} onCancel={() => setOpen(null)} onSaved={done} />}
       {open === 'history' && <UpdateHistory api={api} item={item} />}
     </li>
   );
@@ -430,6 +521,7 @@ export default function ProgressTab({
               objectiveLabel={objectiveLabel.get(String(item.objective_id))}
               now={now}
               isFocal={isFocal}
+              currentUserId={currentUserId}
               canReport={canReport(item)}
               canChangeStatus={implementing && !completed && isFocal}
               onSaved={changed}

@@ -449,7 +449,7 @@ function NewCycle({ api, item, cycleNo, from, onStarted, onCancel }) {
 }
 
 /** After Abandon: ask whether the activity should be cancelled too. */
-function CancelPrompt({ api, item, cycleNo, isFocal, onDone }) {
+function CancelPrompt({ api, item, isFocal, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -457,13 +457,11 @@ function CancelPrompt({ api, item, cycleNo, isFocal, onDone }) {
     setBusy(true);
     setError('');
     try {
-      await api(`/cqi/actions/${item.id}/updates`, {
-        method: 'POST',
-        body: {
-          progress_percent: Number(item.progress_percent ?? item.validated_progress_percent ?? 0),
-          notes: `Cancelled after PDSA cycle ${cycleNo} was abandoned.`,
-          status: 'cancelled'
-        }
+      // A status change only: no progress report is saved. The PDSA record
+      // already says the cycle was abandoned.
+      await api(`/cqi/actions/${item.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'cancelled' })
       });
       onDone(`${item.reference_no} is now cancelled. The PDSA record stays, so the team can see why.`, true);
     } catch (err) {

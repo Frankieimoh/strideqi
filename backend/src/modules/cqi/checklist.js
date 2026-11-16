@@ -75,7 +75,7 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
 
   const noBaseline = objectives
     .filter((o) => !o.has_baseline)
-    .map((o) => `${labelFor.get(String(o.id))}: record the baseline numbers on the Results tab`);
+    .map((o) => `${labelFor.get(String(o.id))}: enter the baseline count and where it came from on the SMART Objectives tab`);
 
   const codes = causeCodes(causes);
   const priority = causes.filter((c) => c.is_priority);
@@ -107,28 +107,34 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
     {
       key: 'causes_have_activities',
       label: 'Every priority root cause has an activity',
-      issues: unaddressed
+      // Nothing to check yet is not a pass: the check waits for priority causes.
+      issues: priority.length ? unaddressed : ['Mark the priority root causes first, then link an activity to each']
     },
     {
       key: 'has_objective',
       label: 'At least one SMART objective',
       issues: objectives.length ? [] : ['Add a SMART objective']
     },
-    { key: 'objectives_smart', label: 'Every objective passes SMART review', issues: objectives.length ? smartIssues : [] },
+    {
+      key: 'objectives_smart',
+      label: 'Every objective passes SMART review',
+      issues: objectives.length ? smartIssues : ['Add a SMART objective first']
+    },
     {
       key: 'baselines_recorded',
       label: 'Baseline numbers recorded for every objective',
-      issues: noBaseline
+      issues: objectives.length ? noBaseline : ['Add a SMART objective first, with its baseline']
     },
     {
       key: 'objectives_have_activities',
       label: 'Every objective has an activity',
-      issues: actions.length || !objectives.length ? unlinkedObjectives : ['Add at least one activity']
+      issues: !objectives.length ? ['Add a SMART objective first']
+        : actions.length ? unlinkedObjectives : ['Add at least one activity']
     },
     {
       key: 'activities_complete',
       label: 'Every activity has a responsible person, due date and expected output',
-      issues: activityIssues
+      issues: actions.length ? activityIssues : ['Add an activity first']
     }
   ].map((check) => ({ ...check, ok: check.issues.length === 0 }));
 

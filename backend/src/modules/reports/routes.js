@@ -400,6 +400,7 @@ router.get('/plan/:id', asyncRoute(async (req, res) => {
       gap_source_note: plan.gap_source_note, facility: plan.facility_name, facility_type: plan.facility_type, lga: plan.lga_name, state: plan.state_name,
       approval_status: approvalLabel(plan.approval_status), completed: ['completed', 'closed'].includes(plan.implementation_status),
       completed_at: day(plan.completed_at), completed_by: plan.completed_by_name, closing_note: plan.closing_note,
+      reopened_at: day(plan.reopened_at), previous_completed_at: day(plan.previous_completed_at), reopen_reason: plan.reopen_reason,
       prepared_by: plan.created_by_name, created_at: day(plan.created_at), is_example: plan.is_example
     },
     causes: causes.map((c) => ({ ...c, code: codes.get(String(c.id)) })),

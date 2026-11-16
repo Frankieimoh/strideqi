@@ -233,7 +233,8 @@ export default function PlanOverview({
     : null;
   const checklist = approval?.checklist;
   const unowned = actions.filter((a) => !a.assigned_to || !a.due_date || !a.expected_output).length;
-  const smartIssues = checklist?.checks.find((c) => c.key === 'objectives_smart')?.issues.length ?? 0;
+  // With no objectives the check asks for one; that is "None yet", not an issue count.
+  const smartIssues = objectivesCount ? checklist?.checks.find((c) => c.key === 'objectives_smart')?.issues.length ?? 0 : 0;
   const implementing = plan.approval_status === 'approved';
   const progress = Number(plan.accepted_progress);
   const showChecklist = checklist && ['draft', 'revision_required'].includes(plan.approval_status);

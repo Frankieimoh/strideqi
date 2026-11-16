@@ -209,7 +209,16 @@ export async function downloadPlanPdf(data) {
             }
           }
         : { text: 'No activities recorded.', fontSize: 9, color: muted },
-      ...(plan.closing_note ? [{ text: 'Closing note', style: 'h2' }, { text: plan.closing_note, fontSize: 9.5 }] : []),
+      ...(plan.closing_note ? [
+        {
+          // After a reopen the note belongs to the earlier completion, so say so.
+          text: plan.reopened_at
+            ? `Closing note from the earlier completion${plan.previous_completed_at ? ` on ${plan.previous_completed_at}` : ''} (plan reopened: ${plan.reopen_reason || 'no reason given'})`
+            : 'Closing note',
+          style: 'h2'
+        },
+        { text: plan.closing_note, fontSize: 9.5 }
+      ] : []),
       {
         columns: [
           signature('PREPARED BY', plan.prepared_by ? `${plan.prepared_by}, Facility CQI Focal Person` : '', plan.created_at),

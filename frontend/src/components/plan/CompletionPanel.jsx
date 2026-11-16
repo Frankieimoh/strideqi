@@ -101,6 +101,23 @@ export default function CompletionPanel({ api, plan, planBase, onChanged }) {
           activity completed or cancelled, and a short closing note. A completed plan is locked.
         </p>
       </div>
+      {state.reopened && (
+        <div className="space-y-2 rounded-lg border border-[#f1d6a4] bg-[#fff8ec] p-3 text-sm">
+          <p className="font-semibold text-[#6b3a06]">
+            Reopened {when(state.reopened.at)}{state.reopened.by_name ? ` by ${state.reopened.by_name}` : ''}
+          </p>
+          <p className="text-[#6b3a06]">Reason: {state.reopened.reason}</p>
+          {state.closing_note && (
+            <div className="rounded-md bg-white p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">
+                Closing note from the earlier completion{state.reopened.previous_completed_at ? ` on ${when(state.reopened.previous_completed_at)}` : ''}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-[#2e4a44]">{state.closing_note}</p>
+            </div>
+          )}
+          <p className="text-xs text-[#6b3a06]">Completing the plan again replaces this note.</p>
+        </div>
+      )}
       <ul className="space-y-2">
         {state.checks.map((c) => (
           <li key={c.key} className="text-sm">
