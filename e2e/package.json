@@ -4,7 +4,8 @@
   "scripts": {
     "test": "node scripts/reset-db.mjs && playwright test",
     "test:headed": "node scripts/reset-db.mjs && playwright test --headed",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "test:ui": "node scripts/reset-db.mjs && playwright test --ui"
   },
   "type": "commonjs",
   "devDependencies": {

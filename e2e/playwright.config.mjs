@@ -3,20 +3,28 @@
 import { defineConfig, devices } from '@playwright/test';
 import { API_PORT, API_URL, BACKEND_DIR, FRONTEND_DIR, TEST_DB_URL, WEB_PORT, WEB_URL } from './lib/env.mjs';
 
+const watching = process.argv.includes('--headed');
+
 export default defineConfig({
   testDir: './tests',
   // One test at a time: the tests share one database and test accounts.
   workers: 1,
   fullyParallel: false,
-  timeout: 60_000,
+  // Slowed-down runs need more time per test.
+  timeout: watching ? 900_000 : 60_000,
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: WEB_URL,
     viewport: { width: 1400, height: 1000 },
     screenshot: 'only-on-failure',
-    // PW_CHROME lets a machine use an installed Chrome instead of Playwright's own.
-    ...(process.env.PW_CHROME ? { launchOptions: { executablePath: process.env.PW_CHROME, args: ['--no-sandbox'] } } : {}),
+    launchOptions: {
+      // With a visible browser (npm run test:headed), each step waits about a
+      // second so a person can follow it. SLOW_MO changes the wait (milliseconds).
+      slowMo: watching ? Number(process.env.SLOW_MO || 1000) : 0,
+      // PW_CHROME lets a machine use an installed Chrome instead of Playwright's own.
+      ...(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME, args: ['--no-sandbox'] } : {})
+    },
     trace: 'retain-on-failure'
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 1000 } } }],
