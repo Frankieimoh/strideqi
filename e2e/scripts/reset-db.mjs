@@ -1,0 +1,58 @@
+// Makes a fresh test database: drops cqi_test, creates it again, runs every
+// migration, then adds the test places and accounts. Runs before each test run
+// (npm test). Your normal database is never touched.
+import { spawnSync } from 'node:child_process';
+import { BACKEND_DIR, MAIN_DB_NAME, TEST_DB, TEST_DB_URL, databaseUrl, pg } from '../lib/env.mjs';
+import { PEOPLE, PLACES } from '../lib/people.mjs';
+
+const admin = new pg.Client({ connectionString: databaseUrl('postgres') });
+await admin.connect();
+await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, [TEST_DB]);
+await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
+await admin.query(`CREATE DATABASE ${TEST_DB}`);
+await admin.end();
+console.log(`Test database ${TEST_DB} created (your database ${MAIN_DB_NAME} is not touched).`);
+
+const migrate = spawnSync(process.execPath, ['src/database/migrate.js'], {
+  cwd: BACKEND_DIR,
+  env: { ...process.env, DATABASE_URL: TEST_DB_URL },
+  encoding: 'utf8'
+});
+if (migrate.status !== 0) {
+  console.error(migrate.stdout, migrate.stderr);
+  throw new Error('Migrations failed on the test database');
+}
+console.log('Migrations applied.');
+
+const db = new pg.Client({ connectionString: TEST_DB_URL });
+await db.connect();
+const P = PLACES;
+for (const s of [P.ak, P.cr]) {
+  await db.query('INSERT INTO states (id, code, name, is_active) VALUES ($1, $2, $3, true)', [s.id, s.code, s.name]);
+}
+for (const l of [P.uyo, P.eket, P.calabar]) {
+  await db.query('INSERT INTO lgas (id, state_id, name) VALUES ($1, $2, $3)', [l.id, P[l.state].id, l.name]);
+}
+for (const f of [P.stLukes, P.ikotEbok, P.calabarGh]) {
+  await db.query('INSERT INTO facilities (id, lga_id, name, facility_type) VALUES ($1, $2, $3, $4)', [f.id, P[f.lga].id, f.name, f.type]);
+}
+const roles = Object.fromEntries((await db.query('SELECT id, code FROM roles')).rows.map((r) => [r.code, r.id]));
+for (const [key, p] of Object.entries(PEOPLE)) {
+  // Tests sign in without a password (see lib/session.mjs), so this hash is never used.
+  await db.query(
+    `INSERT INTO users (id, full_name, email, password_hash, is_active, account_status)
+     VALUES ($1, $2, $3, 'not-a-real-hash', true, 'approved')`,
+    [p.id, p.name, `${key.toLowerCase()}@e2e.test`]
+  );
+  const place = p.place ? P[p.place] : null;
+  await db.query(
+    `INSERT INTO user_role_assignments (user_id, role_id, scope_type, state_id, lga_id, facility_id)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [p.id, roles[p.role], p.scope,
+      p.scope === 'state' ? place.id : null,
+      p.scope === 'lga' ? place.id : null,
+      p.scope === 'facility' ? place.id : null]
+  );
+}
+await db.end();
+console.log('Test places and accounts added.');
