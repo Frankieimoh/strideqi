@@ -19,6 +19,10 @@ import {
   ME_COVERS_SQL, ME_COVERS_LEGACY_SQL,
   ME_TO_TELL_SQL, ME_TO_TELL_LEGACY_SQL
 } from '../modules/cqi/resultsRules.js';
+import {
+  VISIBLE_SQL, VISIBLE_LEGACY_SQL,
+  RESPONDS_SQL, RESPONDS_LEGACY_SQL
+} from '../modules/recommendations/rules.js';
 
 const checks = [
   {
@@ -69,6 +73,12 @@ const checks = [
     name: 'Every plan points at the unit of its facility',
     sql: `SELECT p.reference_no FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id
           WHERE p.org_unit_id IS DISTINCT FROM f.org_unit_id`
+  },
+  {
+    name: 'Every recommendation points at the unit of what it is about',
+    sql: `SELECT r.id, r.title FROM recommendations r
+          WHERE r.org_unit_id IS DISTINCT FROM org_unit_for_place(
+            CASE r.target_type WHEN 'plan' THEN 'facility' ELSE r.target_type END, r.state_id, r.lga_id, r.facility_id)`
   }
 ];
 
@@ -115,6 +125,16 @@ try {
       name: 'plans each GON Administrator can read',
       sql: `SELECT p.reference_no AS place, (${GON_SEEN_LEGACY_SQL}) AS before, (${GON_SEEN_SQL}) AS after
             FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id`
+    },
+    {
+      name: 'recommendations each user can see',
+      sql: `SELECT r.title AS place, (${VISIBLE_LEGACY_SQL}) AS before, (${VISIBLE_SQL}) AS after
+            FROM recommendations r`
+    },
+    {
+      name: 'recommendations each user answers',
+      sql: `SELECT r.title AS place, (${RESPONDS_LEGACY_SQL}) AS before, (${RESPONDS_SQL}) AS after
+            FROM recommendations r`
     }
   ];
   for (const comparison of comparisons) {

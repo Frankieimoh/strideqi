@@ -74,12 +74,12 @@ function present(row, userId, roles) {
 }
 
 async function responders(client, rec) {
-  const column = { state: 'state_id', lga: 'lga_id', facility: 'facility_id', plan: 'facility_id' }[rec.target_type];
+  // The role that answers this kind of target, assigned to the same org unit.
   const r = await client.query(
     `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles ro ON ro.id = a.role_id
      JOIN users u ON u.id = a.user_id
-     WHERE ro.code = $1 AND a.${column} = $2 AND u.is_active AND u.account_status = 'approved'`,
-    [RESPONDER_ROLE[rec.target_type], rec[column]]
+     WHERE ro.code = $1 AND a.org_unit_id = $2 AND u.is_active AND u.account_status = 'approved'`,
+    [RESPONDER_ROLE[rec.target_type], rec.org_unit_id]
   );
   return r.rows.map((row) => row.user_id);
 }
@@ -103,30 +103,33 @@ const linkFor = (id) => `/recommendations?open=${id}`;
 
 // The places and plans this user may make recommendations about.
 router.get('/targets', asyncRoute(async (req, res) => {
-  const roles = (await rolesFor(req.user.id)).filter((r) => AUTHOR_ROLES.has(r.code));
+  // Facility-level roles do not make recommendations (see roleCanRecommend).
+  const roles = (await rolesFor(req.user.id)).filter((r) => AUTHOR_ROLES.has(r.code) && r.scope_type !== 'facility');
   if (!roles.length) return res.json({ can_recommend: false, states: [], lgas: [], facilities: [] });
+  const unitIds = roles.map((r) => r.org_unit_id);
 
-  const national = roles.some((r) => r.scope_type === 'national');
-  const stateIds = roles.filter((r) => r.scope_type === 'state').map((r) => r.state_id);
-  const lgaIds = roles.filter((r) => r.scope_type === 'lga').map((r) => r.lga_id);
-
+  // Every LGA under one of the user's units, with its state and facilities.
+  // state_covered: the user's unit covers the whole state, so they may
+  // address the state itself (an LGA Supervisor cannot).
   const rows = (await pool.query(
     `SELECT s.id AS state_id, s.name AS state_name, l.id AS lga_id, l.name AS lga_name,
-            f.id AS facility_id, f.name AS facility_name
+            f.id AS facility_id, f.name AS facility_name,
+            (su.id = ANY($1::uuid[]) OR su.ancestor_ids && $1::uuid[]) AS state_covered
      FROM states s
+     JOIN org_units su ON su.id = s.org_unit_id
      JOIN lgas l ON l.state_id = s.id
+     JOIN org_units lu ON lu.id = l.org_unit_id
      LEFT JOIN facilities f ON f.lga_id = l.id AND f.is_active
-     WHERE s.is_active AND ($1 OR s.id = ANY($2::uuid[]) OR l.id = ANY($3::uuid[]))
+     WHERE s.is_active AND (lu.id = ANY($1::uuid[]) OR lu.ancestor_ids && $1::uuid[])
      ORDER BY s.name, l.name, f.name`,
-    [national, stateIds, lgaIds]
+    [unitIds]
   )).rows;
 
   const states = new Map();
   const lgas = new Map();
   const facilities = [];
   for (const row of rows) {
-    // An LGA Supervisor cannot address the whole state.
-    if (national || stateIds.includes(row.state_id)) states.set(row.state_id, { id: row.state_id, name: row.state_name });
+    if (row.state_covered) states.set(row.state_id, { id: row.state_id, name: row.state_name });
     lgas.set(row.lga_id, { id: row.lga_id, name: row.lga_name, state_id: row.state_id });
     if (row.facility_id) facilities.push({ id: row.facility_id, name: row.facility_name, lga_id: row.lga_id });
   }
@@ -185,8 +188,9 @@ router.get('/', asyncRoute(async (req, res) => {
 router.get('/plan/:planId', asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.planId).success) return res.sendStatus(400);
   const plan = (await pool.query(
-    `SELECT p.*, f.lga_id, l.state_id FROM cqi_plans p
-     JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id WHERE p.id = $1`,
+    `SELECT p.*, f.lga_id, l.state_id, pu.ancestor_ids AS unit_ancestor_ids FROM cqi_plans p
+     JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id
+     JOIN org_units pu ON pu.id = p.org_unit_id WHERE p.id = $1`,
     [req.params.planId]
   )).rows[0];
   if (!plan) return res.sendStatus(404);
@@ -205,7 +209,7 @@ router.get('/plan/:planId', asyncRoute(async (req, res) => {
        AND r.id IS DISTINCT FROM $3 AND ${VISIBLE_SQL}`,
     [req.user.id, plan.facility_id, plan.recommendation_id]
   )).rows[0].n;
-  const target = { target_type: 'plan', state_id: plan.state_id, lga_id: plan.lga_id };
+  const target = { target_type: 'plan', unit: { id: plan.org_unit_id, ancestor_ids: plan.unit_ancestor_ids } };
   return res.json({
     recommendations: forPlan.map((row) => present(row, req.user.id, roles)),
     started_from: startedFrom ? present(startedFrom, req.user.id, roles) : null,
@@ -334,29 +338,31 @@ router.post('/', asyncRoute(async (req, res) => {
     let place = null;
     if (d.target_type === 'plan') {
       place = (await c.query(
-        `SELECT p.id AS plan_id, p.facility_id, f.lga_id, l.state_id, p.is_example
+        `SELECT p.id AS plan_id, p.facility_id, f.lga_id, l.state_id, p.is_example, u.id AS unit_id, u.ancestor_ids
          FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id
+         JOIN org_units u ON u.id = f.org_unit_id
          WHERE p.id = $1`, [d.plan_id ?? null])).rows[0];
       if (place?.is_example) place = null;
     } else if (d.target_type === 'facility') {
       place = (await c.query(
-        `SELECT NULL::uuid AS plan_id, f.id AS facility_id, f.lga_id, l.state_id
-         FROM facilities f JOIN lgas l ON l.id = f.lga_id WHERE f.id = $1 AND f.is_active`, [d.facility_id ?? null])).rows[0];
+        `SELECT NULL::uuid AS plan_id, f.id AS facility_id, f.lga_id, l.state_id, u.id AS unit_id, u.ancestor_ids
+         FROM facilities f JOIN lgas l ON l.id = f.lga_id JOIN org_units u ON u.id = f.org_unit_id
+         WHERE f.id = $1 AND f.is_active`, [d.facility_id ?? null])).rows[0];
     } else if (d.target_type === 'lga') {
       place = (await c.query(
-        `SELECT NULL::uuid AS plan_id, NULL::uuid AS facility_id, l.id AS lga_id, l.state_id
-         FROM lgas l WHERE l.id = $1`, [d.lga_id ?? null])).rows[0];
+        `SELECT NULL::uuid AS plan_id, NULL::uuid AS facility_id, l.id AS lga_id, l.state_id, u.id AS unit_id, u.ancestor_ids
+         FROM lgas l JOIN org_units u ON u.id = l.org_unit_id WHERE l.id = $1`, [d.lga_id ?? null])).rows[0];
     } else {
       place = (await c.query(
-        `SELECT NULL::uuid AS plan_id, NULL::uuid AS facility_id, NULL::uuid AS lga_id, s.id AS state_id
-         FROM states s WHERE s.id = $1`, [d.state_id ?? null])).rows[0];
+        `SELECT NULL::uuid AS plan_id, NULL::uuid AS facility_id, NULL::uuid AS lga_id, s.id AS state_id, u.id AS unit_id, u.ancestor_ids
+         FROM states s JOIN org_units u ON u.id = s.org_unit_id WHERE s.id = $1`, [d.state_id ?? null])).rows[0];
     }
     if (!place) {
       await c.query('ROLLBACK');
       return res.status(400).json({ error: `Choose the ${d.target_type === 'lga' ? 'LGA' : d.target_type} this recommendation is about.` });
     }
 
-    const target = { target_type: d.target_type, ...place };
+    const target = { target_type: d.target_type, unit: { id: place.unit_id, ancestor_ids: place.ancestor_ids } };
     const roles = await rolesFor(req.user.id);
     const role = roles.find((r) => roleCanRecommend(r, target));
     if (!role) {

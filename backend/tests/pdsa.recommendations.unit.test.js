@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stepProblems } from '../src/modules/cqi/pdsaRules.js';
-import { permissionsFor, roleCanRecommend, roleResponds } from '../src/modules/recommendations/rules.js';
+import {
+  permissionsFor, roleCanRecommend, roleCanRecommendLegacy, roleResponds, roleRespondsLegacy
+} from '../src/modules/recommendations/rules.js';
+import { ROOT_UNIT, withUnit } from './helpers/orgUnits.js';
 
 test('PDSA: each step names what is missing before it can move on', () => {
   assert.deepEqual(stepProblems({ status: 'plan' }), ['Say what you will try, with whom and where.', 'Say what you will count.']);
@@ -15,11 +18,16 @@ test('PDSA: each step names what is missing before it can move on', () => {
 });
 
 const STATE = 's1', LGA = 'l1', FAC = 'f1';
-const role = (code, scope_type, ids = {}) => ({ code, scope_type, state_id: null, lga_id: null, facility_id: null, ...ids });
+const role = (code, scope_type, ids = {}) => withUnit({ code, scope_type, state_id: null, lga_id: null, facility_id: null, ...ids });
+// The org unit a target is about, built the same way as in helpers/orgUnits.js.
+const unitOf = (t) => {
+  const above = [ROOT_UNIT, t.state_id, t.lga_id, t.facility_id].filter(Boolean);
+  return { id: above.pop(), ancestor_ids: above };
+};
 
 test('Recommendations: authors stay within their area', () => {
-  const facilityTarget = { target_type: 'facility', state_id: STATE, lga_id: LGA };
-  const stateTarget = { target_type: 'state', state_id: STATE, lga_id: null };
+  const facilityTarget = { target_type: 'facility', unit: unitOf({ state_id: STATE, lga_id: LGA, facility_id: FAC }) };
+  const stateTarget = { target_type: 'state', unit: unitOf({ state_id: STATE }) };
   assert.equal(roleCanRecommend(role('lga_supervisor', 'lga', { lga_id: LGA }), facilityTarget), true);
   assert.equal(roleCanRecommend(role('lga_supervisor', 'lga', { lga_id: 'other' }), facilityTarget), false);
   assert.equal(roleCanRecommend(role('lga_supervisor', 'lga', { lga_id: LGA }), stateTarget), false, 'an LGA Supervisor cannot advise the whole state');
@@ -32,11 +40,11 @@ test('Recommendations: authors stay within their area', () => {
 });
 
 test('Recommendations: the right person answers, and steps follow the status', () => {
-  const rec = { author_id: 'a', target_type: 'facility', state_id: STATE, lga_id: LGA, facility_id: FAC, status: 'open', kind: 'start_project' };
+  const rec = { author_id: 'a', target_type: 'facility', state_id: STATE, lga_id: LGA, facility_id: FAC, org_unit_id: FAC, status: 'open', kind: 'start_project' };
   const focal = [role('facility_focal', 'facility', { facility_id: FAC })];
   assert.equal(roleResponds(focal[0], rec), true);
   assert.equal(roleResponds(role('facility_team_member', 'facility', { facility_id: FAC }), rec), false);
-  assert.equal(roleResponds(role('lga_supervisor', 'lga', { lga_id: LGA }), { ...rec, target_type: 'lga' }), true);
+  assert.equal(roleResponds(role('lga_supervisor', 'lga', { lga_id: LGA }), { ...rec, target_type: 'lga', facility_id: null, org_unit_id: LGA }), true);
 
   let can = permissionsFor('focal', focal, rec);
   assert.equal(can.can_acknowledge && can.can_address && can.can_start_plan, true);
@@ -51,4 +59,33 @@ test('Recommendations: the right person answers, and steps follow the status', (
   can = permissionsFor('focal', focal, { ...rec, kind: 'general', status: 'acknowledged' });
   assert.equal(can.can_acknowledge, false);
   assert.equal(can.can_start_plan, false);
+});
+
+test('Recommendations: the org unit rules give the same answers as the old rules', () => {
+  const places = [
+    { state_id: STATE, lga_id: null, facility_id: null },
+    { state_id: STATE, lga_id: LGA, facility_id: null },
+    { state_id: STATE, lga_id: LGA, facility_id: FAC },
+    { state_id: STATE, lga_id: 'l2', facility_id: 'f2' },
+    { state_id: 's2', lga_id: 'l3', facility_id: 'f3' }
+  ];
+  const typeOf = (p) => (p.facility_id ? 'facility' : p.lga_id ? 'lga' : 'state');
+  const roles = [];
+  for (const code of ['super_admin', 'national_admin', 'state_admin', 'state_coordinator', 'lga_supervisor', 'me_officer', 'facility_focal', 'facility_team_member', 'gon_administrator']) {
+    roles.push(role(code, 'national'), role(code, 'state', { state_id: STATE }), role(code, 'lga', { state_id: STATE, lga_id: LGA }),
+      role(code, 'facility', { state_id: STATE, lga_id: LGA, facility_id: FAC }));
+  }
+  let compared = 0;
+  for (const place of places) {
+    for (const target_type of [typeOf(place), ...(place.facility_id ? ['plan'] : [])]) {
+      const rec = { ...place, target_type, org_unit_id: unitOf(place).id };
+      const target = { target_type, unit: unitOf(place) };
+      for (const r of roles) {
+        assert.equal(roleCanRecommend(r, target), roleCanRecommendLegacy(r, { target_type, ...place }), `${r.code}/${r.scope_type} recommends ${target_type}`);
+        assert.equal(roleResponds(r, rec), roleRespondsLegacy(r, rec), `${r.code}/${r.scope_type} answers ${target_type}`);
+        compared += 1;
+      }
+    }
+  }
+  assert.ok(compared > 200);
 });

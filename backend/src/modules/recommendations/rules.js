@@ -1,6 +1,14 @@
 // Recommendations (requirements section 12): who may make them, who answers
 // them, and who may see them. Plain functions so they can be tested without
 // a database; the SQL fragments below say the same things for list queries.
+//
+// Since step 2d of the Org Unit work (8 December 2026) these rules use org
+// units: a recommendation's org_unit_id is the place it is about (the plan's
+// facility for a plan). The rules from before are kept as *_LEGACY so that
+// `npm run check:org-units` can show both give the same answers.
+
+import { coversSql } from '../shared/permissions.js';
+import { unitCovers } from '../shared/orgUnits.js';
 
 export const AUTHOR_ROLES = new Set([
   'super_admin',
@@ -30,9 +38,27 @@ export const STATUS_LABELS = {
 
 /**
  * Can this role assignment make a recommendation about this target?
- * target: { target_type, state_id, lga_id }
+ * target: { target_type, unit: { id, ancestor_ids } }, the org unit it is about.
+ * The role's unit must cover it. Facility-level roles do not make
+ * recommendations, and a unit never covers one above it, so an LGA
+ * Supervisor cannot address the whole state.
  */
 export function roleCanRecommend(role, target) {
+  if (!AUTHOR_ROLES.has(role.code) || role.scope_type === 'facility') return false;
+  return unitCovers(role.org_unit_id, target.unit);
+}
+
+/** Does this role assignment answer this recommendation? Same unit, right role. */
+export function roleResponds(role, rec) {
+  return role.code === RESPONDER_ROLE[rec.target_type] && String(role.org_unit_id) === String(rec.org_unit_id);
+}
+
+// The rules before org units, kept for the check script and the tests.
+/**
+ * Can this role assignment make a recommendation about this target?
+ * target: { target_type, state_id, lga_id }
+ */
+export function roleCanRecommendLegacy(role, target) {
   if (!AUTHOR_ROLES.has(role.code)) return false;
   if (role.scope_type === 'national') return true;
   if (role.scope_type === 'state') return String(role.state_id) === String(target.state_id);
@@ -43,7 +69,7 @@ export function roleCanRecommend(role, target) {
 }
 
 /** Does this role assignment answer this recommendation? */
-export function roleResponds(role, rec) {
+export function roleRespondsLegacy(role, rec) {
   const code = RESPONDER_ROLE[rec.target_type];
   if (role.code !== code) return false;
   if (rec.target_type === 'state') return role.scope_type === 'state' && String(role.state_id) === String(rec.state_id);
@@ -68,8 +94,8 @@ export function permissionsFor(userId, roles, rec) {
   };
 }
 
-// SQL: the user ($1) answers the recommendation (alias r).
-export const RESPONDS_SQL = `
+// SQL, before org units: the user ($1) answers the recommendation (alias r).
+export const RESPONDS_LEGACY_SQL = `
   EXISTS (
     SELECT 1 FROM user_role_assignments ra JOIN roles rr ON rr.id = ra.role_id
     WHERE ra.user_id = $1 AND (
@@ -79,12 +105,12 @@ export const RESPONDS_SQL = `
     )
   )`;
 
-// SQL: the user ($1) may see the recommendation (alias r): its author, the
+// SQL, before org units: the user ($1) may see the recommendation (alias r): its author, the
 // people who answer it, and plan viewers whose area covers what it is about.
 // GON Administrators are not plan viewers and do not see recommendations.
-export const VISIBLE_SQL = `(
+export const VISIBLE_LEGACY_SQL = `(
   r.author_id = $1
-  OR ${RESPONDS_SQL}
+  OR ${RESPONDS_LEGACY_SQL}
   OR EXISTS (
     SELECT 1 FROM user_role_assignments va JOIN roles vr ON vr.id = va.role_id
     WHERE va.user_id = $1
@@ -96,5 +122,32 @@ export const VISIBLE_SQL = `(
         OR (va.scope_type = 'lga' AND va.lga_id = r.lga_id)
         OR (va.scope_type = 'facility' AND va.facility_id = r.facility_id)
       )
+  )
+)`;
+
+// SQL: the user ($1) answers the recommendation (alias r): the role that
+// answers its kind of target, assigned to the same org unit.
+export const RESPONDS_SQL = `
+  EXISTS (
+    SELECT 1 FROM user_role_assignments ra JOIN roles rr ON rr.id = ra.role_id
+    WHERE ra.user_id = $1 AND ra.org_unit_id = r.org_unit_id
+      AND rr.code = CASE r.target_type
+        ${Object.entries(RESPONDER_ROLE).map(([t, code]) => `WHEN '${t}' THEN '${code}'`).join(' ')}
+      END
+  )`;
+
+// SQL: the user ($1) may see the recommendation (alias r): its author, the
+// people who answer it, and plan viewers whose org unit covers what it is
+// about. GON Administrators are not plan viewers and do not see them.
+export const VISIBLE_SQL = `(
+  r.author_id = $1
+  OR ${RESPONDS_SQL}
+  OR EXISTS (
+    SELECT 1 FROM user_role_assignments va JOIN roles vr ON vr.id = va.role_id
+    JOIN org_units ru ON ru.id = r.org_unit_id
+    WHERE va.user_id = $1
+      AND vr.code IN ('super_admin', 'national_admin', 'state_admin', 'state_coordinator',
+                      'lga_supervisor', 'facility_focal', 'facility_team_member', 'me_officer')
+      AND ${coversSql('ru', 'va.org_unit_id')}
   )
 )`;
