@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, HelpCircle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, HelpCircle, Network, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { CAUSE_CATEGORIES, repeatsProblem } from '../../lib/rootCauses.js';
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
@@ -135,6 +135,40 @@ function Fishbone({ causes, problem }) {
         </div>
       </div>
     </figure>
+  );
+}
+
+// The fishbone in a pop-up window, opened from a button on the tab.
+// A native <dialog> keeps keyboard focus inside and closes with Escape.
+function FishboneDialog({ open, onClose, causes, problem }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(e) => { if (e.target === ref.current) onClose(); }}
+      aria-labelledby="fishbone-title"
+      className="m-auto w-[min(1200px,95vw)] max-w-none rounded-2xl border border-[#cddcd7] bg-white p-0 shadow-2xl backdrop:bg-[#0f3d36]/50"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-[#e3ece9] px-5 py-4">
+        <div>
+          <h3 id="fishbone-title" className="text-lg font-semibold text-[#17322d]">Fishbone diagram</h3>
+          <p className="text-sm text-[#4a6660]">The root causes by category, all pointing at the problem.</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close the fishbone diagram" className="rounded-lg p-2 text-[#2e4a44] hover:bg-[#f3f8f6]">
+          <X aria-hidden="true" className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="max-h-[80vh] overflow-auto p-5">
+        {open && <Fishbone causes={causes} problem={problem} />}
+      </div>
+    </dialog>
   );
 }
 
@@ -325,6 +359,7 @@ export default function RootCausesTab({
 }) {
   const [guideOpen, setGuideOpen] = useState(() => (canEdit || plan.is_example ? guideStartsOpen() : false));
   const [adding, setAdding] = useState(false);
+  const [fishboneOpen, setFishboneOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [addError, setAddError] = useState('');
   const [formKey, setFormKey] = useState(0);
@@ -358,6 +393,14 @@ export default function RootCausesTab({
               : 'Written by the facility team. Priority causes are the ones the team chose to work on.'}
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setFishboneOpen(true)}
+          className="hidden items-center gap-2 rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] md:inline-flex"
+        >
+          <Network aria-hidden="true" className="h-4 w-4" /> View fishbone diagram
+        </button>
         <button
           type="button"
           onClick={() => setGuideOpen((open) => !open)}
@@ -366,6 +409,7 @@ export default function RootCausesTab({
         >
           <HelpCircle aria-hidden="true" className="h-4 w-4" /> {guideOpen ? 'Hide the guide' : 'What is a root cause?'}
         </button>
+        </div>
       </div>
 
       {guideOpen && <Guide examplePath={plan.is_example ? null : examplePath} onHide={() => setGuideOpen(false)} />}
@@ -389,7 +433,7 @@ export default function RootCausesTab({
         </div>
       )}
 
-      <Fishbone causes={causes} problem={plan.description} />
+      <FishboneDialog open={fishboneOpen} onClose={() => setFishboneOpen(false)} causes={causes} problem={plan.description} />
       <p className="text-xs text-[#4a6660] md:hidden">On a phone the causes show as a list. Open the plan on a computer to see the fishbone diagram.</p>
 
       {canEdit && (
