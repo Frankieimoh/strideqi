@@ -215,7 +215,7 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
 
 // ------------------------------------------------------------- M&E review
 
-function ReviewControls({ api, result, onDone }) {
+function ReviewControls({ api, result, canReturn, onDone }) {
   const [returning, setReturning] = useState(false);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -255,7 +255,7 @@ function ReviewControls({ api, result, onDone }) {
           <button type="button" disabled={busy} onClick={() => act('verify')} className="inline-flex items-center gap-1 rounded-md bg-[#087f73] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60">
             <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" /> {busy ? 'Verifying…' : 'Verify'}
           </button>
-          <button type="button" disabled={busy} onClick={() => setReturning(true)} className={smallButton}>Return</button>
+          {canReturn && <button type="button" disabled={busy} onClick={() => setReturning(true)} className={smallButton}>Return</button>}
         </div>
       )}
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
@@ -399,7 +399,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
                       <StatusBadge status={r.status} />
                       {r.status === 'verified' && r.reviewed_by_name && <span className="mt-1 block text-xs text-[#4a6660]">by {r.reviewed_by_name}</span>}
                       {r.review_comment && <span className={`mt-1 block text-xs ${r.status === 'returned' ? 'text-[#8f2b1c]' : 'text-[#4a6660]'}`}>“{r.review_comment}”</span>}
-                      {canVerify && r.status === 'submitted' && <ReviewControls api={api} result={r} onDone={done} />}
+                      {canVerify && r.status === 'submitted' && <ReviewControls api={api} result={r} canReturn={!planCompleted} onDone={done} />}
                       {canVerify && r.status === 'verified' && !planCompleted && <UndoVerification api={api} result={r} onDone={done} />}
                       {r.kind === 'baseline' && baselineOnObjective && r.status !== 'verified' && (
                         <Link to={objectivesPath} className="mt-2 block text-xs font-semibold text-[#087f73] underline">

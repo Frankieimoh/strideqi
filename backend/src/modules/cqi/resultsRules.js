@@ -1,3 +1,4 @@
+import { coversSql } from '../shared/permissions.js';
 // Results against SMART objectives (requirements section 13). Pure rules, so
 // the unit tests can load them without a database.
 
@@ -97,8 +98,36 @@ export function towardsTarget(baseline, latest, target) {
   return Math.round(((l - b) / (t - b)) * 100);
 }
 
-// SQL: the user ($1) is an M&E Officer whose area covers the facility (alias f).
+// SQL: the user ($1) is an M&E Officer whose org unit covers the facility
+// (alias f): the officer's unit is the facility or sits above it.
 export const ME_COVERS_SQL = `
+  EXISTS (
+    SELECT 1 FROM user_role_assignments ma JOIN roles mr ON mr.id = ma.role_id
+    JOIN org_units mfu ON mfu.id = f.org_unit_id
+    WHERE ma.user_id = $1 AND mr.code = 'me_officer'
+      AND ${coversSql('mfu', 'ma.org_unit_id')}
+  )`;
+
+// SQL: the M&E Officers to tell about a result at facility $1. The closest
+// level answers: of the active officers whose unit covers the facility, only
+// those whose unit is lowest in the tree (LGA before state, state before
+// national), so national officers are not told about every number.
+export const ME_TO_TELL_SQL = `
+  WITH m AS (
+    SELECT a.user_id, cardinality(ou.ancestor_ids) AS depth
+    FROM facilities f
+    JOIN org_units fu ON fu.id = f.org_unit_id
+    JOIN user_role_assignments a ON ${coversSql('fu', 'a.org_unit_id')}
+    JOIN roles r ON r.id = a.role_id AND r.code = 'me_officer'
+    JOIN org_units ou ON ou.id = a.org_unit_id
+    JOIN users u ON u.id = a.user_id AND u.is_active = true
+    WHERE f.id = $1
+  )
+  SELECT DISTINCT user_id FROM m WHERE depth = (SELECT max(depth) FROM m)`;
+
+// Before org units (kept for npm run check:org-units).
+// SQL: the user ($1) is an M&E Officer whose area covers the facility (alias f).
+export const ME_COVERS_LEGACY_SQL = `
   EXISTS (
     SELECT 1 FROM user_role_assignments ma JOIN roles mr ON mr.id = ma.role_id
     JOIN lgas ml ON ml.id = f.lga_id
@@ -108,6 +137,17 @@ export const ME_COVERS_SQL = `
       OR (ma.scope_type = 'lga' AND ma.lga_id = f.lga_id)
     )
   )`;
+
+// Before org units (kept for npm run check:org-units).
+export const ME_TO_TELL_LEGACY_SQL = `
+  WITH f AS (SELECT f.lga_id, l.state_id FROM facilities f JOIN lgas l ON l.id = f.lga_id WHERE f.id = $1),
+  m AS (
+    SELECT a.user_id, CASE a.scope_type WHEN 'lga' THEN 1 WHEN 'state' THEN 2 ELSE 3 END AS level
+      FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+      JOIN users u ON u.id = a.user_id AND u.is_active = true, f
+     WHERE r.code = 'me_officer' AND (a.scope_type = 'national'
+       OR (a.scope_type = 'state' AND a.state_id = f.state_id) OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)))
+  SELECT DISTINCT user_id FROM m WHERE level = (SELECT min(level) FROM m)`;
 
 // SQL: the user ($1) may see verification lists for the facility (alias f):
 // M&E Officers in their area, and the Super Administrator.

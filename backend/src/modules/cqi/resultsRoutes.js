@@ -6,6 +6,7 @@ import { audit, notify } from '../shared/admin.js';
 import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
 import {
   ME_COVERS_SQL,
+  ME_TO_TELL_SQL,
   isPercentUnit,
   localToday,
   monthRange,
@@ -218,19 +219,10 @@ router.post('/objectives/:id/results', asyncRoute(async (req, res) => {
 }));
 
 // Tell the M&E Officers who cover the facility that a result waits for them.
-// The closest level answers: LGA M&E if the LGA has one, otherwise state,
-// otherwise national, so national officers are not told about every number.
+// The closest level answers (see ME_TO_TELL_SQL): LGA M&E if the LGA has one,
+// otherwise state, otherwise national.
 async function tellMe(client, facilityId, referenceNo, kind, resent) {
-  const officers = (await client.query(
-    `WITH f AS (SELECT f.lga_id, l.state_id FROM facilities f JOIN lgas l ON l.id = f.lga_id WHERE f.id = $1),
-     m AS (
-       SELECT a.user_id, CASE a.scope_type WHEN 'lga' THEN 1 WHEN 'state' THEN 2 ELSE 3 END AS level
-         FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
-         JOIN users u ON u.id = a.user_id AND u.is_active = true, f
-        WHERE r.code = 'me_officer' AND (a.scope_type = 'national'
-          OR (a.scope_type = 'state' AND a.state_id = f.state_id) OR (a.scope_type = 'lga' AND a.lga_id = f.lga_id)))
-     SELECT DISTINCT user_id FROM m WHERE level = (SELECT min(level) FROM m)`,
-    [facilityId])).rows;
+  const officers = (await client.query(ME_TO_TELL_SQL, [facilityId])).rows;
   for (const o of officers) {
     await notify(client, o.user_id, 'cqi.result.waiting', `Result to verify: ${referenceNo}`,
       resent ? `A returned ${kind} result was corrected and sent back.` : `A new ${kind} result is waiting for verification.`,
@@ -437,6 +429,13 @@ for (const [action, status] of [['verify', 'verified'], ['return', 'returned']])
         return res.status(409).json({
           error: current.status === 'verified' ? 'This result is already verified.' : 'This result was returned and is waiting for the facility to correct it.'
         });
+      }
+      // M&E can still verify a result after the plan is completed, because
+      // verification is optional for completion. Returning it is refused then:
+      // the facility can no longer correct a completed plan.
+      if (action === 'return' && ['completed', 'closed'].includes(current.implementation_status)) {
+        await c.query('ROLLBACK');
+        return res.status(409).json({ error: 'This plan is completed, so the facility cannot correct it. Verify the result, or ask the State CQI Coordinator to reopen the plan.' });
       }
       await c.query(
         `UPDATE objective_results SET status = $2, reviewed_by = $3, reviewed_at = now(), review_comment = $4 WHERE id = $1`,

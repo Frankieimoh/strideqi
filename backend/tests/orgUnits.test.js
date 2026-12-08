@@ -124,3 +124,13 @@ test('GON rules use the org unit check and still name the GON role', async () =>
   }
   assert.match(GON_SEEN_SQL, /NOT p\.is_example/);
 });
+
+test('M&E rules use the org unit check; the closest officers are the lowest in the tree', async () => {
+  const { ME_COVERS_SQL, ME_TO_TELL_SQL } = await import('../src/modules/cqi/resultsRules.js');
+  assert.match(ME_COVERS_SQL, /mfu\.ancestor_ids @> ARRAY\[ma\.org_unit_id\]/);
+  assert.match(ME_COVERS_SQL, /'me_officer'/);
+  assert.doesNotMatch(ME_COVERS_SQL, /state_id|lga_id/);
+  assert.match(ME_TO_TELL_SQL, /fu\.ancestor_ids @> ARRAY\[a\.org_unit_id\]/);
+  assert.match(ME_TO_TELL_SQL, /depth = \(SELECT max\(depth\) FROM m\)/);
+  assert.match(ME_TO_TELL_SQL, /u\.is_active = true/);
+});

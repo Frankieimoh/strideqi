@@ -14,7 +14,7 @@ const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-4 py-2 t
 const when = (value) =>
   value ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
-const TAB_FOR = { endlines_verified: 'results', activities_closed: 'actions', no_waiting_progress: 'progress' };
+const TAB_FOR = { endlines_recorded: 'results', activities_closed: 'actions', no_waiting_progress: 'progress' };
 
 export default function CompletionPanel({ api, plan, planBase, onChanged }) {
   const [state, setState] = useState(null);
@@ -97,8 +97,9 @@ export default function CompletionPanel({ api, plan, planBase, onChanged }) {
           <Flag aria-hidden="true" className="h-4 w-4 text-[#087f73]" /> Completing the plan
         </h3>
         <p className="mt-1 text-sm text-[#4a6660]">
-          When the work is done, the Focal Person completes the plan. It needs an endline verified by M&E for every objective, every
-          activity completed or cancelled, and a short closing note. A completed plan is locked.
+          When the work is done, the Focal Person completes the plan. It needs an endline recorded for every objective, every activity
+          completed or cancelled, and a short closing note. M&E can verify the endlines before or after completion. A completed plan is
+          locked.
         </p>
       </div>
       {state.reopened && (

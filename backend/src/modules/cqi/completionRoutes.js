@@ -5,10 +5,13 @@ import { requireAuth } from '../../middleware/auth.js';
 import { audit, notify } from '../shared/admin.js';
 import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
 
-// Completing a CQI plan (agreed 10 November 2026). The Facility Focal Person
-// completes an approved plan once every objective has an endline verified by
-// M&E, every activity is completed or cancelled, no progress report is waiting
-// for validation, and a closing note is written. The plan then locks. The
+// Completing a CQI plan (agreed 10 November 2026; changed 8 December 2026 so
+// that M&E verification is optional). The Facility Focal Person completes an
+// approved plan once every objective has an endline recorded (and not returned
+// by M&E), every activity is completed or cancelled, no progress report is
+// waiting for validation, and a closing note is written. An endline still
+// waiting for M&E does not hold the plan back: M&E can verify it later, and
+// until then it shows as "Not verified". The plan then locks. The
 // State CQI Coordinator of the plan's state (or the Super Administrator) can
 // reopen it with a reason.
 
@@ -53,7 +56,6 @@ export async function completionChecks(client, plan) {
   const endlineIssues = objectives.flatMap((o, i) => {
     const label = `Objective ${i + 1}`;
     if (!o.endline) return [`${label}: record the endline on the Results tab`];
-    if (o.endline === 'submitted') return [`${label}: the endline is waiting for M&E to verify it`];
     if (o.endline === 'returned') return [`${label}: M&E returned the endline; correct it on the Results tab`];
     return [];
   });
@@ -65,8 +67,8 @@ export async function completionChecks(client, plan) {
       issues: plan.approval_status === 'approved' ? [] : ['Only an approved plan can be completed']
     },
     {
-      key: 'endlines_verified',
-      label: 'Every objective has an endline verified by M&E',
+      key: 'endlines_recorded',
+      label: 'Every objective has an endline recorded',
       issues: objectives.length ? endlineIssues : ['The plan has no objectives']
     },
     {

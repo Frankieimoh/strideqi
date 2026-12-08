@@ -15,6 +15,10 @@ import {
   GON_SEEN_SQL, GON_SEEN_LEGACY_SQL,
   GON_STATE_SQL, GON_STATE_LEGACY_SQL
 } from '../modules/shared/permissions.js';
+import {
+  ME_COVERS_SQL, ME_COVERS_LEGACY_SQL,
+  ME_TO_TELL_SQL, ME_TO_TELL_LEGACY_SQL
+} from '../modules/cqi/resultsRules.js';
 
 const checks = [
   {
@@ -103,6 +107,11 @@ try {
             FROM facilities f JOIN lgas l ON l.id = f.lga_id`
     },
     {
+      name: 'facilities each M&E Officer can verify',
+      sql: `SELECT f.name AS place, (${ME_COVERS_LEGACY_SQL}) AS before, (${ME_COVERS_SQL}) AS after
+            FROM facilities f`
+    },
+    {
       name: 'plans each GON Administrator can read',
       sql: `SELECT p.reference_no AS place, (${GON_SEEN_LEGACY_SQL}) AS before, (${GON_SEEN_SQL}) AS after
             FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id`
@@ -122,6 +131,20 @@ try {
       d => `${d.email} on ${d.place}: old ${d.before ? 'yes' : 'no'}, new ${d.after ? 'yes' : 'no'}`
     );
   }
+
+  // Same M&E Officers told about a new result at each facility.
+  const facilities = (await pool.query('SELECT id, name FROM facilities ORDER BY name')).rows;
+  const told = [];
+  for (const facility of facilities) {
+    const before = (await pool.query(ME_TO_TELL_LEGACY_SQL, [facility.id])).rows.map(r => r.user_id).sort();
+    const after = (await pool.query(ME_TO_TELL_SQL, [facility.id])).rows.map(r => r.user_id).sort();
+    if (before.join() !== after.join()) told.push({ facility: facility.name, before: before.length, after: after.length });
+  }
+  report(
+    `Same M&E Officers told about a new result, for each of ${facilities.length} facilities`,
+    told,
+    d => `${d.facility}: old ${d.before} officer(s), new ${d.after}`
+  );
 
   console.log(problems === 0 ? '\nAll org unit checks passed.' : `\n${problems} problem(s) found.`);
   if (problems) process.exitCode = 1;
