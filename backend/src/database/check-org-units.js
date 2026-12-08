@@ -1,0 +1,116 @@
+// Checks the org unit tree (migration 026) against the old state, LGA and
+// facility columns, and checks that the org unit rule shows every user exactly
+// the same facilities as today's rule. Reads only; changes nothing.
+//
+// Run from the backend folder after `npm run migrate`:
+//   npm run check:org-units
+//
+// It prints each check with OK or the problems found, and ends with exit
+// code 1 if anything differs.
+
+import { pool } from '../config/db.js';
+import { PLAN_VIEW_SQL } from '../modules/shared/permissions.js';
+import { PLAN_VIEW_OU_SQL } from '../modules/shared/orgUnits.js';
+
+const checks = [
+  {
+    name: 'Exactly one top unit (Nigeria)',
+    sql: `SELECT count(*)::int AS n FROM org_units WHERE parent_id IS NULL HAVING count(*) <> 1`
+  },
+  {
+    name: 'Each state sits under the top unit at State level',
+    sql: `SELECT s.name FROM states s JOIN org_units u ON u.id = s.org_unit_id
+          JOIN org_unit_levels lv ON lv.id = u.level_id
+          WHERE lv.code <> 'state' OR u.parent_id IS DISTINCT FROM (SELECT id FROM org_units WHERE parent_id IS NULL)
+             OR u.name <> s.name`
+  },
+  {
+    name: 'Each LGA sits under its own state at LGA level',
+    sql: `SELECT l.name FROM lgas l JOIN states s ON s.id = l.state_id
+          JOIN org_units u ON u.id = l.org_unit_id JOIN org_unit_levels lv ON lv.id = u.level_id
+          WHERE lv.code <> 'lga' OR u.parent_id <> s.org_unit_id OR u.name <> l.name`
+  },
+  {
+    name: 'Each facility sits under its own LGA at Facility level, open or closed as before',
+    sql: `SELECT f.name FROM facilities f JOIN lgas l ON l.id = f.lga_id
+          JOIN org_units u ON u.id = f.org_unit_id JOIN org_unit_levels lv ON lv.id = u.level_id
+          WHERE lv.code <> 'facility' OR u.parent_id <> l.org_unit_id OR u.name <> f.name
+             OR u.is_open <> (f.closed_at IS NULL)`
+  },
+  {
+    name: 'Every unit lists the right units above it',
+    sql: `WITH RECURSIVE tree AS (
+            SELECT id, '{}'::uuid[] AS expected FROM org_units WHERE parent_id IS NULL
+            UNION ALL
+            SELECT c.id, t.expected || t.id FROM org_units c JOIN tree t ON c.parent_id = t.id
+          )
+          SELECT u.name FROM org_units u LEFT JOIN tree t ON t.id = u.id
+          WHERE t.id IS NULL OR u.ancestor_ids <> t.expected`
+  },
+  {
+    name: 'Every role assignment points at the unit of its place',
+    sql: `SELECT a.id FROM user_role_assignments a
+          WHERE a.org_unit_id IS DISTINCT FROM org_unit_for_place(a.scope_type, a.state_id, a.lga_id, a.facility_id)`
+  },
+  {
+    name: 'Every role history row points at the unit of its place',
+    sql: `SELECT h.id FROM role_assignment_history h
+          WHERE h.org_unit_id IS DISTINCT FROM org_unit_for_place(h.scope_type, h.state_id, h.lga_id, h.facility_id)`
+  },
+  {
+    name: 'Every plan points at the unit of its facility',
+    sql: `SELECT p.reference_no FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id
+          WHERE p.org_unit_id IS DISTINCT FROM f.org_unit_id`
+  }
+];
+
+let problems = 0;
+
+function report(name, rows, describe) {
+  if (rows.length === 0) {
+    console.log(`OK    ${name}`);
+    return;
+  }
+  problems += rows.length;
+  console.log(`FAIL  ${name}: ${rows.length} problem(s)`);
+  for (const row of rows.slice(0, 10)) console.log(`        ${describe(row)}`);
+  if (rows.length > 10) console.log(`        … and ${rows.length - 10} more`);
+}
+
+try {
+  for (const check of checks) {
+    const { rows } = await pool.query(check.sql);
+    report(check.name, rows, row => Object.values(row).join(', '));
+  }
+
+  // Same facilities visible to every user under the old and the new rule.
+  const users = (await pool.query(
+    `SELECT DISTINCT u.id, u.email FROM users u JOIN user_role_assignments a ON a.user_id = u.id ORDER BY u.email`
+  )).rows;
+  const differences = [];
+  for (const user of users) {
+    const { rows } = await pool.query(
+      `SELECT f.name, (${PLAN_VIEW_SQL}) AS before, (${PLAN_VIEW_OU_SQL}) AS after
+       FROM facilities f JOIN lgas l ON l.id = f.lga_id`,
+      [user.id]
+    );
+    for (const row of rows) {
+      if (row.before !== row.after) {
+        differences.push({ email: user.email, facility: row.name, before: row.before, after: row.after });
+      }
+    }
+  }
+  report(
+    `Same facilities visible to each of ${users.length} users with a role, old rule and org unit rule`,
+    differences,
+    d => `${d.email} on ${d.facility}: old ${d.before ? 'can' : 'cannot'} see, new ${d.after ? 'can' : 'cannot'}`
+  );
+
+  console.log(problems === 0 ? '\nAll org unit checks passed.' : `\n${problems} problem(s) found.`);
+  if (problems) process.exitCode = 1;
+} catch (error) {
+  console.error('Org unit check failed:', error.message);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}
