@@ -1,10 +1,9 @@
 import {
-  Activity,
   ChevronLeft,
   ChevronRight,
-  HeartPulse,
   X
 } from 'lucide-react';
+import { BrandMark, BrandName } from '../brand/BrandMark.jsx';
 
 export default function Sidebar({
   navigation,
@@ -40,9 +39,7 @@ export default function Sidebar({
 
           <div className="flex min-w-0 items-center gap-3">
 
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#087f73]">
-              <HeartPulse size={24} />
-            </div>
+            <BrandMark size={44} />
 
             <div
               className={
@@ -51,13 +48,9 @@ export default function Sidebar({
                   : 'min-w-0'
               }
             >
-              <h1 className="truncate text-base font-bold">
-                ECEWS Bridge
+              <h1 className="truncate text-lg font-bold tracking-tight">
+                <BrandName />
               </h1>
-
-              <p className="text-xs text-[#b6dcd2]">
-                CQI Management System
-              </p>
             </div>
 
           </div>
@@ -159,33 +152,6 @@ export default function Sidebar({
               );
             })}
           </nav>
-
-          {/* QUALITY IMPROVEMENT MESSAGE */}
-          <div
-            className={`
-              mt-9 rounded-2xl
-              border border-white/10
-              bg-white/5 p-4
-              ${
-                sidebarCollapsed
-                  ? 'lg:hidden'
-                  : ''
-              }
-            `}
-          >
-            <div className="mb-2 flex items-center gap-2 text-[#b6dcd2]">
-              <Activity size={17} />
-
-              <span className="text-xs font-semibold">
-                Quality Improvement
-              </span>
-            </div>
-
-            <p className="text-xs leading-5 text-[#d5eae5]">
-              Supporting continuous improvement in
-              healthcare service delivery.
-            </p>
-          </div>
 
         </div>
 

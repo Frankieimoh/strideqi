@@ -1,4 +1,5 @@
 import { ChevronDown, Menu } from 'lucide-react';
+import { BRAND } from '../../lib/brand.js';
 import NotificationBell from './NotificationBell.jsx';
 
 function getInitials(name) {
@@ -48,8 +49,7 @@ export default function Header({
                 </h2>
 
                 <p className="hidden text-xs text-[#4a6660] sm:block">
-                  Continuous Quality Improvement
-                  Management System
+                  {BRAND.name} · {BRAND.fullName}
                 </p>
               </div>
 

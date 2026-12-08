@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  HeartPulse,
   LoaderCircle,
   LockKeyhole,
   Mail,
@@ -15,6 +14,8 @@ import {
 import { API_BASE } from '../lib/api.js';
 import ClarifyRegistration from '../components/users/ClarifyRegistration.jsx';
 import ReplaceTemporaryPassword from '../components/users/ReplaceTemporaryPassword.jsx';
+import { BrandMark, BrandName } from '../components/brand/BrandMark.jsx';
+import { BRAND } from '../lib/brand.js';
 
 export default function Login({ onLogin, onCreateAccount, notice: initialNotice = '' }) {
   const [email, setEmail] = useState('');
@@ -199,17 +200,15 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
             {/* Application branding */}
             <div className="flex items-center gap-3">
 
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10">
-                <HeartPulse size={27} />
-              </div>
+              <BrandMark size={48} />
 
               <div>
-                <p className="text-lg font-bold tracking-tight">
-                  ECEWS Bridge CQI
+                <p className="text-xl font-bold tracking-tight">
+                  <BrandName />
                 </p>
 
                 <p className="text-xs text-[#c4e5dc]">
-                  Healthcare Quality Improvement
+                  {BRAND.fullName}
                 </p>
               </div>
 
@@ -223,11 +222,11 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
               </p>
 
               <h1 className="max-w-md text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-                Better care through continuous improvement.
+                {BRAND.tagline}
               </h1>
 
               <p className="mt-5 max-w-md text-sm leading-7 text-[#d5eae5]">
-                Continuous Quality Improvement Management System
+                Plan, track and review CQI projects across facilities, LGAs and states, in one place.
               </p>
 
               {/* Healthcare heartbeat illustration */}
@@ -276,10 +275,13 @@ export default function Login({ onLogin, onCreateAccount, notice: initialNotice 
 
             </div>
 
-            {/* Copyright text */}
-            <footer className="mt-auto pt-12">
-              <p className="text-xs font-medium text-[#b6dcd2]">
-                @CQI Project 2026. v1.0.0
+            {/* Footer: who developed it */}
+            <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-5 text-xs text-[#b6dcd2]">
+              <p>
+                Developed by <strong className="font-semibold text-white">{BRAND.developedBy}</strong>
+              </p>
+              <p>
+                {BRAND.name} v{BRAND.version} · © {BRAND.year}
               </p>
             </footer>
 

@@ -3,6 +3,7 @@
 // (requirements section 14). The libraries load only when someone downloads.
 
 import { CAUSE_CATEGORIES } from './rootCauses.js';
+import { BRAND } from './brand.js';
 
 const safe = (text) => String(text).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 const stamp = () => new Date().toISOString().slice(0, 10);
@@ -85,7 +86,7 @@ export async function downloadReportPdf(report, filterText) {
     pageMargins: [28, 34, 28, 40],
     defaultStyle: { font: 'Roboto', fontSize, color: '#1a1f1e' },
     footer: (page, pages) => ({
-      text: `ECEWS Bridge CQI · ${report.title} · ${stamp()} · page ${page} of ${pages}`,
+      text: `${BRAND.name} · ${report.title} · ${stamp()} · page ${page} of ${pages}`,
       fontSize: 7, color: muted, alignment: 'center', margin: [0, 14, 0, 0]
     }),
     content: [
@@ -171,7 +172,7 @@ export async function downloadPlanPdf(data) {
     defaultStyle: { font: 'Roboto', fontSize: 10, lineHeight: 1.2, color: '#1a1f1e' },
     styles: { h2: { fontSize: 12, bold: true, margin: [0, 14, 0, 4] } },
     footer: (page, pages) => ({
-      text: `ECEWS Bridge CQI · ${plan.reference_no} · printed ${stamp()} · page ${page} of ${pages}`,
+      text: `${BRAND.name} · ${plan.reference_no} · printed ${stamp()} · page ${page} of ${pages}`,
       fontSize: 7.5, color: muted, alignment: 'center', margin: [0, 16, 0, 0]
     }),
     content: [

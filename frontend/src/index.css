@@ -45,7 +45,7 @@ button:disabled {
   outline-offset: 2px;
 }
 
-/* ECEWS Bridge CQI healthcare design tokens */
+/* StrideQI design tokens */
 :root {
   --bridge-forest: #123f3a;
   --bridge-teal: #087f73;

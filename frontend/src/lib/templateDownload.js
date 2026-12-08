@@ -4,6 +4,7 @@
 // A blank form holds no patient information.
 
 import { CAUSE_CATEGORIES, FREQUENCY_LABEL, GAP_SOURCES } from './rootCauses.js';
+import { BRAND } from './brand.js';
 
 const BLANK_ACTIVITY_ROWS = 3;
 const BLANK_CAUSE_LINES = 1;
@@ -129,7 +130,7 @@ export async function downloadTemplatePdf(template) {
       note: { fontSize: 8.5, color: muted }
     },
     footer: (page, pages) => ({
-      text: `ECEWS Bridge CQI · ${m.title} · page ${page} of ${pages}`,
+      text: `${BRAND.name} · ${m.title} · page ${page} of ${pages}`,
       fontSize: 7.5, color: muted, alignment: 'center', margin: [0, 16, 0, 0]
     }),
     content: [
@@ -198,7 +199,7 @@ export async function downloadTemplatePdf(template) {
 
       { columns: [signature('PREPARED BY'), signature('APPROVED BY')], columnGap: 30, margin: [0, 24, 0, 0], unbreakable: true },
       {
-        text: 'Printed from ECEWS Bridge CQI. Fill in by hand with your CQI team, then enter the plan in the system so it can be reviewed. This blank form holds no patient information.',
+        text: `Printed from ${BRAND.name}. Fill in by hand with your CQI team, then enter the plan in the system so it can be reviewed. This blank form holds no patient information.`,
         style: 'note',
         margin: [0, 18, 0, 0]
       }
@@ -274,7 +275,7 @@ export async function downloadTemplateDocx(template) {
   ];
 
   const doc = new Document({
-    creator: 'ECEWS Bridge CQI',
+    creator: BRAND.name,
     title: `CQI template: ${m.title}`,
     styles: { default: { document: { run: { font: 'Calibri', size: 20 } } } },
     sections: [{
@@ -335,7 +336,7 @@ export async function downloadTemplateDocx(template) {
           spacing: { before: 300 },
           alignment: AlignmentType.LEFT,
           children: [new TextRun({
-            text: 'Printed from ECEWS Bridge CQI. Fill in by hand with your CQI team, then enter the plan in the system so it can be reviewed. This blank form holds no patient information.',
+            text: `Printed from ${BRAND.name}. Fill in by hand with your CQI team, then enter the plan in the system so it can be reviewed. This blank form holds no patient information.`,
             size: 16,
             color: muted
           })]

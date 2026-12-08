@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { KeyRound, LogOut, MapPinned, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Info, KeyRound, LogOut, MapPinned, ShieldCheck } from 'lucide-react';
+import { BRAND } from '../../lib/brand.js';
 
 function getInitials(name) {
   if (!name) return 'U';
@@ -23,6 +25,8 @@ export default function AccountDropdown({
   handleLogout,
   onOpenAccount
 }) {
+  const [aboutOpen, setAboutOpen] = useState(false);
+
     return accountOpen
     ? createPortal(
           <div
@@ -121,6 +125,25 @@ export default function AccountDropdown({
                 <KeyRound size={18} />
                 Email and password
               </button>
+              <button
+                type="button"
+                onClick={() => setAboutOpen((open) => !open)}
+                aria-expanded={aboutOpen}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-[#123f3a] hover:bg-[#f3f7f6]"
+              >
+                <Info size={18} />
+                <span className="flex-1">About {BRAND.name}</span>
+                <ChevronDown size={16} className={aboutOpen ? 'rotate-180 transition' : 'transition'} aria-hidden="true" />
+              </button>
+              {aboutOpen && (
+                <div className="mx-3 mb-2 rounded-lg bg-[#f6f8f8] px-3 py-3 text-xs leading-5 text-[#4a6660]">
+                  <p className="text-sm font-bold text-[#123f3a]">{BRAND.name} v{BRAND.version}</p>
+                  <p>{BRAND.fullName}</p>
+                  <p className="mt-1">
+                    Developed by <strong className="font-semibold text-[#123f3a]">{BRAND.developedBy}</strong> · © {BRAND.year}
+                  </p>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleLogout}

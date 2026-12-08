@@ -266,7 +266,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
       all.push(...r.rows);
       if (all.length >= r.total) break;
     }
-    downloadCsv('ECEWS_Bridge_facilities.csv',
+    downloadCsv('StrideQI_facilities.csv',
       ['State', 'LGA', 'Facility', 'Facility type', 'NHFR Code', 'Latitude', 'Longitude', 'Coordinate Source', 'Focal Person', 'Team members', 'Open CQI plans', 'Status'],
       all.map((f) => [f.state_name, f.lga_name, f.name, f.facility_type, f.nhfr_code, f.latitude, f.longitude, f.coordinate_source, f.focal, f.team, f.open_plans, f.is_active ? 'Open' : 'Closed']));
   }

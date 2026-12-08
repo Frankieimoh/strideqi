@@ -118,7 +118,7 @@ function FacilityImport({ api, states, initialStateId, onDone }) {
     }
   }
 
-  const template = () => downloadCsv('ECEWS_Bridge_facility_import_template.csv',
+  const template = () => downloadCsv('StrideQI_facility_import_template.csv',
     ['LGA', 'Facility', 'Facility type', 'NHFR Code', 'Latitude', 'Longitude', 'Coordinate Source'],
     [['Uyo', "St. Luke's Hospital Anua", 'Mission hospital', '03/31/1/2/1/0004', '5.030273', '7.958679', 'GRID3']]);
 
