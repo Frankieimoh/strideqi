@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { SUPER_ADMIN_ONLY_ROLES } from '../shared/permissions.js';
+import { ROLE_SCOPES, SUPER_ADMIN_ONLY_ROLES, UNASSIGNABLE_ROLES, isValidRoleScope } from '../shared/permissions.js';
 import { emailInUse, setPassword, temporaryPassword } from '../shared/credentials.js';
 import {
   ROLE_LABELS, adminScope, isAdmin, managesState, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL,
-  PAGE_SIZES, notify, audit
+  PAGE_SIZES, notify, audit, resolveGeography, startRoleHistory
 } from '../shared/admin.js';
 
 // User directory for the Super Administrator (all states) and the State CQI
@@ -410,5 +410,90 @@ router.post('/users/:id/reset-password', (req, res, next) => inTransaction(req, 
   });
   return true;
 }));
+
+// The Super Administrator adds a user directly (agreed 8 December 2026,
+// mockup 5). The account is approved at once with one role at one place.
+// StrideQI makes a temporary password, shown once to the Super Administrator
+// and never stored in plain text; the user must replace it at first sign-in.
+const addUserBody = z.object({
+  fullName: z.string().trim().min(2, 'Enter the full name').max(180),
+  email: z.string().trim().email('Enter a valid email address').max(254),
+  roleCode: z.enum(Object.keys(ROLE_SCOPES).filter((code) => !UNASSIGNABLE_ROLES.has(code))),
+  scopeType: z.enum(['national', 'state', 'lga', 'facility']),
+  stateId: uuid.nullish(),
+  lgaId: uuid.nullish(),
+  facilityId: uuid.nullish(),
+  note: z.string().trim().max(2000).optional().default('')
+}).strict();
+
+router.post('/users', async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const scope = await adminScope(client, req.user.id);
+    if (!scope.national) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Only the Super Administrator adds users.' });
+    }
+    const p = addUserBody.safeParse(req.body);
+    if (!p.success) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: p.error.issues[0]?.message || 'Check the details' });
+    }
+    const d = p.data;
+    if (!isValidRoleScope(d.roleCode, d.scopeType)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: `${ROLE_LABELS[d.roleCode]} is not given at that level.` });
+    }
+    // Only the id for the role's level is kept (a facility role stores the facility only).
+    const place = await resolveGeography(client, {
+      scopeType: d.scopeType,
+      stateId: d.scopeType === 'state' ? d.stateId : null,
+      lgaId: d.scopeType === 'lga' ? d.lgaId : null,
+      facilityId: d.scopeType === 'facility' ? d.facilityId : null
+    });
+    if (!place) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Choose the place for this role.' });
+    }
+    if (await emailInUse(client, d.email, '00000000-0000-0000-0000-000000000000')) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'An account already uses that email address.' });
+    }
+
+    const temporary = temporaryPassword();
+    const user = (await client.query(
+      `INSERT INTO users (full_name, email, password_hash, is_active, account_status)
+       VALUES ($1, $2, 'not-set', true, 'approved') RETURNING id`,
+      [d.fullName, d.email]
+    )).rows[0];
+    await setPassword(client, user.id, temporary, { mustChange: true });
+
+    const role = await client.query('SELECT id FROM roles WHERE code = $1', [d.roleCode]);
+    const assignment = (await client.query(
+      `INSERT INTO user_role_assignments (user_id, role_id, scope_type, state_id, lga_id, facility_id)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [user.id, role.rows[0].id, d.scopeType,
+        d.scopeType === 'state' ? d.stateId : null, d.scopeType === 'lga' ? d.lgaId : null, d.scopeType === 'facility' ? d.facilityId : null]
+    )).rows[0];
+    await startRoleHistory(client, assignment, d.roleCode, { reason: d.note || 'Added by the Super Administrator', actorId: req.user.id });
+    await audit(client, req.user.id, 'user_created_by_admin', 'user', user.id,
+      { roleCode: d.roleCode, scopeType: d.scopeType, place: place.label, note: d.note || null });
+    await notify(client, user.id, 'account_created', 'Welcome to StrideQI',
+      `Your account was created by the Super Administrator. Your role: ${ROLE_LABELS[d.roleCode]}, ${place.label}.`, '/');
+    await client.query('COMMIT');
+    return res.status(201).json({
+      message: `${d.fullName} can now sign in as ${ROLE_LABELS[d.roleCode]}, ${place.label}. Give them the temporary password directly. They must choose a new password when they sign in.`,
+      userId: user.id,
+      email: d.email,
+      temporaryPassword: temporary
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
 
 export default router;

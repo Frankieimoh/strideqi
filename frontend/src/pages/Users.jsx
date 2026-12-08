@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { MapPin } from 'lucide-react';
+import { MapPin, UserPlus } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { ROLE_LABELS, roleCodeOf, scopeTypeOf } from '../lib/roles.js';
 import UserPanel from '../components/users/UserPanel.jsx';
+import AddUserPanel from '../components/users/AddUserPanel.jsx';
 import MovePanel from '../components/users/MovePanel.jsx';
 import MyAccount from '../components/users/MyAccount.jsx';
 
@@ -301,6 +302,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
   const [message, setMessage] = useState('');
   const [openUser, setOpenUser] = useState(null);
   const [openMove, setOpenMove] = useState(null);
+  const [adding, setAdding] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [moveCount, setMoveCount] = useState(0);
   const stateView = params.get('state') || '';
@@ -334,6 +336,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
   const done = (text) => {
     setOpenUser(null);
     setOpenMove(null);
+    setAdding(false);
     setMessage(text);
     setReloadKey((k) => k + 1);
   };
@@ -346,7 +349,15 @@ export default function Users({ token, roles = [], onSessionExpired }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-2xl font-bold text-[#17322d]">Users</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 className="text-2xl font-bold text-[#17322d]">Users</h2>
+          {isSuper && (
+            <button type="button" onClick={() => { setMessage(''); setOpenUser(null); setOpenMove(null); setAdding(true); }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60]">
+              <UserPlus aria-hidden="true" className="h-4 w-4" /> Add user
+            </button>
+          )}
+        </div>
         <p className="max-w-3xl text-sm text-[#4d6660]">
           {isSuper
             ? 'Every user in every state. You are the only role that appoints National Administrators, State Administrators, State CQI Coordinators and GON Administrators.'
@@ -383,6 +394,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
         </div>
       )}
 
+      {adding && <AddUserPanel api={api} onClose={() => setAdding(false)} onDone={done} />}
       {openUser && (
         <UserPanel key={openUser} api={api} userId={openUser} isSuper={isSuper} allowedStates={isSuper ? null : overview?.states.map((s) => s.id)}
           onClose={() => setOpenUser(null)} onDone={done} />
@@ -401,7 +413,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
             </button>
           ))}
         </div>
-        {tab === 'all' && <Directory key={`all-${stateView}`} stateView={stateView} api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
+        {tab === 'all' && <Directory key={`all-${stateView}`} stateView={stateView} api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} onOpen={(id) => { setOpenMove(null); setAdding(false); setOpenUser(id); }} />}
         {tab === 'pending' && <Directory key={`pending-${stateView}`} stateView={stateView} api={api} isSuper={isSuper} states={overview?.states || []} reloadKey={reloadKey} pendingOnly onOpen={(id) => { setOpenMove(null); setOpenUser(id); }} />}
         {tab === 'lga' && (overview ? <ByLga overview={overview} showState={showStateFilter} stateView={stateView} onStateChange={setStateView} /> : <p className="p-4 text-sm text-[#4a6660]">Loading…</p>)}
         {tab === 'role' && (overview ? <ByRole overview={overview} showState={showStateFilter} stateView={stateView} onStateChange={setStateView} /> : <p className="p-4 text-sm text-[#4a6660]">Loading…</p>)}

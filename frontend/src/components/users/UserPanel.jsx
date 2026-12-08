@@ -12,8 +12,8 @@ const danger = 'rounded-lg border border-[#f3c3ba] bg-white px-4 py-2 text-sm fo
 
 const formatDate = (v) => (v ? new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
-/** Role + scope + place editor. Returns the API body through onChange. */
-function RoleEditor({ api, isSuper, allowedStates, value, onChange, idPrefix }) {
+/** Role + scope + place editor. Returns the API body through onChange. Also used by AddUserPanel. */
+export function RoleEditor({ api, isSuper, allowedStates, value, onChange, idPrefix }) {
   const roles = assignableRoles(isSuper);
   const scopes = scopesFor(value.roleCode, isSuper);
   const setRole = (roleCode) => onChange({ ...value, roleCode, scopeType: scopesFor(roleCode, isSuper)[0] || '' });
