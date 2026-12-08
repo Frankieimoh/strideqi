@@ -1,6 +1,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
+import { facilityWithUnit, withUnit } from './helpers/orgUnits.js';
 
 process.env.DATABASE_URL ||= 'postgres://dummy:dummy@localhost:5432/dummy';
 process.env.JWT_SECRET ||= 'test-secret-that-is-at-least-32-characters-long';
@@ -144,17 +145,17 @@ for (const scenario of scenarios) {
       }
 
       if (sql.includes('FROM user_role_assignments')) {
-        return { rowCount: 1, rows: [role] };
+        return { rowCount: 1, rows: [withUnit(role)] };
       }
 
       if (sql.includes('FROM facilities f JOIN lgas l')) {
         return {
           rowCount: 1,
-          rows: [{
+          rows: [facilityWithUnit({
             id: ids.facility,
             lga_id: ids.lga,
             state_id: ids.state
-          }]
+          })]
         };
       }
 

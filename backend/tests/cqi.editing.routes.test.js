@@ -2,6 +2,7 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
+import { facilityWithUnit, withUnit } from './helpers/orgUnits.js';
 
 process.env.DATABASE_URL ||= 'postgres://dummy:dummy@localhost:5432/dummy';
 process.env.JWT_SECRET ||= 'test-secret-that-is-at-least-32-characters-long';
@@ -71,24 +72,24 @@ test('facility focal can edit a returned CQI plan', async () => {
     if (sql.includes('FROM facilities f JOIN lgas l')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [facilityWithUnit({
           id: FACILITY_ID,
           lga_id: LGA_ID,
           state_id: STATE_ID
-        }]
+        })]
       };
     }
 
     if (sql.includes('FROM user_role_assignments')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [withUnit({
           code: 'facility_focal',
           scope_type: 'facility',
           facility_id: FACILITY_ID,
           lga_id: null,
           state_id: null
-        }]
+        })]
       };
     }
 
@@ -204,18 +205,18 @@ for (const scenario of [
       if (sql.includes('FROM facilities f JOIN lgas l')) {
         return {
           rowCount: 1,
-          rows: [{
+          rows: [facilityWithUnit({
             id: FACILITY_ID,
             lga_id: LGA_ID,
             state_id: STATE_ID
-          }]
+          })]
         };
       }
 
       if (sql.includes('FROM user_role_assignments')) {
         return {
           rowCount: 1,
-          rows: [{
+          rows: [withUnit({
             code: scenario.role,
             scope_type: scenario.scope,
             facility_id:
@@ -224,7 +225,7 @@ for (const scenario of [
               scenario.scope === 'lga' ? LGA_ID : null,
             state_id:
               scenario.scope === 'state' ? STATE_ID : null
-          }]
+          })]
         };
       }
 

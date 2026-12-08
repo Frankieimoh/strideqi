@@ -114,3 +114,13 @@ test('PLAN_VIEW_OU_SQL lists exactly the plan viewer roles', () => {
   assert.doesNotMatch(PLAN_VIEW_OU_SQL, /gon_administrator/);
   assert.match(PLAN_VIEW_OU_SQL, /a\.user_id = \$1/);
 });
+
+test('GON rules use the org unit check and still name the GON role', async () => {
+  const { GON_SEEN_SQL, GON_STATE_SQL } = await import('../src/modules/shared/permissions.js');
+  for (const sql of [GON_SEEN_SQL, GON_STATE_SQL]) {
+    assert.match(sql, /gfu\.ancestor_ids @> ARRAY\[ga\.org_unit_id\]/);
+    assert.match(sql, /'gon_administrator'/);
+    assert.doesNotMatch(sql, /state_id/);
+  }
+  assert.match(GON_SEEN_SQL, /NOT p\.is_example/);
+});

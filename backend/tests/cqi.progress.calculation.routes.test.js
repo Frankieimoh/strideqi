@@ -1,6 +1,7 @@
 ﻿import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
+import { facilityWithUnit, withUnit } from './helpers/orgUnits.js';
 
 process.env.DATABASE_URL ||= 'postgres://dummy:dummy@localhost:5432/dummy';
 process.env.JWT_SECRET ||= 'test-secret-that-is-at-least-32-characters-long';
@@ -54,24 +55,24 @@ test('action list separates reported, validated and pending progress', async () 
     if (sql.includes('FROM user_role_assignments')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [withUnit({
           code: 'facility_team_member',
           scope_type: 'facility',
           facility_id: ids.facility,
           lga_id: null,
           state_id: null
-        }]
+        })]
       };
     }
 
     if (sql.includes('FROM facilities f JOIN lgas l')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [facilityWithUnit({
           id: ids.facility,
           lga_id: ids.lga,
           state_id: ids.state
-        }]
+        })]
       };
     }
 

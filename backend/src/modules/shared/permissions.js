@@ -110,10 +110,12 @@ export const roleCanEditFacilityPlans = (role, facility) =>
   role.scope_type === 'facility' &&
   role.facility_id === facility.id;
 
+// Before org units (kept until every module has moved over, and used by
+// npm run check:org-units to compare old and new answers).
 // SQL fragment matching roleCanViewFacility. Expects the user id as $1 and
 // aliases f (facilities) and l (lgas) in the outer query, so it works for
 // facility queries and for plan queries joined to their facility.
-export const PLAN_VIEW_SQL = `
+export const PLAN_VIEW_LEGACY_SQL = `
   EXISTS (
     SELECT 1
     FROM user_role_assignments a
@@ -136,7 +138,7 @@ export const PLAN_VIEW_SQL = `
 // plans (agreed 16 November 2026); drafts and plans still at LGA or State
 // review stay hidden from them. GON_REVIEW_SQL below is the narrower "waiting
 // for GON now" queue.
-export const GON_SEEN_SQL = `
+export const GON_SEEN_LEGACY_SQL = `
   EXISTS (
     SELECT 1
     FROM user_role_assignments ga
@@ -164,7 +166,7 @@ export const GON_SEEN_SQL = `
 
 // SQL: the user ($1) is a GON Administrator of the state l.state_id. Used for
 // the facilities a GON Administrator's dashboard counts and filters by.
-export const GON_STATE_SQL = `
+export const GON_STATE_LEGACY_SQL = `
   EXISTS (
     SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
     WHERE ga.user_id = $1 AND gr.code = 'gon_administrator'
@@ -189,4 +191,66 @@ export const GON_REVIEW_SQL = `
         WHERE (s ->> 'step_order')::int = i.current_step
           AND s ->> 'role_code' = 'gon_administrator'
       )
+  )`;
+
+
+// ── Org units (migration 026) ────────────────────────────────────────────────
+// A person sees a place when their assignment's org unit is that place or is
+// above it in the tree. One rule for every level, so it keeps working when
+// levels are renamed or added. See shared/orgUnits.js.
+
+// SQL: the org_units row unitAlias is coverExpr, or sits below it.
+export const coversSql = (unitAlias, coverExpr) =>
+  `(${unitAlias}.id = ${coverExpr} OR ${unitAlias}.ancestor_ids @> ARRAY[${coverExpr}])`;
+
+// SQL fragment matching roleCanViewUnit. Expects the user id as $1 and the
+// alias f (facilities) in the outer query.
+export const PLAN_VIEW_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM user_role_assignments a
+    JOIN roles r ON r.id = a.role_id
+    JOIN org_units fu ON fu.id = f.org_unit_id
+    WHERE a.user_id = $1
+      AND r.code IN (${[...PLAN_VIEWER_ROLES].map(code => `'${code}'`).join(', ')})
+      AND ${coversSql('fu', 'a.org_unit_id')}
+  )`;
+
+// SQL: the user ($1) is a GON Administrator whose org unit covers the plan's
+// facility (aliases p, f), and the plan has reached a GON step at some point.
+// Same plans as GON_SEEN_LEGACY_SQL.
+export const GON_SEEN_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM user_role_assignments ga
+    JOIN roles gr ON gr.id = ga.role_id
+    JOIN org_units gfu ON gfu.id = f.org_unit_id
+    WHERE ga.user_id = $1
+      AND gr.code = 'gon_administrator'
+      AND ${coversSql('gfu', 'ga.org_unit_id')}
+      AND NOT p.is_example
+      AND (
+        p.approval_status = 'approved'
+        OR EXISTS (
+          SELECT 1
+          FROM cqi_plan_versions gv
+          JOIN plan_approval_instances gi ON gi.plan_version_id = gv.id
+          WHERE gv.plan_id = p.id
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(gi.workflow_snapshot -> 'steps') gs
+              WHERE (gs ->> 'step_order')::int = gi.current_step
+                AND gs ->> 'role_code' = 'gon_administrator'
+            )
+        )
+      )
+  )`;
+
+// SQL: the user ($1) is a GON Administrator whose org unit covers facility f.
+// Same facilities as GON_STATE_LEGACY_SQL.
+export const GON_STATE_SQL = `
+  EXISTS (
+    SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
+    JOIN org_units gfu ON gfu.id = f.org_unit_id
+    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator'
+      AND ${coversSql('gfu', 'ga.org_unit_id')}
   )`;

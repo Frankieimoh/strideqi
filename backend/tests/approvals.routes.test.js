@@ -1,5 +1,6 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { facilityWithUnit, withUnit } from './helpers/orgUnits.js';
 
 process.env.DATABASE_URL ||= 'postgres://dummy:dummy@localhost:5432/dummy';
 process.env.JWT_SECRET ||= 'test-secret-that-is-at-least-32-characters-long';
@@ -170,24 +171,24 @@ test('facility user cannot approve an LGA review step', async () => {
     if (sql.includes('FROM facilities f JOIN lgas l')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [facilityWithUnit({
           id: FACILITY_ID,
           lga_id: LGA_ID,
           state_id: STATE_ID
-        }]
+        })]
       };
     }
 
     if (sql.includes('FROM user_role_assignments')) {
       return {
         rowCount: 1,
-        rows: [{
+        rows: [withUnit({
           code: 'facility_focal',
           scope_type: 'facility',
           state_id: null,
           lga_id: null,
           facility_id: FACILITY_ID
-        }]
+        })]
       };
     }
 

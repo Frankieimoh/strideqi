@@ -2,32 +2,39 @@ import { pool } from '../../config/db.js';
 import {
   ROLES,
   GON_SEEN_SQL,
-  isSuperAdminAssignment,
-  roleCanEditFacilityPlans,
-  roleCanViewFacility
+  isSuperAdminAssignment
 } from './permissions.js';
+import { roleCanViewUnit } from './orgUnits.js';
 
 /**
  * Retrieve all role assignments and scopes for a given user.
  *
  * @param {string} userId - UUID of the user.
- * @returns {Promise<Array<{code: string, scope_type: string, state_id: string|null, lga_id: string|null, facility_id: string|null}>>}
+ * @returns {Promise<Array<{code: string, scope_type: string, state_id: string|null, lga_id: string|null, facility_id: string|null, org_unit_id: string}>>}
  */
 export async function rolesFor(userId) {
   const r = await pool.query(
-    `SELECT r.code,a.scope_type,a.state_id,a.lga_id,a.facility_id FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1`,
+    `SELECT r.code,a.scope_type,a.state_id,a.lga_id,a.facility_id,a.org_unit_id FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1`,
     [userId]
   );
   return r.rows;
 }
 
-async function facilityLocation(facilityId) {
+// The facility's org unit: its id and the ids of every unit above it.
+async function facilityUnit(facilityId) {
   const f = await pool.query(
-    'SELECT f.id,f.lga_id,l.state_id FROM facilities f JOIN lgas l ON l.id=f.lga_id WHERE f.id=$1',
+    `SELECT ou.id, ou.ancestor_ids
+     FROM facilities f JOIN lgas l ON l.id=f.lga_id JOIN org_units ou ON ou.id=f.org_unit_id
+     WHERE f.id=$1`,
     [facilityId]
   );
   return f.rows[0] || null;
 }
+
+// Plan content is written only by a Facility CQI Focal Person attached to
+// the facility itself.
+const roleCanEditUnitPlans = (role, unit) =>
+  role.code === ROLES.FACILITY_FOCAL && role.org_unit_id === unit.id;
 
 /**
  * Determine if a user can access a health facility's plans.
@@ -42,13 +49,13 @@ async function facilityLocation(facilityId) {
  * @returns {Promise<boolean>}
  */
 export async function canAccessFacility(userId, facilityId, { write = false } = {}) {
-  const facility = await facilityLocation(facilityId);
-  if (!facility) return false;
+  const unit = await facilityUnit(facilityId);
+  if (!unit) return false;
 
   const roles = await rolesFor(userId);
-  const check = write ? roleCanEditFacilityPlans : roleCanViewFacility;
+  const check = write ? roleCanEditUnitPlans : roleCanViewUnit;
 
-  return roles.some(role => check(role, facility));
+  return roles.some(role => check(role, unit));
 }
 
 /**
@@ -63,11 +70,11 @@ export async function canAccessFacility(userId, facilityId, { write = false } = 
 export async function canViewPlan(userId, plan) {
   // The training example plan is open to everyone signed in, read-only.
   if (plan?.is_example) return true;
-  const facility = await facilityLocation(plan.facility_id);
-  if (!facility) return false;
+  const unit = await facilityUnit(plan.facility_id);
+  if (!unit) return false;
 
   const roles = await rolesFor(userId);
-  if (roles.some(role => roleCanViewFacility(role, facility))) return true;
+  if (roles.some(role => roleCanViewUnit(role, unit))) return true;
   if (!roles.some(role => role.code === ROLES.GON_ADMINISTRATOR)) return false;
 
   const r = await pool.query(

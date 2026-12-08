@@ -1,6 +1,7 @@
 // Checks the org unit tree (migration 026) against the old state, LGA and
-// facility columns, and checks that the org unit rule shows every user exactly
-// the same facilities as today's rule. Reads only; changes nothing.
+// facility columns, and checks that the org unit rules give every user
+// exactly the same answers as the rules used before org units. Reads only;
+// changes nothing.
 //
 // Run from the backend folder after `npm run migrate`:
 //   npm run check:org-units
@@ -9,8 +10,11 @@
 // code 1 if anything differs.
 
 import { pool } from '../config/db.js';
-import { PLAN_VIEW_SQL } from '../modules/shared/permissions.js';
-import { PLAN_VIEW_OU_SQL } from '../modules/shared/orgUnits.js';
+import {
+  PLAN_VIEW_SQL, PLAN_VIEW_LEGACY_SQL,
+  GON_SEEN_SQL, GON_SEEN_LEGACY_SQL,
+  GON_STATE_SQL, GON_STATE_LEGACY_SQL
+} from '../modules/shared/permissions.js';
 
 const checks = [
   {
@@ -83,28 +87,41 @@ try {
     report(check.name, rows, row => Object.values(row).join(', '));
   }
 
-  // Same facilities visible to every user under the old and the new rule.
+  // Same answers for every user under the old rules and the org unit rules.
   const users = (await pool.query(
     `SELECT DISTINCT u.id, u.email FROM users u JOIN user_role_assignments a ON a.user_id = u.id ORDER BY u.email`
   )).rows;
-  const differences = [];
-  for (const user of users) {
-    const { rows } = await pool.query(
-      `SELECT f.name, (${PLAN_VIEW_SQL}) AS before, (${PLAN_VIEW_OU_SQL}) AS after
-       FROM facilities f JOIN lgas l ON l.id = f.lga_id`,
-      [user.id]
-    );
-    for (const row of rows) {
-      if (row.before !== row.after) {
-        differences.push({ email: user.email, facility: row.name, before: row.before, after: row.after });
+  const comparisons = [
+    {
+      name: 'facilities whose plans each user can read',
+      sql: `SELECT f.name AS place, (${PLAN_VIEW_LEGACY_SQL}) AS before, (${PLAN_VIEW_SQL}) AS after
+            FROM facilities f JOIN lgas l ON l.id = f.lga_id`
+    },
+    {
+      name: 'facilities each GON Administrator covers',
+      sql: `SELECT f.name AS place, (${GON_STATE_LEGACY_SQL}) AS before, (${GON_STATE_SQL}) AS after
+            FROM facilities f JOIN lgas l ON l.id = f.lga_id`
+    },
+    {
+      name: 'plans each GON Administrator can read',
+      sql: `SELECT p.reference_no AS place, (${GON_SEEN_LEGACY_SQL}) AS before, (${GON_SEEN_SQL}) AS after
+            FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id JOIN lgas l ON l.id = f.lga_id`
+    }
+  ];
+  for (const comparison of comparisons) {
+    const differences = [];
+    for (const user of users) {
+      const { rows } = await pool.query(comparison.sql, [user.id]);
+      for (const row of rows) {
+        if (row.before !== row.after) differences.push({ email: user.email, ...row });
       }
     }
+    report(
+      `Same ${comparison.name}, old rule and org unit rule (${users.length} users with a role)`,
+      differences,
+      d => `${d.email} on ${d.place}: old ${d.before ? 'yes' : 'no'}, new ${d.after ? 'yes' : 'no'}`
+    );
   }
-  report(
-    `Same facilities visible to each of ${users.length} users with a role, old rule and org unit rule`,
-    differences,
-    d => `${d.email} on ${d.facility}: old ${d.before ? 'can' : 'cannot'} see, new ${d.after ? 'can' : 'cannot'}`
-  );
 
   console.log(problems === 0 ? '\nAll org unit checks passed.' : `\n${problems} problem(s) found.`);
   if (problems) process.exitCode = 1;

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://dummy:dummy@localhost:5432/dummy';
 
 const { pool } = await import('../src/config/db.js');
+const { ROOT_UNIT } = await import('./helpers/orgUnits.js');
 const { rolesFor, canAccessFacility, canViewPlan, isSuperAdmin, asyncRoute } = await import('../src/modules/shared/scope.js');
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -49,7 +50,8 @@ const role = (code, scope_type, ids = {}) => ({
   scope_type,
   state_id: ids.state_id ?? null,
   lga_id: ids.lga_id ?? null,
-  facility_id: ids.facility_id ?? null
+  facility_id: ids.facility_id ?? null,
+  org_unit_id: ids.facility_id ?? ids.lga_id ?? ids.state_id ?? ROOT_UNIT
 });
 
 test('isSuperAdmin: true for super_admin with national scope', async () => {
@@ -90,7 +92,7 @@ function mockFacilityAndRoles(facilityRow, userRoles) {
   });
 }
 
-const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID };
+const facility = { id: FACILITY_ID, lga_id: LGA_ID, state_id: STATE_ID, ancestor_ids: [ROOT_UNIT, STATE_ID, LGA_ID] };
 
 test('canAccessFacility: returns false when facility does not exist', async () => {
   mockFacilityAndRoles(null, []);
