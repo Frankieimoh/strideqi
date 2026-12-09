@@ -4,7 +4,7 @@ import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit } from '../shared/admin.js';
 import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
-import { GON_SEEN_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { GON_SEEN_SQL, PLAN_VIEW_SQL, coversSql } from '../shared/permissions.js';
 import { VISIBLE_SQL } from '../recommendations/rules.js';
 import { filterOptions, periodOf } from '../dashboard/service.js';
 import { causeCodes } from '../cqi/rootCauses.js';
@@ -63,18 +63,22 @@ const PLAN_FROM = `
 
 // ------------------------------------------------------------- reports
 
-async function teamRegistry(userId, q) {
-  const params = [userId];
-  const area = [];
-  if (q.state_id) { params.push(q.state_id); area.push(`x.state_id = $${params.length}`); }
-  if (q.lga_id) { params.push(q.lga_id); area.push(`x.lga_id = $${params.length}`); }
-  if (q.facility_id) { params.push(q.facility_id); area.push(`x.facility_id = $${params.length}`); }
-  const areaSql = area.length ? ` AND ${area.join(' AND ')}` : '';
-  // The viewer's own area: people at their level and below. GON and team members have no registry.
-  const viewerSees = `EXISTS (
+const TEAM_REGISTRY_ROLES = `'super_admin','national_admin','state_admin','state_coordinator','lga_supervisor','me_officer','facility_focal'`;
+
+// Team registry: the viewer ($1) sees a row x (a role assignment, or a
+// facility with no Focal Person yet) when one of their roles' org units
+// covers the row's org unit (alias xu). GON and team members have no registry.
+export const TEAM_VIEW_SQL = `EXISTS (
     SELECT 1 FROM user_role_assignments va JOIN roles vr ON vr.id = va.role_id
     WHERE va.user_id = $1
-      AND vr.code IN ('super_admin','national_admin','state_admin','state_coordinator','lga_supervisor','me_officer','facility_focal')
+      AND vr.code IN (${TEAM_REGISTRY_ROLES})
+      AND ${coversSql('xu', 'va.org_unit_id')})`;
+
+// The same rule before org units, kept for `npm run check:org-units`.
+export const TEAM_VIEW_LEGACY_SQL = `EXISTS (
+    SELECT 1 FROM user_role_assignments va JOIN roles vr ON vr.id = va.role_id
+    WHERE va.user_id = $1
+      AND vr.code IN (${TEAM_REGISTRY_ROLES})
       AND (
         va.scope_type = 'national'
         OR (va.scope_type = 'state' AND va.state_id = x.state_id AND x.scope_type <> 'national')
@@ -82,12 +86,21 @@ async function teamRegistry(userId, q) {
         OR (va.scope_type = 'facility' AND va.facility_id = x.facility_id AND x.scope_type = 'facility')
       ))`;
 
+async function teamRegistry(userId, q) {
+  const params = [userId];
+  const area = [];
+  if (q.state_id) { params.push(q.state_id); area.push(`x.state_id = $${params.length}`); }
+  if (q.lga_id) { params.push(q.lga_id); area.push(`x.lga_id = $${params.length}`); }
+  if (q.facility_id) { params.push(q.facility_id); area.push(`x.facility_id = $${params.length}`); }
+  const areaSql = area.length ? ` AND ${area.join(' AND ')}` : '';
+  // The viewer's own area: people at their level and below (TEAM_VIEW_SQL).
+
   const rows = (await pool.query(
     `WITH x AS (
        SELECT ra.scope_type, r.code AS role_code, u.full_name, u.email, ra.created_at,
               coalesce(ra.state_id, ll.state_id, fl.state_id) AS state_id,
               coalesce(ra.lga_id, ff.lga_id) AS lga_id, ra.facility_id,
-              ff.name AS facility_name, ff.facility_type
+              ff.name AS facility_name, ff.facility_type, ra.org_unit_id
        FROM user_role_assignments ra
        JOIN roles r ON r.id = ra.role_id
        JOIN users u ON u.id = ra.user_id AND u.is_active AND u.account_status = 'approved'
@@ -95,15 +108,16 @@ async function teamRegistry(userId, q) {
        LEFT JOIN facilities ff ON ff.id = ra.facility_id
        LEFT JOIN lgas fl ON fl.id = ff.lga_id
        UNION ALL
-       SELECT 'facility', NULL, NULL, NULL, NULL, gl.state_id, gf.lga_id, gf.id, gf.name, gf.facility_type
+       SELECT 'facility', NULL, NULL, NULL, NULL, gl.state_id, gf.lga_id, gf.id, gf.name, gf.facility_type, gf.org_unit_id
        FROM facilities gf JOIN lgas gl ON gl.id = gf.lga_id
        WHERE gf.closed_at IS NULL AND gf.is_active
          AND NOT EXISTS (SELECT 1 FROM user_role_assignments fa JOIN roles fr ON fr.id = fa.role_id
                          WHERE fa.facility_id = gf.id AND fr.code = 'facility_focal')
      )
      SELECT x.*, s.name AS state_name, l.name AS lga_name
-     FROM x LEFT JOIN states s ON s.id = x.state_id LEFT JOIN lgas l ON l.id = x.lga_id
-     WHERE ${viewerSees}${areaSql}
+     FROM x JOIN org_units xu ON xu.id = x.org_unit_id
+     LEFT JOIN states s ON s.id = x.state_id LEFT JOIN lgas l ON l.id = x.lga_id
+     WHERE ${TEAM_VIEW_SQL}${areaSql}
      ORDER BY CASE x.scope_type WHEN 'national' THEN 0 WHEN 'state' THEN 1 WHEN 'lga' THEN 2 ELSE 3 END,
               s.name NULLS FIRST, l.name NULLS FIRST, x.facility_name NULLS FIRST,
               CASE x.role_code WHEN 'facility_focal' THEN 0 WHEN 'facility_team_member' THEN 1 ELSE 2 END, x.full_name`,

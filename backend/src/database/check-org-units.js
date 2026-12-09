@@ -23,6 +23,8 @@ import {
   VISIBLE_SQL, VISIBLE_LEGACY_SQL,
   RESPONDS_SQL, RESPONDS_LEGACY_SQL
 } from '../modules/recommendations/rules.js';
+import { TEAM_VIEW_SQL, TEAM_VIEW_LEGACY_SQL } from '../modules/reports/routes.js';
+import { ASSIGNMENT_STATE_SQL, ASSIGNMENT_STATE_LEGACY_SQL, ASSIGNMENT_JOINS_SQL } from '../modules/shared/admin.js';
 
 const checks = [
   {
@@ -73,6 +75,13 @@ const checks = [
     name: 'Every plan points at the unit of its facility',
     sql: `SELECT p.reference_no FROM cqi_plans p JOIN facilities f ON f.id = p.facility_id
           WHERE p.org_unit_id IS DISTINCT FROM f.org_unit_id`
+  },
+  {
+    name: 'Every role assignment belongs to the same state as before (user management, moves)',
+    sql: `SELECT a.id, s1.name AS before, s2.name AS after FROM user_role_assignments a ${ASSIGNMENT_JOINS_SQL}
+          LEFT JOIN states s1 ON s1.id = (${ASSIGNMENT_STATE_LEGACY_SQL})
+          LEFT JOIN states s2 ON s2.id = (${ASSIGNMENT_STATE_SQL})
+          WHERE (${ASSIGNMENT_STATE_LEGACY_SQL}) IS DISTINCT FROM (${ASSIGNMENT_STATE_SQL})`
   },
   {
     name: 'Every recommendation points at the unit of what it is about',
@@ -130,6 +139,22 @@ try {
       name: 'recommendations each user can see',
       sql: `SELECT r.title AS place, (${VISIBLE_LEGACY_SQL}) AS before, (${VISIBLE_SQL}) AS after
             FROM recommendations r`
+    },
+    {
+      name: 'team registry rows each user can download',
+      sql: `WITH x AS (
+              SELECT ra.id::text AS place, ra.scope_type, coalesce(ra.state_id, ll.state_id, fl.state_id) AS state_id,
+                     coalesce(ra.lga_id, ff.lga_id) AS lga_id, ra.facility_id, ra.org_unit_id
+              FROM user_role_assignments ra
+              LEFT JOIN lgas ll ON ll.id = ra.lga_id
+              LEFT JOIN facilities ff ON ff.id = ra.facility_id
+              LEFT JOIN lgas fl ON fl.id = ff.lga_id
+              UNION ALL
+              SELECT gf.name, 'facility', gl.state_id, gf.lga_id, gf.id, gf.org_unit_id
+              FROM facilities gf JOIN lgas gl ON gl.id = gf.lga_id
+            )
+            SELECT x.place, (${TEAM_VIEW_LEGACY_SQL}) AS before, (${TEAM_VIEW_SQL}) AS after
+            FROM x JOIN org_units xu ON xu.id = x.org_unit_id`
     },
     {
       name: 'recommendations each user answers',

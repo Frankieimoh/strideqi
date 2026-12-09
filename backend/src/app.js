@@ -11,6 +11,7 @@ import directoryRoutes from './modules/admin/directory.js';
 import redeployRoutes from './modules/redeploy/routes.js';
 import meRoutes from './modules/users/me.js';
 import locationRoutes from './modules/locations/routes.js';
+import orgUnitRoutes from './modules/orgunits/routes.js';
 import approvalRoutes from './modules/approvals/routes.js';
 import dashboardRoutes from './modules/dashboard/routes.js';
 import adminRegistrationRoutes from './modules/admin/routes.js';
@@ -34,7 +35,7 @@ const PRIVATE_HOST=/^(localhost|127(\.\d{1,3}){3}|10(\.\d{1,3}){3}|192\.168(\.\d
 function isLanOrigin(origin){try{const u=new URL(origin);return u.protocol==='http:'&&PRIVATE_HOST.test(u.hostname);}catch{return false;}}
 app.use(cors({origin:(origin,cb)=>cb(null,!origin||allowedOrigins.includes(origin)||(lanAllowed&&isLanOrigin(origin))),credentials:true}));app.use(express.json({limit:'1mb'}));
 app.get('/api/health',(_req,res)=>res.json({status:'ok',service:'ECEWS Bridge CQI API'}));
-app.use('/api/admin',directoryRoutes);app.use('/api/admin',adminRegistrationRoutes);app.use('/api/redeployments',redeployRoutes);app.use('/api/me',meRoutes);app.use('/api/locations',locationRoutes);app.use('/api/auth',authRoutes);app.use('/api/users',userRoutes);
+app.use('/api/admin',directoryRoutes);app.use('/api/admin',adminRegistrationRoutes);app.use('/api/redeployments',redeployRoutes);app.use('/api/me',meRoutes);app.use('/api/locations',locationRoutes);app.use('/api/org-units',orgUnitRoutes);app.use('/api/auth',authRoutes);app.use('/api/users',userRoutes);
 app.use('/api/geography',geographyRoutes);app.use('/api/assignments',assignmentRoutes);app.use('/api/cqi',templateRoutes);app.use('/api/cqi',cqiRoutes);app.use('/api/cqi',approvalRoutes);app.use('/api/cqi',pdsaRoutes);app.use('/api/cqi',resultsRoutes);app.use('/api/cqi',completionRoutes);app.use('/api/verification',verificationRoutes);app.use('/api/reports',reportRoutes);app.use('/api/recommendations',recommendationRoutes);app.use('/api/dashboard',dashboardRoutes);app.use('/api/notifications',notificationRoutes);
 app.use((_req,res)=>res.status(404).json({error:'Not found'}));
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:'Internal server error'});});

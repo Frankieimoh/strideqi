@@ -6,6 +6,7 @@ import { downloadCsv } from '../lib/sheets.js';
 import FacilityPanel from '../components/locations/FacilityPanel.jsx';
 import Worklist from '../components/locations/Worklist.jsx';
 import ImportTab from '../components/locations/ImportTab.jsx';
+import OrgUnitsTab from '../components/locations/OrgUnitsTab.jsx';
 import { LOCATION, ui } from '../components/locations/shared.js';
 
 const FacilityMap = lazy(() => import('../components/locations/FacilityMap.jsx'));
@@ -29,7 +30,7 @@ export default function Locations({ token, onSessionExpired }) {
   const isSuper = Boolean(overview?.viewer.super);
   const canEdit = Boolean(overview?.viewer.can_edit);
   const tabs = [
-    ...(isSuper ? [['states', 'States']] : []),
+    ...(isSuper ? [['states', 'States'], ['orgunits', 'Org units']] : []),
     ['facilities', 'Facilities'],
     ['map', 'Map'],
     ...(isSuper ? [['import', 'Import']] : [])
@@ -109,6 +110,7 @@ export default function Locations({ token, onSessionExpired }) {
               onShowMissing={canEdit ? () => go('facilities', { work: 'location', state: params.get('state'), lga: params.get('lga') }) : null} />
           </Suspense>
         )}
+        {tab === 'orgunits' && <OrgUnitsTab api={api} />}
         {tab === 'import' && <ImportTab api={api} states={overview.states} grid3={overview.grid3} initialStateId={importState} onDone={done} />}
       </div>
     </div>

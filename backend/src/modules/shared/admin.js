@@ -36,8 +36,17 @@ export const isAdmin = (scope) => scope.national || scope.states.size > 0;
 export const managesState = (scope, stateId) => scope.national || (Boolean(stateId) && scope.states.has(stateId));
 export const assignerOf = (scope) => ({ superAdmin: scope.national, coordinatorStates: scope.states });
 
-/** SQL expression giving the state of an assignment row aliased a (needs LEFT JOINs al and afl). */
-export const ASSIGNMENT_STATE_SQL = `CASE
+/**
+ * SQL expression giving the state of an assignment row aliased a: the state
+ * whose org unit is the assignment's own unit or one above it (NULL for a
+ * national role). Org unit version, step 2f (9 December 2026).
+ */
+export const ASSIGNMENT_STATE_SQL = `(
+  SELECT st.id FROM org_units au JOIN states st ON st.org_unit_id = au.id OR st.org_unit_id = ANY(au.ancestor_ids)
+  WHERE au.id = a.org_unit_id)`;
+
+/** The same before org units (needs LEFT JOINs al and afl), kept for `npm run check:org-units`. */
+export const ASSIGNMENT_STATE_LEGACY_SQL = `CASE
   WHEN a.scope_type = 'state' THEN a.state_id
   WHEN a.scope_type = 'lga' THEN al.state_id
   WHEN a.scope_type = 'facility' THEN afl.state_id

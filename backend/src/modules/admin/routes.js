@@ -9,7 +9,7 @@ import {
   canAssignRole,
   isValidRoleScope
 } from '../shared/permissions.js';
-import { startRoleHistory, endRoleHistory } from '../shared/admin.js';
+import { ASSIGNMENT_STATE_SQL, startRoleHistory, endRoleHistory } from '../shared/admin.js';
 
 const router=Router();
 router.use(requireAuth);
@@ -150,12 +150,7 @@ async function findAssignment(client, userId, assignmentId, lock = false) {
        a.lga_id,
        a.facility_id,
        a.created_at,
-       CASE
-         WHEN a.scope_type = 'state' THEN a.state_id
-         WHEN a.scope_type = 'lga' THEN l.state_id
-         WHEN a.scope_type = 'facility' THEN fl.state_id
-         ELSE NULL
-       END AS resolved_state_id
+       ${ASSIGNMENT_STATE_SQL} AS resolved_state_id
      FROM user_role_assignments a
      JOIN roles r ON r.id = a.role_id
      LEFT JOIN lgas l ON l.id = a.lga_id
