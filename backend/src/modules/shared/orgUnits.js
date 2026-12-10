@@ -13,7 +13,7 @@
 // reports filters, redeployment) still use state, LGA and facility columns and
 // move over one at a time.
 
-import { PLAN_VIEWER_ROLES } from './permissions.js';
+import { isPlanViewerRole } from './permissions.js';
 
 /**
  * Whether the unit with id coveringUnitId covers the target unit.
@@ -37,7 +37,7 @@ export function unitCovers(coveringUnitId, target) {
  * @returns {boolean}
  */
 export function roleCanViewUnit(role, facilityUnit) {
-  if (!PLAN_VIEWER_ROLES.has(role.code)) return false;
+  if (!isPlanViewerRole(role.code)) return false;
   return unitCovers(role.org_unit_id, facilityUnit);
 }
 

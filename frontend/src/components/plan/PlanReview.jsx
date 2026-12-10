@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { STAGE_LABELS } from '../../lib/planStatus.js';
+import { reviewerName } from '../../lib/planStatus.js';
 import { CATEGORY_LABEL } from '../../lib/rootCauses.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +27,7 @@ function stageTiming(stage) {
 
 function nextReviewerText(stage, steps) {
   const next = steps.find((s) => s.step_order === stage.step_order + 1);
-  return next ? `Approve and send to ${STAGE_LABELS[next.role_code] ?? 'the next reviewer'}` : 'Give final approval';
+  return next ? `Approve and send to the ${reviewerName(next)}` : 'Give final approval';
 }
 
 // Each priority cause with the activities linked to it: the reviewer's main
@@ -232,7 +232,7 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
         {stage && (
           <section className={`rounded-xl border p-5 ${overdue ? 'border-[#f3c3ba] bg-[#fdf3f1]' : 'border-[#c8daf3] bg-[#f2f7fd]'}`}>
             <p className="font-semibold text-[#17322d]">
-              With the {STAGE_LABELS[stage.role_code] ?? 'reviewer'} · {overdue ? 'over the 5-day limit' : `day ${days} of ${stage.due_days ?? 5}`}
+              With the {reviewerName(stage)} · {overdue ? `over the ${stage.due_days ?? 5}-day limit` : `day ${days} of ${stage.due_days ?? 5}`}
             </p>
             <p className="text-sm text-[#4d6660]">Due by {formatDate(stage.due_at)}. Version {versionNo} is under review.</p>
           </section>
@@ -267,7 +267,7 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
                       <span className={`font-semibold ${text.tone}`}>{text.label}</span>{' '}
                       <span className="text-[#4d6660]">
                         by {event.actor_name}
-                        {event.type === 'submitted' ? ' (Focal Person)' : event.role_code ? ` (${STAGE_LABELS[event.role_code]})` : ''}
+                        {event.type === 'submitted' ? ' (Focal Person)' : event.role_code ? ` (${reviewerName(event)})` : ''}
                       </span>
                     </p>
                     {event.root_cause_statement && (
@@ -298,7 +298,9 @@ export default function PlanReview({ plan, approval, causes = [], actions = [], 
             <h3 className="font-semibold text-[#17322d]">Decisions</h3>
             <p className="mt-2">
               {stage
-                ? `Only the ${STAGE_LABELS[stage.role_code] ?? 'reviewer'} for this plan can decide at this stage. You can follow the history here.`
+                ? stage.reviewer_missing
+                  ? `Nobody holds the ${reviewerName(stage)} role for this plan yet, so the Super Administrator can decide at this stage. You can follow the history here.`
+                  : `Only the ${reviewerName(stage)} for this plan can decide at this stage. You can follow the history here.`
                 : 'There is no decision waiting on this plan.'}
             </p>
           </section>

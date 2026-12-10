@@ -11,10 +11,10 @@
 // reminder, even after the server restarts.
 import { pool } from '../../config/db.js';
 import { notify } from '../shared/admin.js';
+import { stepName, stepReviewers } from '../approvals/chains.js';
 import { localToday } from '../cqi/resultsRules.js';
 import { activityReminder, plural, reviewReminder } from './rules.js';
 
-const STAGE_WORDS = { lga_supervisor: 'LGA review', state_coordinator: 'State CQI Coordinator review', gon_administrator: 'GON final approval' };
 
 const longDate = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -91,7 +91,7 @@ async function activityReminders(today) {
 async function reviewReminders(now) {
   const rows = (await pool.query(
     `SELECT i.id AS instance_id, i.current_step, i.started_at, i.workflow_snapshot,
-            p.id AS plan_id, p.reference_no, p.title, f.lga_id, l.state_id,
+            p.id AS plan_id, p.reference_no, p.title, p.facility_id, f.lga_id, l.state_id,
             (SELECT max(x.created_at) FROM plan_approval_actions x
               WHERE x.instance_id = i.id AND x.step_order < i.current_step) AS stage_since
      FROM plan_approval_instances i
@@ -113,15 +113,11 @@ async function reviewReminders(now) {
       await c.query('BEGIN');
       // One set of reminders per stage of each review.
       if (!await firstTime(c, 'review.overdue', r.instance_id, `step-${r.current_step}-${late.key}`)) { await c.query('ROLLBACK'); continue; }
-      const reviewers = (await c.query(
-        `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles ro ON ro.id = a.role_id
-           JOIN users u ON u.id = a.user_id AND u.is_active = true
-          WHERE ro.code = $1 AND ((a.scope_type = 'lga' AND a.lga_id = $2) OR (a.scope_type = 'state' AND a.state_id = $3))`,
-        [step.role_code, r.lga_id, r.state_id]
-      )).rows;
-      const stage = STAGE_WORDS[step.role_code] || 'review';
-      for (const u of reviewers) {
-        await notify(c, u.user_id, 'cqi.review.overdue', `Review overdue: ${r.reference_no}`,
+      // The step's reviewers (approvals/chains.js), or the Super Administrator when nobody holds it.
+      const { people: reviewers } = await stepReviewers(c, step, { facility_id: r.facility_id });
+      const stage = stepName(step);
+      for (const userId of reviewers) {
+        await notify(c, userId, 'cqi.review.overdue', `Review overdue: ${r.reference_no}`,
           `${r.title} has waited ${plural(late.waited, 'day', 'days')} for your ${stage}. The stage allows ${plural(Number(step.due_days || 5), 'day', 'days')}.`,
           `/plans/${encodeURIComponent(r.reference_no)}/review`);
       }

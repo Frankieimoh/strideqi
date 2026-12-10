@@ -37,3 +37,14 @@ export const roleCodeOf = (a) => a.roleCode ?? a.code ?? a.role_code;
 export const scopeTypeOf = (a) => a.scopeType ?? a.scope_type;
 
 export const SCOPE_WORD = { national: 'National', state: 'State', lga: 'LGA', facility: 'Facility' };
+
+// Role names and levels from the server. The Super Administrator can rename
+// roles and add new ones (System setup › Roles), so after sign-in the screens
+// take the names from there. Built-in levels stay as above.
+export function applyRoleCatalog(roles) {
+  for (const role of roles || []) {
+    if (!role.is_active && !role.is_builtin) continue;
+    ROLE_LABELS[role.code] = role.name;
+    if (!role.is_builtin && role.code !== 'super_admin') ROLE_SCOPES[role.code] = role.levels;
+  }
+}

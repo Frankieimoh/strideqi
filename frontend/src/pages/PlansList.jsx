@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useApi } from '../lib/api.js';
-import { STATUS, STAGE_LABELS, statusLabel } from '../lib/planStatus.js';
+import { STATUS, reviewerName, statusLabel } from '../lib/planStatus.js';
 
 const GUIDE_KEY = 'ecews_bridge_cqi_hide_plan_guide';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,7 +67,8 @@ function describe(plan, assignments) {
   );
 
   const isReviewer = Boolean(plan.review_role) && assignments.some((a) =>
-    a.code === plan.review_role && (
+    a.code === plan.review_role && (!plan.review_level || a.scope === plan.review_level) && (
+      a.scope === 'national' ||
       (a.scope === 'lga' && String(a.lgaId) === String(plan.lga_id)) ||
       (a.scope === 'state' && String(a.stateId) === String(plan.state_id))
     )
@@ -100,7 +101,7 @@ function describe(plan, assignments) {
 
       return isReviewer
         ? { text: `Waiting for your review · ${timing}`, mine: true, warn: late }
-        : { text: `${STAGE_LABELS[plan.review_role] ?? plan.review_role} · ${timing}`, warn: late };
+        : { text: `${plan.review_stage_name || reviewerName({ role_code: plan.review_role, role_name: plan.review_role_name })} · ${timing}`, warn: late };
     }
 
     case 'approved': {

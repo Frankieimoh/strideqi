@@ -60,8 +60,39 @@ export const SUPER_ADMIN_ONLY_ROLES = new Set([
   'gon_administrator'
 ]);
 
+// Roles the Super Administrator added (migration 029). Their rules come from
+// the roles table: kept here in memory, loaded when the server starts and
+// again after each change (see shared/roleCatalog.js).
+// code -> { name, levels, can_view_plans, can_review, is_active }
+export const CUSTOM_ROLES = new Map();
+
+export function setCustomRoles(rows) {
+  CUSTOM_ROLES.clear();
+  for (const r of rows) CUSTOM_ROLES.set(r.code, r);
+}
+
+const activeCustom = (code) => {
+  const role = CUSTOM_ROLES.get(code);
+  return role?.is_active ? role : null;
+};
+
+/** The levels a role is given at: built-in rules, else the added role's levels. */
+export const roleLevels = (roleCode) => ROLE_SCOPES[roleCode] ?? activeCustom(roleCode)?.levels ?? [];
+
+/** A role that may be given to someone (built-in or an active added role). */
+export const isAssignableRole = (roleCode) =>
+  !UNASSIGNABLE_ROLES.has(roleCode) && roleLevels(roleCode).length > 0;
+
+/** Built-in roles only the Super Administrator gives, and every added role. */
+export const isSuperAdminOnlyRole = (roleCode) =>
+  SUPER_ADMIN_ONLY_ROLES.has(roleCode) || CUSTOM_ROLES.has(roleCode);
+
+/** Holders of the role see the plans in their area. */
+export const isPlanViewerRole = (roleCode) =>
+  PLAN_VIEWER_ROLES.has(roleCode) || Boolean(activeCustom(roleCode)?.can_view_plans);
+
 export function isValidRoleScope(roleCode, scopeType) {
-  return ROLE_SCOPES[roleCode]?.includes(scopeType) ?? false;
+  return roleLevels(roleCode).includes(scopeType);
 }
 
 export const isSuperAdminAssignment = (assignment) =>
@@ -91,7 +122,7 @@ export function canAssignRole(admin, roleCode, scopeType) {
  * @param {{ id: string, lga_id: string, state_id: string }} facility
  */
 export function roleCanViewFacility(role, facility) {
-  if (!PLAN_VIEWER_ROLES.has(role.code)) return false;
+  if (!isPlanViewerRole(role.code)) return false;
 
   return (
     role.scope_type === 'national' ||
@@ -212,7 +243,8 @@ export const PLAN_VIEW_SQL = `
     JOIN roles r ON r.id = a.role_id
     JOIN org_units fu ON fu.id = f.org_unit_id
     WHERE a.user_id = $1
-      AND r.code IN (${[...PLAN_VIEWER_ROLES].map(code => `'${code}'`).join(', ')})
+      AND (r.code IN (${[...PLAN_VIEWER_ROLES].map(code => `'${code}'`).join(', ')})
+        OR (NOT r.is_builtin AND r.is_active AND r.can_view_plans))
       AND ${coversSql('fu', 'a.org_unit_id')}
   )`;
 

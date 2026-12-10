@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { ROLE_SCOPES, SUPER_ADMIN_ONLY_ROLES, UNASSIGNABLE_ROLES, isValidRoleScope } from '../shared/permissions.js';
+import { isAssignableRole, isSuperAdminOnlyRole, isValidRoleScope } from '../shared/permissions.js';
 import { emailInUse, setPassword, temporaryPassword } from '../shared/credentials.js';
 import {
   ROLE_LABELS, adminScope, isAdmin, managesState, ASSIGNMENT_STATE_SQL, ASSIGNMENT_JOINS_SQL,
@@ -21,7 +21,7 @@ const listQuery = z.object({
   stateId: uuid.optional(),
   lgaId: uuid.optional(),
   facilityId: uuid.optional(),
-  role: z.enum(Object.keys(ROLE_LABELS)).optional(),
+  role: z.string().max(60).refine((code) => code in ROLE_LABELS, 'Unknown role').optional(),
   status: z.enum(['all', 'active', 'pending', 'suspended']).optional().default('all'),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().refine((v) => PAGE_SIZES.includes(v), 'Page size must be 20, 50, 100 or 500').optional().default(20)
@@ -81,7 +81,7 @@ export function canManageUser(scope, viewerId, user) {
   if (user.roles.some((a) => a.role_code === 'super_admin')) return false;
   if (scope.national) return true;
   if (user.account_status === 'pending') return Boolean(user.request && scope.states.has(user.request.state_id));
-  return user.roles.length > 0 && user.roles.every((a) => !SUPER_ADMIN_ONLY_ROLES.has(a.role_code) && scope.states.has(a.state_id));
+  return user.roles.length > 0 && user.roles.every((a) => !isSuperAdminOnlyRole(a.role_code) && scope.states.has(a.state_id));
 }
 
 const shape = (scope, viewerId) => (row) => {
@@ -418,7 +418,7 @@ router.post('/users/:id/reset-password', (req, res, next) => inTransaction(req, 
 const addUserBody = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name').max(180),
   email: z.string().trim().email('Enter a valid email address').max(254),
-  roleCode: z.enum(Object.keys(ROLE_SCOPES).filter((code) => !UNASSIGNABLE_ROLES.has(code))),
+  roleCode: z.string().max(60).refine(isAssignableRole, 'Choose a role'),
   scopeType: z.enum(['national', 'state', 'lga', 'facility']),
   stateId: uuid.nullish(),
   lgaId: uuid.nullish(),

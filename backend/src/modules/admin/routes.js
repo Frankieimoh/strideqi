@@ -3,10 +3,9 @@ import {z} from 'zod';
 import {pool} from '../../config/db.js';
 import {requireAuth} from '../../middleware/auth.js';
 import {
-  SUPER_ADMIN_ONLY_ROLES,
-  UNASSIGNABLE_ROLES,
-  ROLE_SCOPES,
   canAssignRole,
+  isAssignableRole,
+  isSuperAdminOnlyRole,
   isValidRoleScope
 } from '../shared/permissions.js';
 import { ASSIGNMENT_STATE_SQL, startRoleHistory, endRoleHistory } from '../shared/admin.js';
@@ -14,8 +13,9 @@ import { ASSIGNMENT_STATE_SQL, startRoleHistory, endRoleHistory } from '../share
 const router=Router();
 router.use(requireAuth);
 const uuid=z.string().uuid();
-const ASSIGNABLE_ROLE_CODES=Object.keys(ROLE_SCOPES).filter(code=>!UNASSIGNABLE_ROLES.has(code));
-const decisionSchema=z.object({roleCode:z.enum(ASSIGNABLE_ROLE_CODES),scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
+// Built-in roles and the roles the Super Administrator added (checked when the request arrives).
+const assignableRoleCode=z.string().max(60).refine(isAssignableRole,'Unknown role');
+const decisionSchema=z.object({roleCode:assignableRoleCode,scopeType:z.enum(['national','state','lga','facility']),stateId:uuid.nullish(),lgaId:uuid.nullish(),facilityId:uuid.nullish(),notes:z.string().trim().max(2000).optional()}).strict();
 const rejectionSchema=z.object({reason:z.string().trim().min(5).max(2000)}).strict();
 
 // User administration belongs to the Super Administrator (all states) and the
@@ -113,7 +113,7 @@ router.post('/registrations/:id/reject',async(req,res,next)=>{
  */
 
 const editableRoleSchema = z.object({
-  roleCode: z.enum(ASSIGNABLE_ROLE_CODES),
+  roleCode: assignableRoleCode,
   scopeType: z.enum(['national', 'state', 'lga', 'facility']),
   stateId: uuid.nullish(),
   lgaId: uuid.nullish(),
@@ -121,7 +121,7 @@ const editableRoleSchema = z.object({
   reason: z.string().trim().min(5).max(2000)
 }).strict();
 
-const privilegedRoles = SUPER_ADMIN_ONLY_ROLES;
+const privilegedRoles = { has: isSuperAdminOnlyRole };
 
 function assignmentState(row) {
   return row.resolved_state_id || null;

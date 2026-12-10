@@ -10,6 +10,7 @@ import { rolesFor,
   isSuperAdmin
 } from '../shared/scope.js';
 import { PLAN_VIEW_SQL, GON_SEEN_SQL } from '../shared/permissions.js';
+import { STEP_LEVEL_SQL } from '../approvals/chains.js';
 import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
@@ -419,6 +420,9 @@ router.get('/plans', asyncRoute(async (req, res) => {
             l.state_id,
             s.name AS state_name,
             stage.role_code AS review_role,
+            stage.level_code AS review_level,
+            stage.name AS review_stage_name,
+            (SELECT r.name FROM roles r WHERE r.code = stage.role_code) AS review_role_name,
             stage.step_order AS review_step,
             stage.due_days AS review_due_days,
             stage.since AS review_since,
@@ -434,7 +438,7 @@ router.get('/plans', asyncRoute(async (req, res) => {
      JOIN lgas l ON l.id = f.lga_id
      JOIN states s ON s.id = l.state_id
      LEFT JOIN LATERAL (
-       SELECT step.role_code, step.step_order, step.due_days,
+       SELECT step.role_code, step.step_order, step.due_days, step.level_code, step.name,
               coalesce(
                 (SELECT max(pa.created_at) FROM plan_approval_actions pa WHERE pa.instance_id = i.id),
                 i.started_at
@@ -443,6 +447,8 @@ router.get('/plans', asyncRoute(async (req, res) => {
        JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
        CROSS JOIN LATERAL (
          SELECT st ->> 'role_code' AS role_code,
+                ${STEP_LEVEL_SQL('st')} AS level_code,
+                st ->> 'name' AS name,
                 (st ->> 'step_order')::int AS step_order,
                 coalesce((st ->> 'due_days')::int, 5) AS due_days
          FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') st

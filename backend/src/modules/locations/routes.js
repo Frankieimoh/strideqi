@@ -4,6 +4,7 @@ import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit, notify, PAGE_SIZES } from '../shared/admin.js';
 import { GON_SEEN_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { inScopeSql, viewerUnits } from '../orgunits/routes.js';
 import { approvalLabel, progressStatus, quarterOf } from '../reports/rules.js';
 import {
   COORDINATE_SOURCES, normalizeNhfr, nhfrProblem, toCoordinate, coordinateProblem, farFromState,
@@ -47,6 +48,7 @@ const visibleArgs = (v) => [v.national, v.states, v.lgas];
 const FACILITY_SQL = `
   SELECT f.id, f.name, f.facility_type, f.nhfr_code, f.latitude, f.longitude, f.coordinate_source, f.grid3_ref,
          f.is_active, f.closed_at, f.closed_reason, f.location_updated_at,
+         f.org_unit_id AS unit_id, l.org_unit_id AS lga_unit_id,
          l.id AS lga_id, l.name AS lga_name, s.id AS state_id, s.name AS state_name, s.code AS state_code, s.is_active AS state_active,
          lu.full_name AS location_updated_by_name,
          (SELECT string_agg(u.full_name, ', ' ORDER BY u.full_name)
@@ -129,6 +131,15 @@ router.get('/overview', (req, res, next) => withClient(res, next, async (client)
   const lgas = (await client.query(
     `SELECT l.id, l.name, l.state_id FROM lgas l WHERE ${VISIBLE} ORDER BY l.name`, visibleArgs(v))).rows;
 
+  // Places in the viewer's area at each level of the org unit tree, so a new
+  // level (for example wards) gets its own tile without a code change.
+  const myUnits = (await viewerUnits(client, req.user.id)).units;
+  const levels = (await client.query(
+    `SELECT lv.code, lv.name, lv.plural_name, lv.depth,
+            count(u.id) FILTER (WHERE u.is_open AND ${inScopeSql('u', '$1')})::int AS count
+       FROM org_unit_levels lv LEFT JOIN org_units u ON u.level_id = lv.id
+      GROUP BY lv.id ORDER BY lv.depth`, [myUnits])).rows;
+
   let grid3 = null;
   if (v.canEdit) {
     const g = (await client.query(
@@ -139,7 +150,7 @@ router.get('/overview', (req, res, next) => withClient(res, next, async (client)
 
   res.json({
     viewer: { super: v.isSuper, can_edit: v.canEdit, edit_states: v.isSuper ? states.map((s) => s.id) : v.editStates },
-    tiles: t, states, lgas, grid3
+    tiles: t, levels, states, lgas, grid3
   });
 }));
 

@@ -52,14 +52,13 @@ const STATUS_PARTS = [
   { key: 'rejected', label: 'Rejected', statuses: ['rejected'], color: '#d03b3b' }
 ];
 
-const STAGES = [
-  { key: 'draft', label: 'Draft' },
-  { key: 'returned', label: 'Returned' },
-  { key: 'lga_supervisor', label: 'LGA review' },
-  { key: 'state_coordinator', label: 'State review' },
-  { key: 'gon_administrator', label: 'GON review' },
-  { key: 'approved', label: 'Approved' }
-];
+// Short names for the review stages of the default chain; other stages use
+// their role's name. Stages come from the plans in review, in chain order.
+const STAGE_SHORT = {
+  lga_supervisor: 'LGA review',
+  state_coordinator: 'State review',
+  gon_administrator: 'GON review'
+};
 
 const EVENT_LABELS = {
   'cqi.plan.submitted': 'Plan submitted for review',
@@ -280,23 +279,30 @@ function Coverage({ part, whole, what }) {
   );
 }
 
-// The approval route left to right: Draft, then the three reviewers, then
-// Approved. Each stage's bar is sized against the busiest stage, so where
-// plans are piling up shows at a glance; empty stages fade back. Returned
-// plans are not a step on the route: they go back to the Focal Person, so they
-// sit under the route as a loop back to Draft.
-const FLOW = ['draft', 'lga_supervisor', 'state_coordinator', 'gon_administrator', 'approved'];
-
+// The approval route left to right: Draft, then each review stage that has
+// plans (or the default chain's three when none do), then Approved. Each
+// stage's bar is sized against the busiest stage, so where plans are piling
+// up shows at a glance; empty stages fade back. Returned plans are not a step
+// on the route: they go back to the Focal Person, so they sit under the route
+// as a loop back to Draft.
 function Pipeline({ statusCounts, stages }) {
-  const byRole = Object.fromEntries(stages.map((row) => [row.role_code, row]));
-  const cells = STAGES.map((stage) => {
-    const step = byRole[stage.key];
-    if (step) return { ...stage, plans: step.plans, late: step.over_limit, wait: step.longest_wait_days, due: step.due_days };
-    return { ...stage, plans: statusCounts[stage.key] ?? 0 };
-  });
-  const cell = (key) => cells.find((c) => c.key === key);
-  const route = FLOW.map(cell);
-  const returned = cell('returned');
+  const reviewStages = stages.length
+    ? stages
+    : Object.keys(STAGE_SHORT).map((role_code) => ({ role_code, plans: 0 }));
+  const route = [
+    { key: 'draft', label: 'Draft', plans: statusCounts.draft ?? 0 },
+    ...reviewStages.map((step) => ({
+      key: step.role_code,
+      label: STAGE_SHORT[step.role_code] ?? step.role_name ?? step.role_code,
+      plans: step.plans,
+      late: step.over_limit,
+      wait: step.longest_wait_days,
+      due: step.due_days
+    })),
+    { key: 'approved', label: 'Approved', plans: statusCounts.approved ?? 0 }
+  ];
+  const returned = { key: 'returned', label: 'Returned', plans: statusCounts.returned ?? 0 };
+  const cells = [...route, returned];
   const most = Math.max(1, ...cells.map((c) => c.plans));
 
   return (
@@ -572,7 +578,8 @@ export default function Dashboard({
 
   const attention = data?.attention ?? {};
   const cards = [];
-  if (isReviewer) {
+  // Reviewers of the default chain, and anyone a state's own chain has made a reviewer.
+  if (isReviewer || attention.plans_awaiting_my_review > 0) {
     cards.push({ icon: ClipboardCheck, count: attention.plans_awaiting_my_review, label: 'Plans waiting for your review', note: 'Open the plans list to review them', to: '/plans' });
   }
   if (isFocal) {

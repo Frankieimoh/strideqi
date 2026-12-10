@@ -30,13 +30,13 @@ export default function Locations({ token, onSessionExpired }) {
   const isSuper = Boolean(overview?.viewer.super);
   const canEdit = Boolean(overview?.viewer.can_edit);
   const tabs = [
-    ...(isSuper ? [['states', 'States'], ['orgunits', 'Org units']] : []),
+    ['orgunits', 'Org units'],
     ['facilities', 'Facilities'],
     ['map', 'Map'],
     ...(isSuper ? [['import', 'Import']] : [])
   ];
   const requested = params.get('tab');
-  const tab = tabs.some(([id]) => id === requested) ? requested : (isSuper ? 'states' : 'facilities');
+  const tab = tabs.some(([id]) => id === requested) ? requested : 'orgunits';
   const go = (id, extra = {}) => {
     const next = new URLSearchParams();
     next.set('tab', id);
@@ -54,7 +54,7 @@ export default function Locations({ token, onSessionExpired }) {
     ? 'All states (national)'
     : lgaOnly ? `${overview.lgas.map((l) => l.name).join(', ')} LGA` : overview.states.map((s) => s.name).join(', ');
   const note = isSuper
-    ? 'States, LGAs and health facilities. You switch states on and off, add new states and import their LGAs and facilities. Coordinators keep their own state’s facility details up to date.'
+    ? 'Every place from the country down to each facility, in one tree. Pick a state to switch it on or off or import its facilities, an LGA to add a facility, or a facility to edit it. Coordinators keep their own state’s facility details up to date.'
     : canEdit
       ? 'Facilities in your state. You add facilities, correct names, NHFR codes and types, record locations and mark facilities that have closed. Every change is recorded.'
       : 'Facilities in your area and who leads CQI at each. Read-only: ask the State CQI Coordinator to correct a facility’s details.';
@@ -78,7 +78,10 @@ export default function Locations({ token, onSessionExpired }) {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {isSuper && <Tile label="States switched on" value={`${overview.states.filter((s) => s.is_active).length} of ${overview.states.length}`} note={overview.states.filter((s) => !s.is_active).map((s) => `${s.name} is off`).join(', ') || 'All on'} />}
-        <Tile label="LGAs" value={t.lgas} note={isSuper ? 'Fixed once imported' : 'Set by the Super Administrator'} />
+        {/* One tile per level between state and facility (LGAs today), counted from the org unit tree. */}
+        {(overview.levels || []).filter((lv) => !['national', 'state', 'facility'].includes(lv.code) && lv.count > 0).map((lv) => (
+          <Tile key={lv.code} label={lv.plural_name} value={lv.count} note={isSuper ? 'Fixed once imported' : 'In your area'} />
+        ))}
         <Tile label="Facilities" value={t.facilities} note={t.closed ? `${t.closed} closed, history kept` : 'All open'} />
         {!isSuper && <Tile label="Without a Focal Person" value={t.without_focal} note="Assign one in Users" warn={t.without_focal > 0} />}
         <Tile label="Without a location" value={t.without_location} note={`${t.grid3} GRID3 provisional, ${t.verified} field verified`} warn={t.without_location > 0} />
@@ -93,10 +96,9 @@ export default function Locations({ token, onSessionExpired }) {
             </button>
           ))}
         </div>
-        {tab === 'states' && <StatesTab api={api} states={overview.states} onDone={done} onImport={(id) => { setImportState(id); go('import'); }} />}
         {tab === 'facilities' && (
           <FacilitiesTab key={reloadKey} api={api} overview={overview} params={params} setParams={setParams} onDone={done} onChanged={() => setReloadKey((k) => k + 1)}
-            onLoadGrid3={isSuper ? () => go('import') : null} />
+            onLoadGrid3={isSuper ? () => go('import') : null} onOpenUnit={(unit) => go('orgunits', { unit })} />
         )}
         {tab === 'map' && (
           <Suspense fallback={<p className="p-4 text-sm text-[#4d6660]">Loading the map…</p>}>
@@ -110,7 +112,12 @@ export default function Locations({ token, onSessionExpired }) {
               onShowMissing={canEdit ? () => go('facilities', { work: 'location', state: params.get('state'), lga: params.get('lga') }) : null} />
           </Suspense>
         )}
-        {tab === 'orgunits' && <OrgUnitsTab api={api} />}
+        {tab === 'orgunits' && (
+          <OrgUnitsTab api={api} overview={overview} unitId={params.get('unit') || ''} reloadKey={reloadKey}
+            onSelect={(unit) => go('orgunits', { unit })} onDone={done}
+            onImport={(id) => { setImportState(id); go('import'); }}
+            onFacilities={(area) => go('facilities', { ...area, work: 'any' })} />
+        )}
         {tab === 'import' && <ImportTab api={api} states={overview.states} grid3={overview.grid3} initialStateId={importState} onDone={done} />}
       </div>
     </div>
@@ -127,97 +134,9 @@ function Tile({ label, value, note, warn }) {
   );
 }
 
-// ---------- States (Super Administrator) ----------
-
-function StatesTab({ api, states, onDone, onImport }) {
-  const [confirm, setConfirm] = useState(null);
-  const [form, setForm] = useState({ name: '', code: '' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function call(path, body, after) {
-    setBusy(true);
-    setError('');
-    try {
-      const r = await api(path, { method: 'POST', body: JSON.stringify(body) });
-      after?.();
-      onDone(r.message);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const s = states.find((x) => x.id === confirm);
-  return (
-    <div className="space-y-4 p-4">
-      <p className="text-sm text-[#4d6660]">A state that is switched off is hidden from registration, new plans and moves. Switching it off never deletes anything: its users, plans and history stay. LGAs come in with the import and stay fixed; only you can change them.</p>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {states.map((st) => (
-          <div key={st.id} className={`space-y-2.5 rounded-xl border p-4 ${st.is_active ? 'border-[#cddcd7] bg-white' : 'border-[#b4c9c3] bg-[#f7faf9]'}`}>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-base font-bold text-[#17322d]">{st.name} <span className="text-sm font-semibold text-[#4d6660]">· code {st.code}</span></p>
-                <p className="text-sm text-[#4d6660]">{st.lgas ? `${st.lgas} LGAs · ${st.facilities} facilities` : 'No LGAs or facilities yet'}</p>
-              </div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${st.is_active ? 'bg-[#e6f4f0] text-[#064b3e]' : 'bg-[#eef1f0] text-[#3f4f4b]'}`}>{st.is_active ? 'On' : 'Off'}</span>
-            </div>
-            <p className={`text-sm ${st.coordinators ? 'text-[#2e4a44]' : 'font-semibold text-[#8a4b08]'}`}>{st.coordinators ? `State CQI Coordinator: ${st.coordinators}` : 'No State CQI Coordinator yet'}</p>
-            <p className="text-sm text-[#2e4a44]">{st.is_active ? 'Staff can choose this state when they register.' : st.lgas ? 'Hidden from registration. Staff cannot choose it yet.' : 'Import its LGAs and facilities, then switch it on.'}</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => { setConfirm(st.id); setError(''); }} className={st.is_active ? ui.danger : ui.primary}>{st.is_active ? 'Switch off' : 'Switch on'}</button>
-              <button type="button" onClick={() => onImport(st.id)} className={ui.secondary}>{st.lgas ? 'Import more facilities' : 'Import LGAs and facilities'}</button>
-            </div>
-          </div>
-        ))}
-        <div className="space-y-2.5 rounded-xl border border-dashed border-[#9fb5af] p-4">
-          <p className="text-base font-bold text-[#17322d]">Add a state</p>
-          <p className="text-sm text-[#4d6660]">The code goes into every plan reference, for example CQI-LA-2026-00001, and cannot change once plans exist.</p>
-          <div className="grid grid-cols-[2fr_1fr] gap-2">
-            <label className={ui.label}>State name<input value={form.name} onChange={(e) => setForm((x) => ({ ...x, name: e.target.value }))} className={ui.field} placeholder="Lagos" /></label>
-            <label className={ui.label}>Code<input value={form.code} maxLength={3} onChange={(e) => setForm((x) => ({ ...x, code: e.target.value.toUpperCase() }))} className={ui.field} placeholder="LA" /></label>
-          </div>
-          <button type="button" disabled={busy || form.name.trim().length < 3 || form.code.trim().length < 2} onClick={() => call('/locations/states', { name: form.name.trim(), code: form.code.trim() }, () => setForm({ name: '', code: '' }))} className={ui.primary}>Add state (switched off)</button>
-        </div>
-      </div>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {s && (
-        <section aria-labelledby="switch-title" className={`space-y-3 rounded-xl border-2 bg-white p-5 ${s.is_active ? 'border-[#c45a4a]' : 'border-[#087f73]'}`}>
-          <h2 id="switch-title" className="text-lg font-bold text-[#17322d]">{s.is_active ? `Switch off ${s.name}?` : `Switch on ${s.name}?`}</h2>
-          {s.is_active ? (
-            <p className="text-sm text-[#2e4a44]">New registrations, new plans and moves into {s.name} stop. Everyone already working there keeps their account and is told in-app. Nothing is deleted, and you can switch it back on at any time.</p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              <Check ok={s.lgas > 0 && s.facilities > 0} text={s.lgas ? `LGAs and facilities are in (${s.lgas} LGAs, ${s.facilities} facilities).` : 'No LGAs or facilities yet. Import them first; switching on is refused until then.'} />
-              <Check ok={Boolean(s.coordinators)} text={s.coordinators ? `State CQI Coordinator: ${s.coordinators}.` : `No State CQI Coordinator yet. Until you appoint one, new registrations for ${s.name} come to you.`} />
-              <Check ok text={`Plan references for this state start with CQI-${s.code}.`} />
-            </ul>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => call(`/locations/states/${s.id}/switch`, { on: !s.is_active }, () => setConfirm(null))} className={s.is_active ? ui.danger : ui.primary}>
-              {s.is_active ? `Switch off ${s.name}` : `Switch on ${s.name}`}
-            </button>
-            <button type="button" onClick={() => setConfirm(null)} className={ui.secondary}>Cancel</button>
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function Check({ ok, text }) {
-  return (
-    <li className="flex gap-3">
-      <span className={`min-w-[64px] font-bold ${ok ? 'text-[#064b3e]' : 'text-[#8a4b08]'}`}>{ok ? 'Done' : 'Missing'}</span>
-      <span className="text-[#2e4a44]">{text}</span>
-    </li>
-  );
-}
-
 // ---------- Facilities ----------
 
-function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, onLoadGrid3 }) {
+function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, onLoadGrid3, onOpenUnit }) {
   const v = overview.viewer;
   const stateId = params.get('state') || '';
   const lgaId = params.get('lga') || '';
@@ -237,6 +156,19 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
     setParams(next);
     setPage(1);
   };
+  // The Area box: a state or an LGA (any level above facility), or all of the viewer's area.
+  const setArea = (area) => {
+    const next = new URLSearchParams(params);
+    next.delete('state');
+    next.delete('lga');
+    if (area?.state) next.set('state', area.state);
+    if (area?.lga) next.set('lga', area.lga);
+    setParams(next);
+    setPage(1);
+  };
+  const areaName = lgaId
+    ? `${overview.lgas.find((l) => l.id === lgaId)?.name ?? 'LGA'} LGA`
+    : stateId ? overview.states.find((st) => st.id === stateId)?.name ?? 'State' : '';
 
   const load = useCallback(() => {
     const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize), status });
@@ -251,8 +183,6 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
     return () => clearTimeout(id);
   }, [load]);
 
-  const showState = v.super || overview.states.length > 1;
-  const lgaOptions = overview.lgas.filter((l) => !stateId || l.state_id === stateId);
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const t = overview.tiles;
@@ -290,22 +220,7 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
       )}
 
       <div className="flex flex-wrap items-end gap-3">
-        {showState && (
-          <label className={ui.label}>State
-            <select value={stateId} onChange={(e) => setParam('state', e.target.value)} className={ui.field}>
-              <option value="">All states</option>
-              {overview.states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-        )}
-        {lgaOptions.length > 1 && (
-          <label className={ui.label}>LGA
-            <select value={lgaId} onChange={(e) => setParam('lga', e.target.value)} className={ui.field}>
-              <option value="">All LGAs</option>
-              {lgaOptions.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
-          </label>
-        )}
+        <AreaPicker api={api} overview={overview} current={areaName} onPick={setArea} />
         <label className={`${ui.label} min-w-[220px] flex-1`}>Search
           <span className="relative block">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 mt-0.5 h-4 w-4 -translate-y-1/2 text-[#4a6660]" />
@@ -352,11 +267,17 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
                   <p className="text-xs text-[#4d6660]">{f.nhfr_code ? `NHFR ${f.nhfr_code}` : 'No NHFR code'}{f.facility_type ? ` · ${f.facility_type}` : ''}</p>
                 </td>
                 <td className="px-3.5 py-3">
-                  <p>{f.lga_name}</p>
+                  <p>{f.lga_unit_id
+                    ? <button type="button" onClick={() => onOpenUnit(f.lga_unit_id)} className="text-[#087f73] underline-offset-2 hover:underline">{f.lga_name}</button>
+                    : f.lga_name}</p>
                   <p className="text-xs text-[#4d6660]">{f.state_name}</p>
                 </td>
                 <td className="px-3.5 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${LOCATION[f.location].cls}`}>{LOCATION[f.location].label}</span></td>
-                <td className={`px-3.5 py-3 ${f.focal ? 'text-[#17322d]' : 'font-semibold text-[#8a4b08]'}`}>{f.focal || 'No Focal Person'}</td>
+                <td className={`px-3.5 py-3 ${f.focal ? 'text-[#17322d]' : 'font-semibold text-[#8a4b08]'}`}>
+                  {f.focal || (f.unit_id
+                    ? <button type="button" onClick={() => onOpenUnit(f.unit_id)} className="font-semibold text-[#8a4b08] underline underline-offset-2">No Focal Person</button>
+                    : 'No Focal Person')}
+                </td>
                 <td className="px-3.5 py-3">{f.open_plans}</td>
                 <td className="px-3.5 py-3">{f.is_active ? (f.state_active ? 'Open' : 'State off') : 'Closed'}</td>
                 <td className="px-3.5 py-3 text-right">
@@ -381,6 +302,57 @@ function FacilitiesTab({ api, overview, params, setParams, onDone, onChanged, on
           <button type="button" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className={ui.secondary}>Next</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------- Area filter ----------
+
+// One box for the place to filter by: type part of a state or LGA name and
+// pick it. Uses the org unit search, so only places in the viewer's area come up.
+function AreaPicker({ api, overview, current, onPick }) {
+  const [text, setText] = useState('');
+  const [results, setResults] = useState({ q: '', units: [] });
+  const q = text.trim();
+  useEffect(() => {
+    if (q.length < 2) return undefined;
+    let active = true;
+    const timer = setTimeout(() => {
+      api(`/org-units/search?areas=1&q=${encodeURIComponent(q)}`)
+        .then((r) => { if (active) setResults({ q, units: r.units }); })
+        .catch(() => { if (active) setResults({ q, units: [] }); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, q]);
+  const found = q.length < 2 ? null : results.q === q ? results.units : [];
+
+  const pick = (u) => {
+    setText('');
+    if (u.level_code === 'state') onPick({ state: u.record_id });
+    else if (u.level_code === 'lga') onPick({ state: overview.lgas.find((l) => l.id === u.record_id)?.state_id, lga: u.record_id });
+    else onPick(null);
+  };
+
+  return (
+    <div className="relative min-w-[240px] flex-1">
+      <label htmlFor="area-box" className={ui.label}>
+        Area{current ? `: ${current}` : ''}
+        {current && <button type="button" onClick={() => onPick(null)} className="ml-2 font-semibold text-[#087f73] underline-offset-2 hover:underline">Show all</button>}
+      </label>
+      <input id="area-box" value={text} onChange={(e) => setText(e.target.value)} placeholder={current ? 'Type another state or LGA' : 'All of your area: type a state or LGA'}
+        className={ui.field} />
+      {found && (
+        <ul role="listbox" aria-label="Matching places" className="absolute left-0 right-0 top-full z-10 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[#c9d8d4] bg-white text-sm shadow-lg">
+          {found.length === 0 && <li className="px-3 py-2 text-[#4d6660]">{results.q === q ? 'No state or LGA matches.' : 'Searching…'}</li>}
+          {found.map((u) => (
+            <li key={u.id} role="option" aria-selected="false">
+              <button type="button" onClick={() => pick(u)} className="w-full px-3 py-2 text-left hover:bg-[#f3f8f6]">
+                <strong>{u.name}</strong> <span className="text-xs text-[#4d6660]">{u.level_name}{u.path ? ` · ${u.path}` : ''}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

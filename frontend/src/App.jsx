@@ -18,10 +18,13 @@ import {
   ShieldCheck,
   FileBarChart,
   UserRoundCheck,
+  Settings2,
 } from 'lucide-react';
 
 // The dashboard brings in the chart library, so it loads only when opened.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+// System setup (Super Administrator): approval chains and roles.
+const SystemSetup = lazy(() => import('./pages/SystemSetup'));
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import AccountDropdown from './components/layout/AccountDropdown';
@@ -38,7 +41,8 @@ import Reports from './pages/Reports';
 import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
-import { refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
+import { apiRequest, refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
+import { applyRoleCatalog } from './lib/roles.js';
 import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -184,6 +188,25 @@ export default function App() {
     }, wait);
     return () => clearTimeout(timer);
   }, [sessionToken, sessionSeconds]);
+
+  // Role names from the server: the Super Administrator can rename roles and
+  // add new ones (System setup), so the screens use the names saved there.
+  const sessionUserId = session?.user?.id;
+  const [, setRoleNamesLoaded] = useState(0);
+  const tokenRef = useRef(sessionToken);
+  useEffect(() => { tokenRef.current = sessionToken; }, [sessionToken]);
+  useEffect(() => {
+    if (!sessionUserId) return undefined;
+    let active = true;
+    apiRequest('/roles', { token: tokenRef.current })
+      .then((data) => {
+        if (!active) return;
+        applyRoleCatalog(data?.roles);
+        setRoleNamesLoaded((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [sessionUserId]);
   const [authPage, setAuthPage] = useState('login');
   // The current page comes from the web address, so every page can be
   // bookmarked, refreshed and opened from a link (e.g. a notification).
@@ -516,6 +539,16 @@ export default function App() {
       label: 'CQI Templates',
       icon: LayoutTemplate
     },
+    ...(isSuperAdmin
+      ? [
+          {
+            id: 'setup',
+            path: '/setup',
+            label: 'System setup',
+            icon: Settings2
+          }
+        ]
+      : []),
     ...(canOpenUsers
       ? [
           {
@@ -765,6 +798,19 @@ export default function App() {
               element={
                 canOpenRecommendations ? (
                   <Recommendations token={session.accessToken} onSessionExpired={handleLogout} />
+                ) : (
+                  <Navigate to="/dashboard" replace />
+                )
+              }
+            />
+
+            <Route
+              path="/setup"
+              element={
+                isSuperAdmin ? (
+                  <Suspense fallback={<p className="py-16 text-center text-sm text-[#4a6660]">Loading…</p>}>
+                    <SystemSetup token={session.accessToken} onSessionExpired={handleLogout} />
+                  </Suspense>
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )

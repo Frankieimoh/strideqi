@@ -3,7 +3,11 @@ import app from './app.js';
 import { applyDueMoves } from './modules/redeploy/service.js';
 import { ensureExamplePlan } from './modules/cqi/examplePlan.js';
 import { sendDueReminders } from './modules/reminders/service.js';
+import { loadRoleCatalog } from './modules/shared/roleCatalog.js';
+import { pool } from './config/db.js';
 if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32)throw new Error('JWT_SECRET must be at least 32 characters');
+// Role names and added roles (System setup › Roles) are read before the first request.
+await loadRoleCatalog(pool).catch(e=>console.error('Could not read the roles (run npm run migrate):',e.message));
 const port=Number(process.env.PORT||4000);app.listen(port,()=>console.log(`ECEWS Bridge CQI API listening on ${port}`));
 
 // Approved moves take effect on their date. Check at start, then every hour.

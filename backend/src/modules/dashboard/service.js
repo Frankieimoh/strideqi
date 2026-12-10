@@ -1,4 +1,5 @@
 import { RESPONDS_SQL } from '../recommendations/rules.js';
+import { STEP_LEVEL_SQL } from '../approvals/chains.js';
 import { ME_COVERS_SQL } from '../cqi/resultsRules.js';
 import { pool } from '../../config/db.js';
 import { PLAN_VIEW_SQL, GON_SEEN_SQL, GON_STATE_SQL, ROLES } from '../shared/permissions.js';
@@ -149,7 +150,8 @@ async function planStatus(params) {
 async function pipeline(params) {
   const { rows } = await pool.query(
     `WITH ${VISIBLE_PLANS}
-     SELECT step.role_code, step.step_order, step.due_days,
+     SELECT step.role_code, (SELECT r.name FROM roles r WHERE r.code = step.role_code) AS role_name,
+            min(step.step_order)::int AS step_order, max(step.due_days)::int AS due_days,
             count(*)::int AS plans,
             count(*) FILTER (WHERE now() - waiting.since > make_interval(days => step.due_days))::int AS over_limit,
             coalesce(max(EXTRACT(day FROM now() - waiting.since)), 0)::int AS longest_wait_days
@@ -167,8 +169,8 @@ async function pipeline(params) {
        SELECT coalesce(max(pa.created_at), i.started_at) AS since
        FROM plan_approval_actions pa WHERE pa.instance_id = i.id
      ) waiting
-     GROUP BY step.role_code, step.step_order, step.due_days
-     ORDER BY step.step_order`,
+     GROUP BY step.role_code
+     ORDER BY min(step.step_order), step.role_code`,
     params
   );
   return rows;
@@ -251,7 +253,8 @@ async function pendingValidations(userId) {
   return rows[0].pending;
 }
 
-// Plans waiting at an approval step this user is entitled to act on.
+// Plans waiting at an approval step this user is entitled to act on: the
+// step's role at the step's level over the plan's facility (approvals/chains.js).
 async function awaitingMyReview(userId) {
   const { rows } = await pool.query(
     `SELECT count(DISTINCT p.id)::int AS plans
@@ -261,15 +264,16 @@ async function awaitingMyReview(userId) {
      JOIN cqi_plan_versions v ON v.plan_id = p.id
      JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
      JOIN LATERAL (
-       SELECT s ->> 'role_code' AS role_code
+       SELECT s ->> 'role_code' AS role_code, ${STEP_LEVEL_SQL('s')} AS level_code
        FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
        WHERE (s ->> 'step_order')::int = i.current_step
      ) step ON true
      JOIN user_role_assignments a ON a.user_id = $1
      JOIN roles r ON r.id = a.role_id AND r.code = step.role_code
-     WHERE (r.code = 'lga_supervisor' AND a.scope_type = 'lga' AND a.lga_id = f.lga_id)
-        OR (r.code IN ('state_coordinator', 'gon_administrator')
-            AND a.scope_type = 'state' AND a.state_id = l.state_id)`,
+     JOIN org_units au ON au.id = a.org_unit_id
+     JOIN org_unit_levels alv ON alv.id = au.level_id AND alv.code = step.level_code
+     JOIN org_units fu ON fu.id = f.org_unit_id
+     WHERE fu.id = au.id OR fu.ancestor_ids @> ARRAY[au.id]`,
     [userId]
   );
   return rows[0].plans;

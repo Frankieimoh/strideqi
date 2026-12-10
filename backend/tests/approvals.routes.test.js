@@ -234,6 +234,11 @@ test('facility user cannot approve an LGA review step', async () => {
         };
       }
 
+      // Reviewers of the step (approvals/chains.js): the LGA's supervisor, not this user.
+      if (sql.includes('JOIN org_unit_levels lv ON lv.id = au.level_id')) {
+        return { rowCount: 1, rows: [{ user_id: '77777777-7777-4777-8777-777777777777' }] };
+      }
+
       throw new Error(`Unexpected transaction query: ${sql}`);
     },
 

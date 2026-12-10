@@ -1,7 +1,10 @@
 // Helpers shared by user administration and redeployment.
 // The role rules themselves live in permissions.js.
 
-export const ROLE_LABELS = Object.freeze({
+// The names StrideQI was built with. ROLE_LABELS below starts as a copy and
+// takes the names from the roles table when the server starts and after each
+// change on the Roles screen, so renamed and added roles show everywhere.
+export const BUILTIN_ROLE_LABELS = Object.freeze({
   super_admin: 'Super Administrator',
   national_admin: 'National Administrator',
   state_admin: 'State Administrator',
@@ -12,6 +15,8 @@ export const ROLE_LABELS = Object.freeze({
   facility_focal: 'Facility CQI Focal Person',
   facility_team_member: 'Facility CQI Team Member'
 });
+
+export const ROLE_LABELS = { ...BUILTIN_ROLE_LABELS };
 
 /**
  * Which users this person administers: the Super Administrator everywhere,

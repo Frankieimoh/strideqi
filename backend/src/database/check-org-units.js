@@ -24,6 +24,8 @@ import {
   RESPONDS_SQL, RESPONDS_LEGACY_SQL
 } from '../modules/recommendations/rules.js';
 import { TEAM_VIEW_SQL, TEAM_VIEW_LEGACY_SQL } from '../modules/reports/routes.js';
+import { STEP_REVIEWERS_SQL } from '../modules/approvals/chains.js';
+import { ROLE_SCOPES } from '../modules/shared/permissions.js';
 import { ASSIGNMENT_STATE_SQL, ASSIGNMENT_STATE_LEGACY_SQL, ASSIGNMENT_JOINS_SQL } from '../modules/shared/admin.js';
 
 const checks = [
@@ -77,6 +79,12 @@ const checks = [
           WHERE p.org_unit_id IS DISTINCT FROM f.org_unit_id`
   },
   {
+    name: 'Every role assignment is at a level its role is given at',
+    sql: `SELECT u.email, r.code, a.scope_type FROM user_role_assignments a JOIN roles r ON r.id = a.role_id JOIN users u ON u.id = a.user_id
+          WHERE r.code IN (${Object.keys(ROLE_SCOPES).map(c => `'${c}'`).join(', ')})
+            AND NOT (a.scope_type = ANY(CASE r.code ${Object.entries(ROLE_SCOPES).map(([c, l]) => `WHEN '${c}' THEN ARRAY[${l.map(x => `'${x}'`).join(', ')}]`).join(' ')} END))`
+  },
+  {
     name: 'Every role assignment belongs to the same state as before (user management, moves)',
     sql: `SELECT a.id, s1.name AS before, s2.name AS after FROM user_role_assignments a ${ASSIGNMENT_JOINS_SQL}
           LEFT JOIN states s1 ON s1.id = (${ASSIGNMENT_STATE_LEGACY_SQL})
@@ -110,10 +118,27 @@ try {
     report(check.name, rows, row => Object.values(row).join(', '));
   }
 
+  // Roles the Super Administrator added (migration 029) are only given at their levels.
+  const { rows: addedRoleProblems } = await pool.query(
+    `SELECT u.email, r.name AS role, a.scope_type
+     FROM user_role_assignments a JOIN roles r ON r.id = a.role_id JOIN users u ON u.id = a.user_id
+     WHERE NOT r.is_builtin AND NOT (a.scope_type = ANY(r.levels))`
+  );
+  report('Every assignment of an added role is at one of its levels', addedRoleProblems, (row) => Object.values(row).join(', '));
+
   // Same answers for every user under the old rules and the org unit rules.
+  // The old rules only know the built-in roles, so people who hold a role the
+  // Super Administrator added are left out of these comparisons.
   const users = (await pool.query(
-    `SELECT DISTINCT u.id, u.email FROM users u JOIN user_role_assignments a ON a.user_id = u.id ORDER BY u.email`
+    `SELECT DISTINCT u.id, u.email FROM users u JOIN user_role_assignments a ON a.user_id = u.id
+     WHERE NOT EXISTS (SELECT 1 FROM user_role_assignments xa JOIN roles xr ON xr.id = xa.role_id
+                       WHERE xa.user_id = u.id AND NOT xr.is_builtin)
+     ORDER BY u.email`
   )).rows;
+  const skipped = (await pool.query(
+    `SELECT count(DISTINCT a.user_id)::int AS n FROM user_role_assignments a JOIN roles r ON r.id = a.role_id WHERE NOT r.is_builtin`
+  )).rows[0].n;
+  if (skipped) console.log(`Note: ${skipped} user(s) holding an added role are not compared with the old rules.`);
   const comparisons = [
     {
       name: 'facilities whose plans each user can read',
@@ -189,6 +214,29 @@ try {
     `Same M&E Officers told about a new result, for each of ${facilities.length} facilities`,
     told,
     d => `${d.facility}: old ${d.before} officer(s), new ${d.after}`
+  );
+
+  // Same reviewers for each of today's three approval steps at each facility.
+  // Before chains: the role's LGA or state assignment matching the facility.
+  const OLD_REVIEWERS_SQL = `
+    SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+      JOIN users u ON u.id = a.user_id AND u.is_active AND u.account_status = 'approved'
+      JOIN facilities f ON f.id = $2 JOIN lgas l ON l.id = f.lga_id
+     WHERE r.code = $1 AND a.scope_type = $3
+       AND ((a.scope_type = 'lga' AND a.lga_id = f.lga_id) OR (a.scope_type = 'state' AND a.state_id = l.state_id))`;
+  const steps = [['lga_supervisor', 'lga'], ['state_coordinator', 'state'], ['gon_administrator', 'state']];
+  const reviewerDiffs = [];
+  for (const facility of facilities) {
+    for (const [role, level] of steps) {
+      const before = (await pool.query(OLD_REVIEWERS_SQL, [role, facility.id, level])).rows.map(r => r.user_id).sort();
+      const after = (await pool.query(STEP_REVIEWERS_SQL, [role, level, facility.id])).rows.map(r => r.user_id).sort();
+      if (before.join() !== after.join()) reviewerDiffs.push({ facility: facility.name, role, before: before.length, after: after.length });
+    }
+  }
+  report(
+    `Same reviewers at each approval step, for each of ${facilities.length} facilities`,
+    reviewerDiffs,
+    d => `${d.facility}, ${d.role}: old ${d.before} reviewer(s), new ${d.after}`
   );
 
   console.log(problems === 0 ? '\nAll org unit checks passed.' : `\n${problems} problem(s) found.`);

@@ -200,7 +200,7 @@ router.get('/:id', async (req, res, next) => {
     out.handover = originStep ? await handoverSummary(pool, m) : null;
     out.handover_decision = m.handover;
     out.role_options = out.can_act
-      ? Object.keys(ROLE_LABELS).filter((code) => ROLE_SCOPES[code].includes(m.to_scope_type)
+      ? Object.keys(ROLE_LABELS).filter((code) => (ROLE_SCOPES[code] || []).includes(m.to_scope_type)
         && canAssignRole(assignerOf(scope), code, m.to_scope_type)
         && (m.to_scope_type !== 'state' || code === 'me_officer' || scope.national))
         .map((code) => ({ code, label: ROLE_LABELS[code] }))
@@ -212,7 +212,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 const decisionBody = z.object({
-  roleCode: z.enum(Object.keys(ROLE_LABELS)).optional(),
+  roleCode: z.string().max(60).refine((code) => code in ROLE_LABELS, 'Unknown role').optional(),
   handover: z.object({ activities: z.union([z.literal('unassign'), uuid]).optional() }).optional(),
   note: z.string().trim().max(2000).optional()
 }).strict();

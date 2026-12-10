@@ -1,0 +1,87 @@
+// Approval chains and added roles (built 9 December 2026): the rules that do
+// not need the database.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.JWT_SECRET ||= 'test-secret-that-is-at-least-32-characters-long';
+const { chainProblems, stepLevel, stepName, MAX_STEPS } = await import('../src/modules/approvals/chains.js');
+const {
+  CUSTOM_ROLES, setCustomRoles, roleLevels, isAssignableRole, isSuperAdminOnlyRole, isPlanViewerRole,
+  isValidRoleScope, canAssignRole
+} = await import('../src/modules/shared/permissions.js');
+const { codeFromName, customRoleProblems } = await import('../src/modules/roles/routes.js');
+
+const step = (role_code, level_code, extra = {}) => ({ role_code, level_code, name: 'A step', due_days: 5, ...extra });
+
+test('the default three-step chain has no problems', () => {
+  assert.deepEqual(chainProblems([
+    step('lga_supervisor', 'lga'), step('state_coordinator', 'state'), step('gon_administrator', 'state')
+  ]), []);
+});
+
+test('a chain is refused with plain reasons', () => {
+  assert.deepEqual(chainProblems([]), ['A chain needs at least one step.']);
+  const six = Array.from({ length: MAX_STEPS + 1 }, () => step('me_officer', 'state'));
+  assert.ok(chainProblems(six).includes(`A chain has at most ${MAX_STEPS} steps.`));
+  const problems = chainProblems([
+    step('lga_supervisor', 'state'),
+    step('facility_focal', 'facility'),
+    step('state_coordinator', 'state', { name: 'x', due_days: 40 }),
+    step('state_coordinator', 'state')
+  ]);
+  assert.ok(problems.includes('Step 1: this role is not given at that level.'));
+  assert.ok(problems.includes('Step 2: this role cannot review plans.'));
+  assert.ok(problems.includes('Step 2: plans are made at facility level, so a step cannot be there.'));
+  assert.ok(problems.includes('Step 3: give the step a name of at least 3 characters.'));
+  assert.ok(problems.includes('Step 3: days to decide must be between 1 and 30.'));
+  assert.ok(problems.includes('Step 4: a role can be in a chain only once.'));
+});
+
+test('steps of plans submitted before chains had levels and names still read correctly', () => {
+  assert.equal(stepLevel({ role_code: 'lga_supervisor' }), 'lga');
+  assert.equal(stepLevel({ role_code: 'gon_administrator' }), 'state');
+  assert.equal(stepLevel({ role_code: 'me_officer', level_code: 'lga' }), 'lga');
+  assert.equal(stepName({ role_code: 'gon_administrator', role_name: 'GON Administrator' }), 'GON Administrator');
+  assert.equal(stepName({ name: 'GON sign-off', role_code: 'gon_administrator' }), 'GON sign-off');
+});
+
+test('an added role follows its own levels and switches', () => {
+  try {
+    setCustomRoles([
+      { code: 'clinical_mentor', name: 'Clinical Mentor', levels: ['lga', 'state'], can_view_plans: true, can_review: true, is_active: true },
+      { code: 'old_role', name: 'Old role', levels: ['state'], can_view_plans: true, can_review: false, is_active: false }
+    ]);
+    assert.deepEqual(roleLevels('clinical_mentor'), ['lga', 'state']);
+    assert.ok(isValidRoleScope('clinical_mentor', 'lga'));
+    assert.ok(!isValidRoleScope('clinical_mentor', 'facility'));
+    assert.ok(isAssignableRole('clinical_mentor'));
+    assert.ok(!isAssignableRole('old_role'), 'a switched-off role is not given');
+    assert.ok(!isPlanViewerRole('old_role'));
+    assert.ok(isPlanViewerRole('clinical_mentor'));
+    assert.ok(isSuperAdminOnlyRole('clinical_mentor'));
+    // Only the Super Administrator gives an added role.
+    assert.ok(canAssignRole({ superAdmin: true, coordinatorStates: new Set() }, 'clinical_mentor', 'lga'));
+    assert.ok(!canAssignRole({ superAdmin: false, coordinatorStates: new Set(['s1']) }, 'clinical_mentor', 'lga'));
+    // A chain may use it at its levels.
+    assert.deepEqual(chainProblems([step('clinical_mentor', 'lga')]), []);
+    // Built-in rules are unchanged.
+    assert.deepEqual(roleLevels('lga_supervisor'), ['lga']);
+    assert.ok(!isAssignableRole('super_admin'));
+    assert.ok(!isAssignableRole('no_such_role'));
+  } finally {
+    setCustomRoles([]);
+  }
+  assert.equal(CUSTOM_ROLES.size, 0);
+});
+
+test('an added role gets a code from its name and its switches must make sense', () => {
+  assert.equal(codeFromName('Clinical Mentor', new Set()), 'clinical_mentor');
+  assert.equal(codeFromName('Clinical Mentor', new Set(['clinical_mentor'])), 'clinical_mentor_2');
+  assert.equal(codeFromName('LGA Supervisor', new Set()), 'lga_supervisor_2', 'never takes a built-in code');
+  assert.equal(codeFromName('!!!', new Set()), 'role');
+  assert.deepEqual(customRoleProblems({ levels: ['lga'], can_view_plans: true, can_review: true }), []);
+  assert.deepEqual(customRoleProblems({ levels: ['lga'], can_view_plans: false, can_review: true }),
+    ['A role that reviews plans must also see the plans in its area.']);
+  assert.deepEqual(customRoleProblems({ levels: ['facility'], can_view_plans: true, can_review: true }),
+    ['Plans are reviewed above the facility, so a reviewing role needs a level above facility.']);
+});

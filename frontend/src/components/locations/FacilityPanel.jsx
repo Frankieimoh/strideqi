@@ -6,9 +6,10 @@ const blank = { name: '', facilityType: '', nhfrCode: '', lgaId: '', latitude: '
 const str = (v) => (v === null || v === undefined ? '' : String(v));
 
 // Add, edit or view one facility. facilityId null = add a new one.
-export default function FacilityPanel({ api, facilityId, lgas, editStates, onClose, onDone }) {
+// initialLgaId: the LGA a new facility starts in (from the Org units tab).
+export default function FacilityPanel({ api, facilityId, lgas, editStates, onClose, onDone, initialLgaId = '' }) {
   const [f, setF] = useState(null);
-  const [form, setForm] = useState(blank);
+  const [form, setForm] = useState({ ...blank, lgaId: facilityId ? '' : initialLgaId });
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

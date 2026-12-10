@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Circle, Pencil } from 'lucide-react';
-import { STAGE_LABELS } from '../../lib/planStatus.js';
+import { reviewerName } from '../../lib/planStatus.js';
 import { GAP_SOURCES, GAP_SOURCE_LABEL } from '../../lib/rootCauses.js';
 
 const formatDate = (value) =>
@@ -249,7 +249,7 @@ export default function PlanOverview({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="flex items-center gap-2 font-semibold text-[#8a4b08]">
               <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-              Returned by the {STAGE_LABELS[lastReturn.role_code] ?? 'reviewer'} on {formatDate(lastReturn.created_at)}: please address this before resubmitting
+              Returned by the {reviewerName(lastReturn)} on {formatDate(lastReturn.created_at)}: please address this before resubmitting
             </p>
             <Link to={reviewPath} className="text-sm font-semibold text-[#087f73] hover:underline">See full review history</Link>
           </div>
@@ -327,7 +327,7 @@ export default function PlanOverview({
             <h3 className="font-semibold text-[#17322d]">Where the plan is</h3>
             <p className="mt-2">
               {approval?.stage
-                ? `With the ${STAGE_LABELS[approval.stage.role_code] ?? 'reviewer'}, due by ${formatDate(approval.stage.due_at)}.`
+                ? `With the ${reviewerName(approval.stage)}, due by ${formatDate(approval.stage.due_at)}.`
                 : implementing
                   ? 'Approved. The team reports progress on their activities in the Progress tab.'
                   : plan.approval_status === 'rejected'

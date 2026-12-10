@@ -1,20 +1,29 @@
 import { NavLink } from 'react-router-dom';
 import { Check } from 'lucide-react';
-import { STATUS, statusLabel } from '../../lib/planStatus.js';
+import { STATUS, statusLabel, stepTitle } from '../../lib/planStatus.js';
 
-const STEPS = [
-  { label: 'Draft by Focal Person' },
-  { label: 'LGA review', reviewer: 'lga_supervisor' },
-  { label: 'State CQI Coordinator', reviewer: 'state_coordinator' },
-  { label: 'GON final approval', reviewer: 'gon_administrator' },
-  { label: 'Implementation' }
+// Plans submitted before approval chains, and plans whose chain is not loaded yet.
+const OLD_CHAIN = [
+  { step_order: 1, role_code: 'lga_supervisor' },
+  { step_order: 2, role_code: 'state_coordinator' },
+  { step_order: 3, role_code: 'gon_administrator' }
 ];
 
-/** Works out how each of the five steps should look for the plan's current state. */
-function stepStates(status, instance) {
-  const reviewStep = instance?.current_step ?? 1; // 1..3 = LGA, State, GON
-  return STEPS.map((step, index) => {
-    if (status === 'approved') return { ...step, state: index < 4 ? 'done' : 'current' };
+/**
+ * The stage line: Draft, each step of the plan's approval chain (its own copy
+ * once submitted, else the chain it will follow), then Implementation.
+ */
+function stepStates(status, instance, chainSteps) {
+  const chain = chainSteps?.length ? [...chainSteps].sort((a, b) => a.step_order - b.step_order) : OLD_CHAIN;
+  const steps = [
+    { label: 'Draft by Focal Person' },
+    ...chain.map((s) => ({ label: stepTitle(s), reviewer: s.role_code })),
+    { label: 'Implementation' }
+  ];
+  const last = steps.length - 1;
+  const reviewStep = instance?.current_step ?? 1; // 1..n = position in the chain
+  return steps.map((step, index) => {
+    if (status === 'approved') return { ...step, state: index < last ? 'done' : 'current' };
     if (status === 'draft') return { ...step, state: index === 0 ? 'current' : 'todo' };
     if (status === 'revision_required') {
       if (index === 0) return { ...step, state: 'current' };
@@ -31,6 +40,9 @@ function stepStates(status, instance) {
   });
 }
 
+// Tailwind needs whole class names, so the grid width per number of stages.
+const GRID_COLS = { 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-4', 5: 'sm:grid-cols-5', 6: 'sm:grid-cols-6', 7: 'sm:grid-cols-7' };
+
 const STEP_STYLES = {
   done: 'border-[#9fd0c5] bg-[#e6f4f0] text-[#064b3e]',
   current: 'border-[#087f73] bg-[#087f73] text-white',
@@ -40,7 +52,7 @@ const STEP_STYLES = {
 };
 
 export default function PlanHeader({ plan, approval, tabs }) {
-  const steps = stepStates(plan.approval_status, approval?.instance);
+  const steps = stepStates(plan.approval_status, approval?.instance, approval?.steps);
 
   return (
     <div className="space-y-4">
@@ -62,10 +74,10 @@ export default function PlanHeader({ plan, approval, tabs }) {
           )}
         </div>
 
-        <ol aria-label="Plan stage" className="mt-5 grid gap-2 sm:grid-cols-5">
+        <ol aria-label="Plan stage" className={`mt-5 grid gap-2 ${GRID_COLS[steps.length] ?? 'sm:grid-cols-5'}`}>
           {steps.map((step, index) => (
             <li
-              key={step.label}
+              key={`${index}-${step.label}`}
               aria-current={step.state === 'current' ? 'step' : undefined}
               className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${STEP_STYLES[step.state]}`}
             >

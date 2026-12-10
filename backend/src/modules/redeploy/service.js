@@ -102,7 +102,9 @@ export async function handoverSummary(client, m) {
     const reviews = await client.query(
       `SELECT count(*)::int AS n FROM plan_approval_instances i JOIN cqi_plan_versions v ON v.id = i.plan_version_id
        JOIN cqi_plans p ON p.id = v.plan_id JOIN facilities f ON f.id = p.facility_id
-       WHERE i.status = 'pending' AND i.current_step = 1 AND f.lga_id = $1`,
+       WHERE i.status = 'pending' AND f.lga_id = $1
+         AND EXISTS (SELECT 1 FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') st
+                     WHERE (st ->> 'step_order')::int = i.current_step AND st ->> 'role_code' = 'lga_supervisor')`,
       [m.from_lga_id]
     );
     if (reviews.rows[0].n) items.push({ key: 'reviews', count: reviews.rows[0].n });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   ROLE_SCOPES,
-  UNASSIGNABLE_ROLES,
+  isAssignableRole,
   isValidRoleScope
 } from '../shared/permissions.js';
 
@@ -11,12 +11,10 @@ export const uuid = z.string().uuid();
 export const ROLE_SCOPE_MAP = ROLE_SCOPES;
 export { isValidRoleScope };
 
-const ASSIGNABLE_ROLE_CODES = Object.keys(ROLE_SCOPES)
-  .filter(code => !UNASSIGNABLE_ROLES.has(code));
 
 export const assignmentSchema = z.object({
   user_id: uuid,
-  role_code: z.enum(ASSIGNABLE_ROLE_CODES),
+  role_code: z.string().max(60).refine(isAssignableRole, 'Unknown role'),
   scope_type: z.enum(['national', 'state', 'lga', 'facility']),
   state_id: uuid.optional(),
   lga_id: uuid.optional(),

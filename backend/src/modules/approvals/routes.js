@@ -5,6 +5,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { canViewPlan, rolesFor, asyncRoute } from '../shared/scope.js';
 import { planChecklist, compareVersions } from '../cqi/checklist.js';
 import { notify } from '../shared/admin.js';
+import { MAX_STEPS, canDecideStep, chainFor, stepName, stepReviewers } from './chains.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -15,7 +16,6 @@ const decisionSchema = z.object({
   // A return comment can point at one of the plan's root causes.
   root_cause_id: z.string().uuid().nullable().optional()
 });
-const ROLE_ORDER = ['lga_supervisor', 'state_coordinator', 'gon_administrator'];
 
 async function accessPlan(client, planId, userId) {
   const q = await client.query(`SELECT p.*, f.lga_id, l.state_id FROM cqi_plans p
@@ -26,13 +26,6 @@ async function accessPlan(client, planId, userId) {
   // Plan viewers see their scope; GON sees only plans waiting at the GON step in their state.
   if (!(await canViewPlan(userId,plan))) return {error:403,message:'No access to this plan'};
   return {plan};
-}
-function matchesRole(assignment, role, plan) {
-  if (assignment.code!==role) return false;
-  if (role==='gon_administrator') return assignment.scope_type==='state' && assignment.state_id===plan.state_id;
-  if (role==='state_coordinator') return assignment.scope_type==='state' && assignment.state_id===plan.state_id;
-  if (role==='lga_supervisor') return assignment.scope_type==='lga' && assignment.lga_id===plan.lga_id;
-  return false;
 }
 async function latestInstance(client, planId) {
   const q=await client.query(`SELECT i.*, v.plan_id, v.version_no FROM plan_approval_instances i
@@ -56,15 +49,10 @@ async function planContent(client, planId) {
     FROM cqi_root_causes WHERE plan_id=$1 ORDER BY position,created_at,id`,[planId]);
   return {objectives:objectives.rows,actions:actions.rows,root_causes:causes.rows};
 }
-// People who review a plan at a stage: the LGA CQI Supervisor of the plan's
-// LGA, or the State CQI Coordinator or GON Administrator of its state.
-async function reviewersFor(client, roleCode, plan) {
-  const r = await client.query(
-    `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
-       JOIN users u ON u.id = a.user_id AND u.is_active = true
-      WHERE r.code = $1 AND ((a.scope_type = 'lga' AND a.lga_id = $2) OR (a.scope_type = 'state' AND a.state_id = $3))`,
-    [roleCode, plan.lga_id, plan.state_id]);
-  return r.rows.map((x) => x.user_id);
+// People who review a plan at a step (chains.js): the step's role at the
+// step's level over the plan's facility, else the Super Administrator.
+async function reviewersFor(client, step, plan) {
+  return (await stepReviewers(client, step, plan)).people;
 }
 // The plan's Focal Persons, plus whoever submitted the latest version.
 async function facilityPeople(client, plan) {
@@ -78,7 +66,6 @@ async function facilityPeople(client, plan) {
     [plan.facility_id, plan.id]);
   return r.rows.map((x) => x.user_id);
 }
-const STAGE_WORDS = { lga_supervisor: 'LGA review', state_coordinator: 'State CQI Coordinator review', gon_administrator: 'GON final approval' };
 const planLink = (plan, tab) => `/plans/${encodeURIComponent(plan.reference_no)}/${tab}`;
 async function tellAll(client, ids, actorId, ...args) {
   for (const id of new Set(ids)) if (String(id) !== String(actorId)) await notify(client, id, ...args);
@@ -87,6 +74,9 @@ async function recordEvent(client, actor, event, planId, metadata={}) {
   await client.query(`INSERT INTO audit_logs(actor_id,event_code,entity_type,entity_id,metadata)
     VALUES($1,$2,'cqi_plan',$3,$4::jsonb)`,[actor,event,planId,JSON.stringify(metadata)]);
 }
+
+// The role and step words for a history entry (older snapshots have no names).
+const stepWords=(step)=>step?{role_code:step.role_code,role_name:step.role_name||null,step_name:stepName(step)}:{role_code:null,role_name:null,step_name:null};
 
 router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
   if(!uuid.safeParse(req.params.id).success) return res.status(400).json({error:'Invalid plan ID'});
@@ -97,9 +87,10 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     if(error){await c.query('ROLLBACK');return res.status(error).json({error:message});}
     const instance=await latestInstance(c,plan.id);
     const steps=instance?.workflow_snapshot?.steps || [];
-    const myRoles=await rolesFor(req.user.id);
     const current=steps.find(s=>s.step_order===instance?.current_step);
-    const canReview=Boolean(instance?.status==='pending' && current && myRoles.some(r=>matchesRole(r,current.role_code,plan)));
+    const canReview=Boolean(instance?.status==='pending' && current && await canDecideStep(c,req.user.id,current,plan));
+    // Before submission: the chain the plan will follow (for the stage line).
+    const chain=instance?null:await chainFor(c,plan.state_id,plan.program_id);
 
     // Every submission and every decision, across all versions, oldest first.
     const versions=(await c.query(`SELECT v.id,v.version_no,v.snapshot,v.submitted_at,u.full_name AS submitted_by_name
@@ -114,7 +105,7 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const timeline=[
       ...versions.map(v=>({type:'submitted',version_no:v.version_no,actor_name:v.submitted_by_name,created_at:v.submitted_at})),
       ...actions.map(({workflow_snapshot,...a})=>({type:a.action,...a,
-        role_code:(workflow_snapshot?.steps||[]).find(s=>s.step_order===a.step_order)?.role_code||null}))
+        ...stepWords((workflow_snapshot?.steps||[]).find(s=>s.step_order===a.step_order))}))
     ].sort((x,y)=>new Date(x.created_at)-new Date(y.created_at));
     const history=instance?timeline.filter(e=>e.version_no===instance.version_no&&e.type!=='submitted'):[];
 
@@ -129,7 +120,10 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const content=await planContent(c,plan.id);
     const checklist=planChecklist(plan,content.objectives,content.actions,content.root_causes);
     await c.query('COMMIT');
-    res.json({approval_status:plan.approval_status,instance,steps,stage,history,timeline,
+    let fallback=false;
+    if(stage) fallback=(await stepReviewers(c,current,plan)).fallback;
+    if(stage) stage.reviewer_missing=fallback;
+    res.json({approval_status:plan.approval_status,instance,steps:instance?steps:(chain?.steps||[]),stage,history,timeline,
       version_no:latest?.version_no||null,changes,checklist,can_review:canReview});
   } catch(e){await c.query('ROLLBACK');throw e;} finally{c.release();}
 }));
@@ -147,16 +141,10 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     const roles=await rolesFor(req.user.id);
     const submitter=roles.some(r=>r.code==='facility_focal' && r.scope_type==='facility' && r.facility_id===plan.facility_id);
     if(!submitter){await c.query('ROLLBACK');return res.status(403).json({error:'A facility focal person assigned to this facility must submit the plan'});}
-    const w=await c.query(`SELECT w.id FROM approval_workflows w
-      WHERE w.is_active=true AND (w.state_id=$1 OR w.state_id IS NULL)
-      AND (w.program_id=$2 OR w.program_id IS NULL)
-      ORDER BY (w.state_id IS NOT NULL) DESC,(w.program_id IS NOT NULL) DESC,w.created_at DESC LIMIT 1`,[plan.state_id,plan.program_id]);
-    if(!w.rowCount){await c.query('ROLLBACK');return res.status(409).json({error:'No active approval workflow configured'});}
-    const st=await c.query(`SELECT s.step_order,r.code AS role_code,r.name AS role_name,s.due_days
-      FROM approval_workflow_steps s JOIN roles r ON r.id=s.reviewer_role_id
-      WHERE s.workflow_id=$1 ORDER BY s.step_order`,[w.rows[0].id]);
-    if(st.rows.length!==3 || st.rows.some((s,i)=>s.role_code!==ROLE_ORDER[i]||s.step_order!==i+1)){
-      await c.query('ROLLBACK');return res.status(409).json({error:'Approval workflow steps are not configured correctly'});
+    const chain=await chainFor(c,plan.state_id,plan.program_id);
+    if(!chain){await c.query('ROLLBACK');return res.status(409).json({error:'No approval chain is set up. Ask the Super Administrator.'});}
+    if(chain.steps.length<1||chain.steps.length>MAX_STEPS||chain.steps.some((s,i)=>s.step_order!==i+1)){
+      await c.query('ROLLBACK');return res.status(409).json({error:'The approval chain is not set up correctly. Ask the Super Administrator.'});
     }
     const {objectives,actions,root_causes}=await planContent(c,plan.id);
     const checklist=planChecklist(plan,objectives,actions,root_causes);
@@ -170,14 +158,15 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     const v=await c.query(`INSERT INTO cqi_plan_versions(plan_id,version_no,snapshot,submitted_by)
       VALUES($1,$2,$3::jsonb,$4) RETURNING id,version_no`,[plan.id,version.rows[0].n,JSON.stringify(snapshot),req.user.id]);
     await c.query(`INSERT INTO plan_approval_instances(plan_version_id,workflow_id,workflow_snapshot,current_step)
-      VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,w.rows[0].id,JSON.stringify({steps:st.rows})]);
+      VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,chain.id,JSON.stringify({chain_name:chain.name,steps:chain.steps})]);
     await c.query(`UPDATE cqi_plans SET approval_status='submitted',updated_at=now() WHERE id=$1`,[plan.id]);
     await recordEvent(c,req.user.id,'cqi.plan.submitted',plan.id,{version:v.rows[0].version_no});
     const resub=v.rows[0].version_no>1;
-    await tellAll(c,await reviewersFor(c,'lga_supervisor',plan),req.user.id,'cqi.approval.waiting',
+    const first=chain.steps[0];
+    await tellAll(c,await reviewersFor(c,first,plan),req.user.id,'cqi.approval.waiting',
       `${resub?'Plan resubmitted':'Plan to review'}: ${plan.reference_no}`,
-      `${plan.title} is waiting for your LGA review (5 days).`,planLink(plan,'review'));
-    await c.query('COMMIT');res.status(201).json({message:v.rows[0].version_no>1?'Plan resubmitted for LGA review':'Plan submitted for LGA review',version:v.rows[0].version_no});
+      `${plan.title} is waiting for you: ${stepName(first)} (${first.due_days} days).`,planLink(plan,'review'));
+    await c.query('COMMIT');res.status(201).json({message:`${resub?'Plan resubmitted':'Plan submitted'} for ${stepName(first)}`,version:v.rows[0].version_no});
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }));
 
@@ -199,8 +188,7 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
     }
     const steps=instance.workflow_snapshot?.steps||[];
     const current=steps.find(s=>s.step_order===instance.current_step);
-    const roles=await rolesFor(req.user.id);
-    if(!current||!roles.some(r=>matchesRole(r,current.role_code,plan))){
+    if(!current||!await canDecideStep(c,req.user.id,current,plan)){
       await c.query('ROLLBACK');return res.status(403).json({error:'This approval step is not assigned to your role and geographic scope'});
     }
     if(rootCauseId){
@@ -218,15 +206,15 @@ router.post('/plans/:id/decision',asyncRoute(async(req,res)=>{
       closed_at=CASE WHEN $3::text='pending' THEN NULL ELSE now() END WHERE id=$1`,[instance.id,newStep,instanceStatus]);
     await c.query(`UPDATE cqi_plans SET approval_status=$2,updated_at=now() WHERE id=$1`,[plan.id,newStatus]);
     await recordEvent(c,req.user.id,'cqi.approval.'+action,plan.id,{step:instance.current_step,role:current.role_code,comments});
-    const stage=STAGE_WORDS[current.role_code]||'review';
+    const stage=stepName(current);
     const team=await facilityPeople(c,plan);
     if(newStatus==='under_review'){
       const next=steps.find(s=>s.step_order===newStep);
-      await tellAll(c,await reviewersFor(c,next.role_code,plan),req.user.id,'cqi.approval.waiting',
+      await tellAll(c,await reviewersFor(c,next,plan),req.user.id,'cqi.approval.waiting',
         `Plan to review: ${plan.reference_no}`,
-        `${plan.title} passed ${stage} and is waiting for your ${STAGE_WORDS[next.role_code]||'review'} (5 days).`,planLink(plan,'review'));
+        `${plan.title} passed ${stage} and is waiting for you: ${stepName(next)} (${next.due_days||5} days).`,planLink(plan,'review'));
       await tellAll(c,team,req.user.id,'cqi.approval.progressed',`Plan moved on: ${plan.reference_no}`,
-        `${plan.title} passed ${stage}. It is now at ${STAGE_WORDS[next.role_code]||'the next stage'}.`,planLink(plan,'review'));
+        `${plan.title} passed ${stage}. It is now at ${stepName(next)}.`,planLink(plan,'review'));
     }else if(newStatus==='approved'){
       await tellAll(c,team,req.user.id,'cqi.approval.approved',`Plan approved: ${plan.reference_no}`,
         `${plan.title} has final approval. The team can now report progress and results.`,planLink(plan,'overview'));
