@@ -3,6 +3,7 @@ import GeoPicker from './GeoPicker.jsx';
 import AdminCredentials from './AdminCredentials.jsx';
 import MoveRequestForm from './MoveRequestForm.jsx';
 import { ROLE_LABELS, assignableRoles, scopesFor, SCOPE_WORD } from '../../lib/roles.js';
+import { CloseButton } from '../layout/PopUp.jsx';
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
@@ -99,8 +100,8 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
     }
   }
 
-  if (loadError) return <section className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
-  if (!detail) return <section className="rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4a6660]">Loading…</section>;
+  if (loadError) return <section className="m-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
+  if (!detail) return <section className="p-5 text-sm text-[#4a6660]">Loading…</section>;
 
   const { user, history } = detail;
   const pending = user.account_status === 'pending';
@@ -109,7 +110,7 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
   const needsNote = ['return', 'reject', 'suspend', 'reactivate'].includes(mode);
 
   return (
-    <section aria-labelledby="user-panel-title" className="space-y-4 rounded-xl border-2 border-[#087f73] bg-white p-5">
+    <section aria-labelledby="user-panel-title" className="space-y-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="user-panel-title" className="text-lg font-semibold text-[#17322d]">{pending ? 'Review new account' : 'Manage user'}: {user.full_name}</h2>
@@ -119,7 +120,7 @@ export default function UserPanel({ api, userId, isSuper, allowedStates, onClose
             <p className="mt-1 text-sm text-[#8a4b08]">Returned for clarification on {formatDate(r.clarification_requested_at)}: “{r.clarification_note}”</p>
           )}
         </div>
-        <button type="button" onClick={onClose} className={secondary}>Close</button>
+        <CloseButton onClick={onClose} />
       </div>
 
       {!user.can_manage && (

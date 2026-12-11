@@ -16,7 +16,7 @@ const ids = {
 const body = { fullName: 'Amina Bello', email: 'amina@example.org', roleCode: 'facility_focal', scopeType: 'facility', facilityId: ids.facility };
 
 // The Super Administrator (or a State CQI Coordinator) adds a user.
-async function addUser(payload, { superAdmin = true, emailTaken = false } = {}) {
+async function addUser(payload, { superAdmin = true, emailTaken = false, facilityState = 's1' } = {}) {
   const writes = [];
   mock.method(pool, 'query', async (sql) => {
     if (sql.includes('FROM users WHERE id=$1')) return { rowCount: 1, rows: [{ id: ids.me, full_name: 'Admin', is_active: true, account_status: 'approved' }] };
@@ -29,13 +29,14 @@ async function addUser(payload, { superAdmin = true, emailTaken = false } = {}) 
         return { rows: superAdmin ? [{ code: 'super_admin', scope_type: 'national', state_id: null }] : [{ code: 'state_coordinator', scope_type: 'state', state_id: 's1' }] };
       }
       if (sql.includes('FROM facilities f JOIN lgas l')) {
-        return { rowCount: 1, rows: [{ id: ids.facility, name: 'St. Luke', lga_id: 'l1', lga_name: 'Uyo', state_id: 's1', state_name: 'Akwa Ibom' }] };
+        return { rowCount: 1, rows: [{ id: ids.facility, name: 'St. Luke', lga_id: 'l1', lga_name: 'Uyo', state_id: facilityState, state_name: 'Akwa Ibom' }] };
       }
       if (sql.includes('SELECT 1 FROM users WHERE lower(email)')) return { rowCount: emailTaken ? 1 : 0, rows: [] };
       if (sql.includes('INSERT INTO users')) { writes.push({ sql, params }); return { rows: [{ id: ids.newUser }] }; }
       if (sql.includes('UPDATE users SET password_hash')) { writes.push({ sql, params }); return { rowCount: 1, rows: [] }; }
       if (sql.includes('UPDATE user_sessions')) return { rowCount: 0, rows: [] };
       if (sql.includes('SELECT id FROM roles')) return { rows: [{ id: 'role-1' }] };
+      if (sql.includes('SELECT full_name FROM users WHERE id = $1')) return { rows: [{ full_name: 'Coordinator' }] };
       if (sql.includes('INSERT INTO user_role_assignments')) {
         writes.push({ sql, params });
         return { rows: [{ id: 'as-1', user_id: ids.newUser, scope_type: params[2], state_id: params[3], lga_id: params[4], facility_id: params[5] }] };
@@ -78,8 +79,18 @@ test('add user: the Super Administrator adds an approved user with a role and a 
   assert.equal(r.writes.at(-1), 'COMMIT');
 });
 
-test('add user: only the Super Administrator', async () => {
-  const r = await addUser(body, { superAdmin: false });
+test('add user: a State CQI Coordinator adds the roles they may give, in their own state only', async () => {
+  let r = await addUser(body, { superAdmin: false });
+  assert.equal(r.status, 201);
+  const history = r.writes.find((w) => w.sql?.includes('INSERT INTO users'));
+  assert.ok(history, 'the user is added');
+
+  r = await addUser(body, { superAdmin: false, facilityState: 's2' });
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'You can add users in your own state only.');
+  assert.equal(r.writes.some((w) => w.sql?.includes('INSERT INTO users')), false);
+
+  r = await addUser({ ...body, roleCode: 'state_admin', scopeType: 'state', stateId: '55555555-5555-4555-8555-555555555555', facilityId: undefined }, { superAdmin: false });
   assert.equal(r.status, 403);
   assert.equal(r.writes.some((w) => w.sql?.includes('INSERT INTO users')), false);
 });

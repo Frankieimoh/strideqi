@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CloseButton } from '../layout/PopUp.jsx';
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const primary = 'rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60] disabled:cursor-not-allowed disabled:bg-[#b9cec9]';
@@ -65,8 +66,8 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
     }
   }
 
-  if (loadError) return <section className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
-  if (!m) return <section className="rounded-xl border border-[#cddcd7] bg-white p-5 text-sm text-[#4a6660]">Loading…</section>;
+  if (loadError) return <section className="m-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">{loadError}</section>;
+  if (!m) return <section className="p-5 text-sm text-[#4a6660]">Loading…</section>;
 
   const items = m.handover?.items || [];
   const needsActivities = items.some((i) => i.key === 'activities');
@@ -74,13 +75,13 @@ export default function MovePanel({ api, moveId, onClose, onDone }) {
   const title = { release: `Release to ${m.to.state_name}`, approve: `Approve move within ${m.from.state_name}`, accept: `Accept from ${m.from.state_name}` }[m.step] || 'Move request';
 
   return (
-    <section aria-labelledby="move-panel-title" className="space-y-4 rounded-xl border-2 border-[#087f73] bg-white p-5">
+    <section aria-labelledby="move-panel-title" className="space-y-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="move-panel-title" className="text-lg font-semibold text-[#17322d]">{title}: {m.user.name}</h2>
           <p className="text-sm text-[#4d6660]">Requested by {m.requested_by} · takes effect {formatDate(m.effective_date)}</p>
         </div>
-        <button type="button" onClick={onClose} className={secondary}>Close</button>
+        <CloseButton onClick={onClose} />
       </div>
 
       <ol aria-label="Approval steps" className="flex flex-wrap gap-2">

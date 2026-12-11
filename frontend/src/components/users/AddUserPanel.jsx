@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import { RoleEditor } from './UserPanel.jsx';
+import { CloseButton } from '../layout/PopUp.jsx';
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
@@ -18,10 +19,11 @@ function placeIds({ scopeType, place }) {
 
 const emptyRole = { roleCode: '', scopeType: '', place: { stateId: '', lgaId: '', facilityId: '' } };
 
-// The Super Administrator adds a user directly (mockup 5, agreed 8 December
-// 2026). The account is active at once with one role; StrideQI shows a
+// The Super Administrator, or a State CQI Coordinator for their own state,
+// adds a user directly (mockup 5, agreed 8 December 2026; coordinators from
+// 11 December). The account is active at once with one role; StrideQI shows a
 // temporary password once, and the person must replace it at first sign-in.
-export default function AddUserPanel({ api, onClose, onDone }) {
+export default function AddUserPanel({ api, isSuper, allowedStates, onClose, onDone }) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState(emptyRole);
@@ -72,7 +74,7 @@ export default function AddUserPanel({ api, onClose, onDone }) {
 
   if (created) {
     return (
-      <section aria-labelledby="add-user-title" className="space-y-3 rounded-xl border-2 border-[#087f73] bg-white p-5">
+      <section aria-labelledby="add-user-title" className="space-y-3 p-5">
         <h2 id="add-user-title" className="text-lg font-semibold text-[#17322d]">User added</h2>
         <div role="status" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="font-semibold">{created.message}</p>
@@ -92,14 +94,14 @@ export default function AddUserPanel({ api, onClose, onDone }) {
   }
 
   return (
-    <section aria-labelledby="add-user-title" className="rounded-xl border-2 border-[#087f73] bg-white p-5">
+    <section aria-labelledby="add-user-title" className="p-5">
       <form onSubmit={save} className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="add-user-title" className="text-lg font-semibold text-[#17322d]">Add user</h2>
-            <p className="text-sm text-[#4d6660]">Super Administrator only. The account is active at once, with no approval step.</p>
+            <p className="text-sm text-[#4d6660]">{isSuper ? 'The account is active at once, with no approval step.' : 'For your state. The account is active at once, with no approval step.'}</p>
           </div>
-          <button type="button" onClick={onClose} className={secondary}>Close</button>
+          <CloseButton onClick={onClose} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={label}>
@@ -111,7 +113,7 @@ export default function AddUserPanel({ api, onClose, onDone }) {
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} className={field} autoComplete="off" required />
           </label>
         </div>
-        <RoleEditor api={api} isSuper allowedStates={null} value={role} onChange={setRole} idPrefix="add-user" />
+        <RoleEditor api={api} isSuper={isSuper} allowedStates={allowedStates} value={role} onChange={setRole} idPrefix="add-user" />
         <label className={label}>
           Note for the record (optional)
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} className={field} placeholder="For example: new Focal Person after a staff change" />

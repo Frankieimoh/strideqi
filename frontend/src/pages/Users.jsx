@@ -5,6 +5,7 @@ import { useApi } from '../lib/api.js';
 import { ROLE_LABELS, givesRoles, roleCodeOf, scopeTypeOf } from '../lib/roles.js';
 import UserPanel from '../components/users/UserPanel.jsx';
 import AddUserPanel from '../components/users/AddUserPanel.jsx';
+import PopUp from '../components/layout/PopUp.jsx';
 import MovePanel from '../components/users/MovePanel.jsx';
 import MyAccount from '../components/users/MyAccount.jsx';
 
@@ -350,7 +351,7 @@ export default function Users({ token, roles = [], onSessionExpired }) {
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h2 className="text-2xl font-bold text-[#17322d]">Users</h2>
-          {isSuper && (
+          {(isSuper || isCoord) && (
             <button type="button" onClick={() => { setMessage(''); setOpenUser(null); setOpenMove(null); setAdding(true); }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60]">
               <UserPlus aria-hidden="true" className="h-4 w-4" /> Add user
@@ -393,12 +394,22 @@ export default function Users({ token, roles = [], onSessionExpired }) {
         </div>
       )}
 
-      {adding && <AddUserPanel api={api} onClose={() => setAdding(false)} onDone={done} />}
-      {openUser && (
-        <UserPanel key={openUser} api={api} userId={openUser} isSuper={isSuper} allowedStates={isSuper ? null : overview?.states.map((s) => s.id)}
-          onClose={() => setOpenUser(null)} onDone={done} />
+      {adding && (
+        <PopUp labelledBy="add-user-title" onClose={() => { setAdding(false); setReloadKey((k) => k + 1); }}>
+          <AddUserPanel api={api} isSuper={isSuper} allowedStates={isSuper ? null : overview?.states.map((s) => s.id)} onClose={() => { setAdding(false); setReloadKey((k) => k + 1); }} onDone={done} />
+        </PopUp>
       )}
-      {openMove && <MovePanel key={openMove} api={api} moveId={openMove} onClose={() => setOpenMove(null)} onDone={done} />}
+      {openUser && (
+        <PopUp key={openUser} labelledBy="user-panel-title" onClose={() => setOpenUser(null)}>
+          <UserPanel api={api} userId={openUser} isSuper={isSuper} allowedStates={isSuper ? null : overview?.states.map((s) => s.id)}
+            onClose={() => setOpenUser(null)} onDone={done} />
+        </PopUp>
+      )}
+      {openMove && (
+        <PopUp key={openMove} labelledBy="move-panel-title" onClose={() => setOpenMove(null)}>
+          <MovePanel api={api} moveId={openMove} onClose={() => setOpenMove(null)} onDone={done} />
+        </PopUp>
+      )}
 
       <div className="rounded-xl border border-[#cddcd7] bg-white">
         <div role="tablist" aria-label="Directory views" className="flex flex-wrap gap-1 border-b border-[#cddcd7] px-4">
