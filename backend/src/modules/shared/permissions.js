@@ -79,7 +79,8 @@ const BUILTIN_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(ROLE_SC
   is_active: true,
   plan_access: code === 'gon_administrator' ? 'at_step' : 'area',
   can_edit_facilities: code === 'state_coordinator',
-  can_assign_roles: code === 'state_coordinator'
+  can_assign_roles: code === 'state_coordinator',
+  can_set_chain: code === 'state_coordinator'
 }])));
 
 export function setCustomRoles(rows) {
@@ -127,6 +128,10 @@ export const seesPlansAtStep = (roleCode) =>
 /** Holders of the role edit facilities in their state (state-level assignments). */
 export const canEditFacilitiesRole = (roleCode) =>
   !FIXED_JOB_ROLES.has(roleCode) && Boolean(roleRule(roleCode)?.can_edit_facilities);
+
+/** Holders of the role set the approval chain of their state (state-level assignments). */
+export const canSetChainRole = (roleCode) =>
+  !FIXED_JOB_ROLES.has(roleCode) && Boolean(roleRule(roleCode)?.can_set_chain);
 
 /** Holders of the role give roles to people in their state (state-level assignments). */
 export const canAssignRolesRole = (roleCode) =>

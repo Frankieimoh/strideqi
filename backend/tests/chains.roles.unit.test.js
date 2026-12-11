@@ -10,7 +10,7 @@ const {
   isValidRoleScope, canAssignRole
 } = await import('../src/modules/shared/permissions.js');
 const { codeFromName, roleRuleProblems } = await import('../src/modules/roles/routes.js');
-const { setRoleRules, roleRule, seesPlansAtStep, canEditFacilitiesRole, canAssignRolesRole, FIXED_JOB_ROLES } =
+const { setRoleRules, roleRule, seesPlansAtStep, canEditFacilitiesRole, canAssignRolesRole, canSetChainRole, FIXED_JOB_ROLES } =
   await import('../src/modules/shared/permissions.js');
 
 const step = (role_code, level_code, extra = {}) => ({ role_code, level_code, name: 'A step', due_days: 5, ...extra });
@@ -83,7 +83,7 @@ test('an added role gets a code from its name and its switches must make sense',
   assert.equal(codeFromName('!!!', new Set()), 'role');
   assert.deepEqual(roleRuleProblems({ levels: ['lga'], can_edit_facilities: false, can_assign_roles: false }), []);
   assert.deepEqual(roleRuleProblems({ levels: ['lga'], can_edit_facilities: true, can_assign_roles: false }),
-    ['Editing facilities and giving roles are done by state-level holders, so this role needs the State level.']);
+    ['Editing facilities, giving roles and setting the approval chain are done by state-level holders, so this role needs the State level.']);
   assert.deepEqual(roleRuleProblems({ levels: ['state', 'state'] }), ['Choose each level once.']);
 });
 
@@ -96,6 +96,8 @@ test('without the roles table, built-in roles keep the rules they had before 30'
   assert.equal(canAssignRolesRole('state_coordinator'), true);
   assert.equal(canEditFacilitiesRole('lga_supervisor'), false);
   assert.deepEqual(roleLevels('lga_supervisor'), ['lga']);
+  assert.equal(canSetChainRole('state_coordinator'), true);
+  assert.equal(canSetChainRole('gon_administrator'), false);
 });
 
 test('the roles table shapes built-in roles, but not the fixed-job roles', () => {

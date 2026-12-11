@@ -23,7 +23,7 @@ import {
 
 // The dashboard brings in the chart library, so it loads only when opened.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
-// System setup (Super Administrator): approval chains and roles.
+// System setup (Super Administrator; State CQI Coordinators for their own state's chain): approval chains and roles.
 const SystemSetup = lazy(() => import('./pages/SystemSetup'));
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
@@ -42,7 +42,7 @@ import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import { apiRequest, refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
-import { applyRoleCatalog, givesRoles } from './lib/roles.js';
+import { applyRoleCatalog, givesRoles, setsChain } from './lib/roles.js';
 import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -451,6 +451,12 @@ export default function App() {
       assignment.scopeType === 'state'
   );
 
+  // System setup: the Super Administrator, and holders (at state level) of a
+  // role that sets their state's approval chain (State CQI Coordinator).
+  const canOpenSetup = isSuperAdmin || roles.some(
+    (assignment) => setsChain(assignment.roleCode) && assignment.scopeType === 'state'
+  );
+
   // Registrations and role assignment: Super Admin (all states) and
   // holders of a role that gives roles (own state).
   const canReviewRegistrations =
@@ -541,7 +547,7 @@ export default function App() {
       label: 'CQI Templates',
       icon: LayoutTemplate
     },
-    ...(isSuperAdmin
+    ...(canOpenSetup
       ? [
           {
             id: 'setup',
@@ -809,9 +815,9 @@ export default function App() {
             <Route
               path="/setup"
               element={
-                isSuperAdmin ? (
+                canOpenSetup ? (
                   <Suspense fallback={<p className="py-16 text-center text-sm text-[#4a6660]">Loading…</p>}>
-                    <SystemSetup token={session.accessToken} onSessionExpired={handleLogout} />
+                    <SystemSetup token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
                   </Suspense>
                 ) : (
                   <Navigate to="/dashboard" replace />

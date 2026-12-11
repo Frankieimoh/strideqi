@@ -28,7 +28,7 @@ function reviewsText(steps) {
 // and what they can do. Who reviews plans is not set here: a role reviews because
 // it is a step in a state's approval chain. Four roles keep a fixed job and can
 // only be renamed and described.
-export default function RolesTab({ api, onDone }) {
+export default function RolesTab({ api, onDone, canManage = true }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -63,21 +63,21 @@ export default function RolesTab({ api, onDone }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-sm text-[#4d6660]">
           A role says where a person works and what they can see. Who reviews plans is not set here: a role reviews because it
-          is a step in a state’s approval chain. So you can shape the roles to fit each state’s chain.
+          is a step in a state’s approval chain. {canManage ? 'So you can shape the roles to fit each state’s chain.' : 'Only the Super Administrator can change roles.'}
         </p>
-        <button type="button" className={ui.primary} onClick={() => setEditing({})}><Plus size={16} /> Add a role</button>
+        {canManage && <button type="button" className={ui.primary} onClick={() => setEditing({})}><Plus size={16} /> Add a role</button>}
       </div>
 
       <section className="rounded-xl border border-[#cddcd7] p-4">
         <h3 className="font-semibold text-[#17322d]">Roles you can shape</h3>
         <p className="text-sm text-[#4d6660]">Change the name, the levels it works at and what it can do. Built-in roles can be changed too, but not deleted.</p>
-        <RoleTable roles={shaped} onEdit={setEditing} />
+        <RoleTable roles={shaped} onEdit={canManage ? setEditing : null} />
       </section>
 
       <section className="rounded-xl border border-[#cddcd7] p-4">
         <h3 className="font-semibold text-[#17322d]">Roles with a fixed job</h3>
         <p className="text-sm text-[#4d6660]">The plan screens are built around these jobs, so only their name and description can change.</p>
-        <RoleTable roles={fixed} onEdit={setEditing} fixedJobs />
+        <RoleTable roles={fixed} onEdit={canManage ? setEditing : null} fixedJobs />
       </section>
     </div>
   );
@@ -108,9 +108,9 @@ function RoleTable({ roles, onEdit, fixedJobs = false }) {
                   {!r.is_active && <span className="ml-2 rounded-full bg-[#eef1f0] px-2 py-0.5 text-xs font-semibold text-[#3f4f4b]">Switched off</span>}
                 </p>
                 {r.description && <p className="text-xs text-[#2e4a44]">{r.description}</p>}
-                {(r.can_edit_facilities || r.can_assign_roles) && (
+                {(r.can_edit_facilities || r.can_assign_roles || r.can_set_chain) && (
                   <p className="text-xs text-[#4a6660]">
-                    Also: {[r.can_edit_facilities && 'edits facilities', r.can_assign_roles && 'gives roles'].filter(Boolean).join(' and ')} in their state
+                    Also, in their state: {[r.can_edit_facilities && 'edits facilities', r.can_assign_roles && 'gives roles', r.can_set_chain && 'sets the approval chain'].filter(Boolean).join(', ')}
                   </p>
                 )}
                 {r.updated_by_name && <p className="text-xs text-[#6b8580]">Changed by {r.updated_by_name} on {formatDate(r.updated_at)}</p>}
@@ -120,7 +120,7 @@ function RoleTable({ roles, onEdit, fixedJobs = false }) {
               <td className="px-2 py-2.5">{reviewsText(r.chain_steps)}</td>
               <td className="px-2 py-2.5 text-right">{r.people}</td>
               <td className="px-2 py-2.5 text-right">
-                {r.code !== 'super_admin' && (
+                {onEdit && r.code !== 'super_admin' && (
                   <button type="button" className={ui.secondary} aria-label={`Edit ${r.name}`} onClick={() => onEdit(r)}>
                     {fixedJobs ? 'Rename' : 'Edit'}
                   </button>
@@ -144,7 +144,8 @@ function RoleEditor({ api, role, levels, onCancel, onSaved }) {
     levels: role.levels ?? [],
     plan_access: role.plan_access ?? 'area',
     can_edit_facilities: Boolean(role.can_edit_facilities),
-    can_assign_roles: Boolean(role.can_assign_roles)
+    can_assign_roles: Boolean(role.can_assign_roles),
+    can_set_chain: Boolean(role.can_set_chain)
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -220,6 +221,10 @@ function RoleEditor({ api, role, levels, onCancel, onSaved }) {
             <label className="flex items-start gap-2 text-sm text-[#17322d]">
               <input type="checkbox" className="mt-1" checked={form.can_assign_roles} onChange={(e) => set({ can_assign_roles: e.target.checked })} />
               <span>Give roles to people in their state, and approve new users there</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-[#17322d]">
+              <input type="checkbox" className="mt-1" checked={form.can_set_chain} onChange={(e) => set({ can_set_chain: e.target.checked })} />
+              <span>Set the approval chain of their state</span>
             </label>
           </fieldset>
 

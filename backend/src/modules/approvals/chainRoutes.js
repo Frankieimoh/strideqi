@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
-import { requireAuth, requireSuperAdmin } from '../../middleware/auth.js';
+import { requireAuth } from '../../middleware/auth.js';
 import { audit } from '../shared/admin.js';
-import { FIXED_JOB_ROLES } from '../shared/permissions.js';
+import { FIXED_JOB_ROLES, canSetChainRole } from '../shared/permissions.js';
 import { MAX_STEPS, NOT_REVIEWERS, chainProblems } from './chains.js';
 
-// System setup › Approval chains (mockup 8). Every state has its own chain;
+// System setup › Approval chains (mockup 8). Every state has its own chain,
+// set by the Super Administrator or by the state's own chain setters (031);
 // there is no default (migration 030). The Super Administrator sees each
 // state with its chain and sets or changes it, starting from a copy of another
 // state's chain if they like (the screen does the copy). Saving makes a new
@@ -14,7 +15,22 @@ import { MAX_STEPS, NOT_REVIEWERS, chainProblems } from './chains.js';
 // the chain they started with. Mounted at /api/approval-chains.
 
 const router = Router();
-router.use(requireAuth, requireSuperAdmin);
+router.use(requireAuth);
+
+// Who sets which state's chain: the Super Administrator every state; holders,
+// at state level, of a role that sets chains (the State CQI Coordinator unless
+// changed on the Roles screen) their own state (migration 031).
+export async function chainSetter(client, userId) {
+  const rows = (await client.query(
+    `SELECT r.code, a.scope_type, a.state_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
+     WHERE a.user_id = $1`, [userId]
+  )).rows;
+  return {
+    all: rows.some((x) => x.code === 'super_admin' && x.scope_type === 'national'),
+    states: new Set(rows.filter((x) => x.scope_type === 'state' && x.state_id && canSetChainRole(x.code)).map((x) => x.state_id))
+  };
+}
+const setsChains = (who) => who.all || who.states.size > 0;
 const uuid = z.string().uuid();
 
 const stepBody = z.object({
@@ -49,6 +65,8 @@ export async function reviewerRoles(client) {
 
 router.get('/', async (req, res, next) => {
   try {
+    const who = await chainSetter(pool, req.user.id);
+    if (!setsChains(who)) return res.status(403).json({ error: 'Only the Super Administrator and the people who set a state’s approval chain can open this.' });
     const chains = (await pool.query(
       `SELECT w.id, w.name, w.state_id, w.updated_at, u.full_name AS updated_by_name
        FROM approval_workflows w LEFT JOIN users u ON u.id = w.updated_by
@@ -65,7 +83,8 @@ router.get('/', async (req, res, next) => {
        WHERE i.status = 'pending' GROUP BY l.state_id`
     )).rows.map((r) => [r.state_id, r.n]));
     res.json({
-      states: states.map((s) => ({ ...s, chain: chains.find((c) => c.state_id === s.id) || null, under_review: underReview[s.id] || 0 })),
+      all_states: who.all,
+      states: states.filter((s) => who.all || who.states.has(s.id)).map((s) => ({ ...s, chain: chains.find((c) => c.state_id === s.id) || null, under_review: underReview[s.id] || 0 })),
       roles: await reviewerRoles(pool),
       levels,
       max_steps: MAX_STEPS
@@ -81,6 +100,10 @@ router.put('/:stateId', async (req, res, next) => {
   const steps = p.data.steps;
   const client = await pool.connect();
   try {
+    const who = await chainSetter(client, req.user.id);
+    if (!who.all && !who.states.has(req.params.stateId)) {
+      return res.status(403).json({ error: 'You can set the approval chain of your own state only.' });
+    }
     await client.query('BEGIN');
     const roles = await reviewerRoles(client);
     const problems = chainProblems(steps, (code) => roles.find((r) => r.code === code)?.levels || []);

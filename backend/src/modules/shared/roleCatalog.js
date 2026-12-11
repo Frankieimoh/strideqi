@@ -9,7 +9,7 @@ import { BUILTIN_ROLE_LABELS, ROLE_LABELS } from './admin.js';
 export async function loadRoleCatalog(db) {
   const rows = (await db.query(
     `SELECT code, name, is_builtin, levels, can_view_plans, can_review, is_active,
-            plan_access, can_edit_facilities, can_assign_roles FROM roles`
+            plan_access, can_edit_facilities, can_assign_roles, can_set_chain FROM roles`
   )).rows;
   for (const code of Object.keys(ROLE_LABELS)) {
     if (!(code in BUILTIN_ROLE_LABELS)) delete ROLE_LABELS[code];

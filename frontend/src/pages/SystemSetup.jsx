@@ -7,9 +7,10 @@ import { ui } from '../components/locations/shared.js';
 
 const TABS = [['chains', 'Approval chains'], ['roles', 'Roles']];
 
-// System setup (Super Administrator only): who reviews plans, in which order,
-// and the roles people can be given.
-export default function SystemSetup({ token, onSessionExpired }) {
+// System setup: who reviews plans, in which order, and the roles people can
+// be given. The Super Administrator manages everything; a State CQI
+// Coordinator sets their own state's chain and sees the roles read only.
+export default function SystemSetup({ token, onSessionExpired, isSuperAdmin = false }) {
   const api = useApi(token, onSessionExpired);
   const [params, setParams] = useSearchParams();
   const [message, setMessage] = useState('');
@@ -20,7 +21,9 @@ export default function SystemSetup({ token, onSessionExpired }) {
       <div>
         <h2 className="text-2xl font-bold text-[#17322d]">System setup</h2>
         <p className="max-w-3xl text-sm text-[#4d6660]">
-          Who reviews CQI plans in each state, and what each role can do. Every change is recorded.
+          {isSuperAdmin
+            ? 'Who reviews CQI plans in each state, and what each role can do. Every change is recorded.'
+            : 'Who reviews CQI plans in your state, and in which order. The roles are set by the Super Administrator; you can see them here. Every change is recorded.'}
         </p>
       </div>
       {message && (
@@ -40,7 +43,7 @@ export default function SystemSetup({ token, onSessionExpired }) {
           ))}
         </div>
         {tab === 'chains' && <ChainsTab api={api} onDone={setMessage} />}
-        {tab === 'roles' && <RolesTab api={api} onDone={setMessage} />}
+        {tab === 'roles' && <RolesTab api={api} onDone={setMessage} canManage={isSuperAdmin} />}
       </div>
     </div>
   );

@@ -41,8 +41,11 @@ export const SCOPE_WORD = { national: 'National', state: 'State', lga: 'LGA', fa
 // What roles may do beyond seeing plans. The Super Administrator shapes these
 // on System setup › Roles; until the server has answered, the built-in rules.
 export const ROLE_RULES = {
-  state_coordinator: { can_assign_roles: true, can_edit_facilities: true }
+  state_coordinator: { can_assign_roles: true, can_edit_facilities: true, can_set_chain: true }
 };
+
+/** Holders of this role (at state level) set their state's approval chain. */
+export const setsChain = (roleCode) => Boolean(ROLE_RULES[roleCode]?.can_set_chain);
 
 /** Holders of this role (at state level) give roles to people in their state. */
 export const givesRoles = (roleCode) => Boolean(ROLE_RULES[roleCode]?.can_assign_roles);
@@ -57,6 +60,10 @@ export function applyRoleCatalog(roles) {
     ROLE_LABELS[role.code] = role.name;
     if (role.fixed || role.code === 'super_admin') continue;
     if (Array.isArray(role.levels)) ROLE_SCOPES[role.code] = role.levels;
-    ROLE_RULES[role.code] = { can_assign_roles: Boolean(role.can_assign_roles), can_edit_facilities: Boolean(role.can_edit_facilities) };
+    ROLE_RULES[role.code] = {
+      can_assign_roles: Boolean(role.can_assign_roles),
+      can_edit_facilities: Boolean(role.can_edit_facilities),
+      can_set_chain: Boolean(role.can_set_chain)
+    };
   }
 }

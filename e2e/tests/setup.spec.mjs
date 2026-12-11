@@ -98,7 +98,7 @@ test('the Super Administrator shapes roles; reviewing comes from the chains', as
     await page.getByLabel('Edit facilities in their state').check();
     await page.getByRole('button', { name: 'Save role' }).click();
     await expect(page.getByText('State Administrator is saved.')).toBeVisible();
-    await expect(page.getByRole('row').filter({ hasText: 'State Administrator' })).toContainText('edits facilities in their state');
+    await expect(page.getByRole('row').filter({ hasText: 'State Administrator' })).toContainText('Also, in their state: edits facilities');
 
     // A fixed-job role can only be renamed.
     await page.getByRole('row').filter({ hasText: 'M&E Officer' }).getByRole('button', { name: /^Edit/ }).click();
@@ -131,4 +131,51 @@ test('what a role sees follows its setting: GON sees drafts only when set to all
     await admin.call('PATCH', '/roles/gon_administrator', { plan_access: 'at_step' });
   }
   expect((await gon.call('GET', `/cqi/plans/${plan.id}`)).status).toBe(403);
+});
+
+test('a State CQI Coordinator sets their own state’s chain and sees the roles read only', async ({ browser }) => {
+  const original = await activeChain(PLACES.ak.id);
+  const coordinator = await apiAs('coordinator');
+  const ctx = await browser.newContext();
+  await signIn(ctx, 'coordinator');
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  try {
+    await page.goto('/dashboard');
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'System setup' }).click();
+    await expect(page.getByRole('heading', { name: 'States and their chains' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit the Akwa Ibom chain' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit the Cross River chain' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Edit the Akwa Ibom chain' }).click();
+    await page.getByLabel('Days to decide').first().fill('7');
+    await page.getByRole('button', { name: 'Save chain' }).click();
+    await expect(page.getByText('The Akwa Ibom chain is saved.')).toBeVisible();
+    await expect(page.getByText('LGA CQI Supervisor, LGA · 7 days').first()).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/coordinator-chain.png`, fullPage: true });
+
+    // Not another state's chain.
+    const other = await coordinator.call('PUT', `/approval-chains/${PLACES.cr.id}`, {
+      steps: [{ role_code: 'state_coordinator', level_code: 'state', name: 'State check', due_days: 5 }]
+    });
+    expect(other.status).toBe(403);
+
+    // Roles: read only.
+    await page.getByRole('tab', { name: 'Roles' }).click();
+    await expect(page.getByRole('heading', { name: 'Roles you can shape' })).toBeVisible();
+    await expect(page.getByText('Only the Super Administrator can change roles.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a role' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Edit / })).toHaveCount(0);
+    expect((await coordinator.call('PATCH', '/roles/gon_administrator', { plan_access: 'area' })).status).toBe(403);
+
+    // People without the right do not get System setup.
+    const lga = await apiAs('lga');
+    expect((await lga.call('GET', '/approval-chains')).status).toBe(403);
+    expect(errors).toEqual([]);
+  } finally {
+    await db.query('UPDATE approval_workflows SET is_active = false WHERE state_id = $1 AND is_active AND program_id IS NULL', [PLACES.ak.id]);
+    await db.query('UPDATE approval_workflows SET is_active = true WHERE id = $1', [original.id]);
+    await ctx.close();
+  }
 });
