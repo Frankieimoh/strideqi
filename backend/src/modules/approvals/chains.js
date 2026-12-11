@@ -42,7 +42,6 @@ export function chainProblems(steps, levelsFor = roleLevels) {
     if (seen.has(s.role_code)) problems.push(`${n}: a role can be in a chain only once.`);
     seen.add(s.role_code);
     if (!levelsFor(s.role_code).includes(s.level_code)) problems.push(`${n}: this role is not given at that level.`);
-    if (s.level_code === 'facility') problems.push(`${n}: plans are made at facility level, so a step cannot be there.`);
     if (!s.name || String(s.name).trim().length < 3) problems.push(`${n}: give the step a name of at least 3 characters.`);
     if (!Number.isInteger(s.due_days) || s.due_days < 1 || s.due_days > 30) problems.push(`${n}: days to decide must be between 1 and 30.`);
   });
@@ -81,6 +80,27 @@ export async function canDecideStep(client, userId, step, plan) {
   if (!step) return false;
   const { people } = await stepReviewers(client, step, plan);
   return people.some((id) => String(id) === String(userId));
+}
+
+/**
+ * The chain's steps for one facility (agreed 11 December 2026). A step at
+ * facility level (for example a Facility CQI Supervisor) is used only where
+ * someone at that facility holds the role; elsewhere it is skipped and the
+ * plan goes straight to the next step. The steps kept are numbered again from
+ * 1, so the plan's own copy of its chain is the chain it really follows.
+ * @returns {Promise<{ steps: object[], skipped: object[] }>}
+ */
+export async function stepsForFacility(client, steps, facilityId) {
+  const kept = [];
+  const skipped = [];
+  for (const s of steps || []) {
+    if (stepLevel(s) === 'facility') {
+      const holders = (await client.query(STEP_REVIEWERS_SQL, [s.role_code, 'facility', facilityId])).rows;
+      if (!holders.length) { skipped.push({ ...s }); continue; }
+    }
+    kept.push({ ...s, step_order: kept.length + 1 });
+  }
+  return { steps: kept, skipped };
 }
 
 // The chain a plan in this state would use now: the state's own chain. There

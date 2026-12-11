@@ -24,20 +24,9 @@ import MeResults from '../components/dashboard/MeResults.jsx';
 import RecOverview from '../components/dashboard/RecOverview.jsx';
 import GonOverview from '../components/dashboard/GonOverview.jsx';
 import { useApi } from '../lib/api.js';
+import { ROLE_LABELS } from '../lib/roles.js';
 import { STAGE_LABELS } from '../lib/planStatus.js';
 import { ProgressTrend } from '../components/dashboard/Charts.jsx';
-
-const ROLE_NAMES = {
-  super_admin: 'Super Administrator',
-  national_admin: 'National Administrator',
-  gon_administrator: 'GON Administrator',
-  state_admin: 'State Administrator',
-  state_coordinator: 'State CQI Coordinator',
-  lga_supervisor: 'LGA CQI Supervisor',
-  facility_focal: 'Facility CQI Focal Person',
-  facility_team_member: 'Facility CQI Team Member',
-  me_officer: 'M&E Officer'
-};
 
 const REVIEWER_ROLES = ['lga_supervisor', 'state_coordinator', 'gon_administrator'];
 
@@ -643,7 +632,7 @@ export default function Dashboard({
           <div className="mt-2 flex flex-wrap gap-2">
             {roles.map((role, index) => (
               <span key={`${role.roleCode}-${index}`} className="rounded-full bg-[#eaf5f0] px-3 py-1 text-xs font-medium text-[#087f73]">
-                {ROLE_NAMES[role.roleCode] ?? role.roleCode}
+                {ROLE_LABELS[role.roleCode] ?? role.roleCode}
                 {role.scopeType !== 'national' && (role.facilityName || role.lgaName || role.stateName)
                   ? ` · ${role.facilityName || role.lgaName || role.stateName}` : ''}
               </span>

@@ -5,7 +5,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { canViewPlan, rolesFor, asyncRoute } from '../shared/scope.js';
 import { planChecklist, compareVersions } from '../cqi/checklist.js';
 import { notify } from '../shared/admin.js';
-import { MAX_STEPS, canDecideStep, chainFor, stepName, stepReviewers } from './chains.js';
+import { MAX_STEPS, canDecideStep, chainFor, stepName, stepReviewers, stepsForFacility } from './chains.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -91,6 +91,8 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const canReview=Boolean(instance?.status==='pending' && current && await canDecideStep(c,req.user.id,current,plan));
     // Before submission: the chain the plan will follow (for the stage line).
     const chain=instance?null:await chainFor(c,plan.state_id,plan.program_id);
+    // Facility-level steps nobody holds at this facility are skipped.
+    const draftSteps=chain?await stepsForFacility(c,chain.steps,plan.facility_id):{steps:[],skipped:[]};
 
     // Every submission and every decision, across all versions, oldest first.
     const versions=(await c.query(`SELECT v.id,v.version_no,v.snapshot,v.submitted_at,u.full_name AS submitted_by_name
@@ -123,7 +125,8 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     let fallback=false;
     if(stage) fallback=(await stepReviewers(c,current,plan)).fallback;
     if(stage) stage.reviewer_missing=fallback;
-    res.json({approval_status:plan.approval_status,instance,steps:instance?steps:(chain?.steps||[]),stage,history,timeline,
+    res.json({approval_status:plan.approval_status,instance,steps:instance?steps:draftSteps.steps,
+      skipped_steps:instance?(instance.workflow_snapshot?.skipped||[]):draftSteps.skipped,stage,history,timeline,
       version_no:latest?.version_no||null,changes,checklist,can_review:canReview});
   } catch(e){await c.query('ROLLBACK');throw e;} finally{c.release();}
 }));
@@ -146,6 +149,12 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     if(chain.steps.length<1||chain.steps.length>MAX_STEPS||chain.steps.some((s,i)=>s.step_order!==i+1)){
       await c.query('ROLLBACK');return res.status(409).json({error:'The approval chain is not set up correctly. Ask the Super Administrator.'});
     }
+    // Facility-level steps nobody holds at this facility are skipped (agreed 11 December 2026).
+    const forFacility=await stepsForFacility(c,chain.steps,plan.facility_id);
+    if(!forFacility.steps.length){
+      await c.query('ROLLBACK');
+      return res.status(409).json({error:`Nobody at this facility holds ${forFacility.skipped.map(s=>s.role_name||s.role_code).join(', ')}, and your state's approval chain has no other step. Ask the Super Administrator or your State CQI Coordinator.`});
+    }
     const {objectives,actions,root_causes}=await planContent(c,plan.id);
     const checklist=planChecklist(plan,objectives,actions,root_causes);
     if(!checklist.ready){
@@ -158,11 +167,11 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     const v=await c.query(`INSERT INTO cqi_plan_versions(plan_id,version_no,snapshot,submitted_by)
       VALUES($1,$2,$3::jsonb,$4) RETURNING id,version_no`,[plan.id,version.rows[0].n,JSON.stringify(snapshot),req.user.id]);
     await c.query(`INSERT INTO plan_approval_instances(plan_version_id,workflow_id,workflow_snapshot,current_step)
-      VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,chain.id,JSON.stringify({chain_name:chain.name,steps:chain.steps})]);
+      VALUES($1,$2,$3::jsonb,1)`,[v.rows[0].id,chain.id,JSON.stringify({chain_name:chain.name,steps:forFacility.steps,skipped:forFacility.skipped})]);
     await c.query(`UPDATE cqi_plans SET approval_status='submitted',updated_at=now() WHERE id=$1`,[plan.id]);
     await recordEvent(c,req.user.id,'cqi.plan.submitted',plan.id,{version:v.rows[0].version_no});
     const resub=v.rows[0].version_no>1;
-    const first=chain.steps[0];
+    const first=forFacility.steps[0];
     await tellAll(c,await reviewersFor(c,first,plan),req.user.id,'cqi.approval.waiting',
       `${resub?'Plan resubmitted':'Plan to review'}: ${plan.reference_no}`,
       `${plan.title} is waiting for you: ${stepName(first)} (${first.due_days} days).`,planLink(plan,'review'));

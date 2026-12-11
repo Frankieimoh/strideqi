@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Lightbulb, Plus } from 'lucide-react';
 import { useApi } from '../lib/api.js';
+import { ROLE_LABELS as ROLE } from '../lib/roles.js';
 
 // Recommendations (requirements section 12). Supervisors, coordinators, M&E
 // officers and admins advise a state, LGA, facility or plan. The person
@@ -20,18 +21,9 @@ const STATUS = {
   withdrawn: { label: 'Withdrawn', style: 'bg-[#edf2f0] text-[#4a6660]' }
 };
 
-const ROLE = {
-  super_admin: 'Super Administrator',
-  national_admin: 'National Administrator',
-  state_admin: 'State Administrator',
-  state_coordinator: 'State CQI Coordinator',
-  lga_supervisor: 'LGA CQI Supervisor',
-  me_officer: 'M&E Officer'
-};
-
 const RESPONDER = {
   state: 'the State CQI Coordinator',
-  lga: 'the LGA CQI Supervisor',
+  get lga() { return `the ${ROLE.lga_supervisor} of the LGA`; },
   facility: 'the Facility Focal Person',
   plan: 'the Facility Focal Person'
 };

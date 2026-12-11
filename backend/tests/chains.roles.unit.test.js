@@ -33,10 +33,32 @@ test('a chain is refused with plain reasons', () => {
   ]);
   assert.ok(problems.includes('Step 1: this role is not given at that level.'));
   assert.ok(problems.includes('Step 2: this role cannot review plans.'));
-  assert.ok(problems.includes('Step 2: plans are made at facility level, so a step cannot be there.'));
   assert.ok(problems.includes('Step 3: give the step a name of at least 3 characters.'));
   assert.ok(problems.includes('Step 3: days to decide must be between 1 and 30.'));
   assert.ok(problems.includes('Step 4: a role can be in a chain only once.'));
+});
+
+test('a role given at facility level can be a facility step (Facility CQI Supervisor)', () => {
+  const levelsFor = (code) => (code === 'facility_cqi_supervisor' ? ['facility'] : roleLevels(code));
+  assert.deepEqual(chainProblems([step('facility_cqi_supervisor', 'facility'), step('state_coordinator', 'state')], levelsFor), []);
+});
+
+test('a facility step nobody holds at the facility is skipped and the rest are numbered again', async () => {
+  const { stepsForFacility } = await import('../src/modules/approvals/chains.js');
+  const holders = { facility_cqi_supervisor: [] };
+  const client = { query: async (_sql, [role]) => ({ rows: holders[role] ?? [{ user_id: 'x' }] }) };
+  const chain = [
+    { step_order: 1, role_code: 'facility_cqi_supervisor', level_code: 'facility', name: 'Facility review' },
+    { step_order: 2, role_code: 'lga_supervisor', level_code: 'lga', name: 'LGA review' },
+    { step_order: 3, role_code: 'state_coordinator', level_code: 'state', name: 'State review' }
+  ];
+  let r = await stepsForFacility(client, chain, 'f1');
+  assert.deepEqual(r.steps.map((s) => [s.step_order, s.role_code]), [[1, 'lga_supervisor'], [2, 'state_coordinator']]);
+  assert.deepEqual(r.skipped.map((s) => s.name), ['Facility review']);
+  holders.facility_cqi_supervisor = [{ user_id: 'sup' }];
+  r = await stepsForFacility(client, chain, 'f1');
+  assert.equal(r.steps.length, 3);
+  assert.equal(r.skipped.length, 0);
 });
 
 test('steps of plans submitted before chains had levels and names still read correctly', () => {

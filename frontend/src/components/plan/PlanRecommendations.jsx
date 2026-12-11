@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Eye, Flag, Link2, MessageSquare, Plus, Reply } from 'lucide-react';
+import { ROLE_LABELS as ROLE } from '../../lib/roles.js';
 
 // Recommendations on a plan's Overview tab (agreed 16 November 2026, from the
 // approved mockup). The Focal Person answers them here; supervisors follow
@@ -11,15 +12,6 @@ const STATUS = {
   acknowledged: { label: 'Acknowledged', style: 'bg-[#e8f0fb] text-[#1d4f91]' },
   addressed: { label: 'Addressed', style: 'bg-[#e3f2ed] text-[#064b3e]' },
   withdrawn: { label: 'Withdrawn', style: 'bg-[#edf2f0] text-[#3f5b55]' }
-};
-
-const ROLE = {
-  super_admin: 'Super Administrator',
-  national_admin: 'National Administrator',
-  state_admin: 'State Administrator',
-  state_coordinator: 'State CQI Coordinator',
-  lga_supervisor: 'LGA CQI Supervisor',
-  me_officer: 'M&E Officer'
 };
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';

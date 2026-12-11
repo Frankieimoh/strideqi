@@ -42,7 +42,7 @@ import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import { apiRequest, refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
-import { applyRoleCatalog, givesRoles, setsChain } from './lib/roles.js';
+import { ROLE_LABELS, applyRoleCatalog, givesRoles, setsChain } from './lib/roles.js';
 import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -58,21 +58,7 @@ function PlanRoute(props) {
   return <CQIPlans key={reference} {...props} openReference={reference} tab={tab} />;
 }
 
-// ============================================
-// ROLE LABELS
-// ============================================
-
-const ROLE_LABELS = {
-  super_admin: 'Super Administrator',
-  national_admin: 'National Administrator',
-  gon_administrator: 'GON Administrator',
-  state_admin: 'State Administrator',
-  state_coordinator: 'State CQI Coordinator',
-  lga_supervisor: 'LGA CQI Supervisor',
-  facility_focal: 'Facility CQI Focal Person',
-  facility_team_member: 'Facility CQI Team Member',
-  me_officer: 'M&E Officer'
-};
+// Role labels come from lib/roles.js (names set on System setup > Roles).
 
 // ============================================
 // HELPER FUNCTIONS

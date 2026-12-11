@@ -36,6 +36,12 @@ for (const l of [P.uyo, P.eket, P.calabar]) {
 for (const f of [P.stLukes, P.ikotEbok, P.calabarGh]) {
   await db.query('INSERT INTO facilities (id, lga_id, name, facility_type) VALUES ($1, $2, $3, $4)', [f.id, P[f.lga].id, f.name, f.type]);
 }
+// An added role at facility level, as a Super Administrator would make it.
+await db.query(
+  `INSERT INTO roles (code, name, description, is_builtin, levels, plan_access, can_view_plans, is_active)
+   VALUES ('facility_cqi_supervisor', 'Facility CQI Supervisor', 'Approves the facility''s plans where the state chain asks for it.',
+           false, ARRAY['facility'], 'area', true, true)`
+);
 const roles = Object.fromEntries((await db.query('SELECT id, code FROM roles')).rows.map((r) => [r.code, r.id]));
 // Every state has its own approval chain (migration 030): the usual three steps.
 const levels = Object.fromEntries((await db.query('SELECT id, code FROM org_unit_levels')).rows.map((r) => [r.code, r.id]));

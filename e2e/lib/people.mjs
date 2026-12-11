@@ -5,6 +5,8 @@ export const PEOPLE = {
   admin: { id: id('01'), name: 'Super Admin (test)', role: 'super_admin', scope: 'national' },
   focal: { id: id('10'), name: 'Focal Person (test)', role: 'facility_focal', scope: 'facility', place: 'stLukes' },
   team: { id: id('11'), name: 'Team Member (test)', role: 'facility_team_member', scope: 'facility', place: 'stLukes' },
+  // An added role (System setup › Roles), made by reset-db.mjs.
+  fsup: { id: id('12'), name: 'Facility Supervisor (test)', role: 'facility_cqi_supervisor', scope: 'facility', place: 'stLukes' },
   lga: { id: id('04'), name: 'LGA Supervisor Uyo (test)', role: 'lga_supervisor', scope: 'lga', place: 'uyo' },
   coordinator: { id: id('05'), name: 'State Coordinator AK (test)', role: 'state_coordinator', scope: 'state', place: 'ak' },
   gon: { id: id('06'), name: 'GON Akwa Ibom (test)', role: 'gon_administrator', scope: 'state', place: 'ak' },

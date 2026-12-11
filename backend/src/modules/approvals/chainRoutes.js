@@ -50,8 +50,10 @@ async function stepsOf(client, workflowId) {
 }
 
 // Which roles can be a step, and at which levels: every active role that
-// sees plans (all in its area, or those at its step), at its levels above
-// facility. Facility roles and the Super Administrator are never a step.
+// sees plans (all in its area, or those at its step), at its levels. A step at
+// facility level is skipped where nobody at the facility holds the role. The
+// Focal Person and Team Member (who write the plan) and the Super
+// Administrator are never a step.
 // Putting a role in a step is what makes it a reviewer.
 export async function reviewerRoles(client) {
   const roles = (await client.query(
@@ -59,7 +61,7 @@ export async function reviewerRoles(client) {
   )).rows;
   return roles
     .filter((r) => r.is_active && !NOT_REVIEWERS.has(r.code) && (FIXED_JOB_ROLES.has(r.code) || r.plan_access !== 'none'))
-    .map((r) => ({ code: r.code, name: r.name, levels: (r.levels || []).filter((l) => l !== 'facility') }))
+    .map((r) => ({ code: r.code, name: r.name, levels: r.levels || [] }))
     .filter((r) => r.levels.length > 0);
 }
 
@@ -74,7 +76,7 @@ router.get('/', async (req, res, next) => {
     )).rows;
     for (const ch of chains) ch.steps = await stepsOf(pool, ch.id);
     const states = (await pool.query('SELECT id, name, is_active FROM states ORDER BY name')).rows;
-    const levels = (await pool.query(`SELECT code, name, depth FROM org_unit_levels WHERE code <> 'facility' ORDER BY depth`)).rows;
+    const levels = (await pool.query('SELECT code, name, depth FROM org_unit_levels ORDER BY depth')).rows;
     // Plans under review now, by state, so the screen can say what a change does not touch.
     const underReview = Object.fromEntries((await pool.query(
       `SELECT l.state_id, count(DISTINCT p.id)::int AS n

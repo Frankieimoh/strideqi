@@ -51,12 +51,14 @@ router.put('/profile', async (req, res, next) => {
   }
 });
 
-// LGA CQI Supervisor: everyone with a role in their LGA. Facility roles: everyone at their facility.
+// Supervisor placed at an LGA: everyone with a role in that LGA. Anyone placed
+// at a facility (Focal Person, Team Member, or a supervisor role given the
+// Facility level): everyone at that facility.
 router.get('/team', async (req, res, next) => {
   try {
     const mine = (await pool.query(ROLES_SQL, [req.user.id])).rows;
-    const lgaIds = mine.filter((a) => a.role_code === 'lga_supervisor').map((a) => a.lga_id);
-    const facilityIds = mine.filter((a) => ['facility_focal', 'facility_team_member'].includes(a.role_code)).map((a) => a.facility_id);
+    const lgaIds = mine.filter((a) => a.role_code === 'lga_supervisor' && a.scope_type === 'lga' && a.lga_id).map((a) => a.lga_id);
+    const facilityIds = mine.filter((a) => a.scope_type === 'facility' && a.facility_id).map((a) => a.facility_id);
     if (!lgaIds.length && !facilityIds.length) return res.status(403).json({ error: 'The team list is for LGA and facility roles.' });
     const r = await pool.query(
       `SELECT DISTINCT ON (u.id, a.id) u.id, u.full_name, u.email, r.code AS role_code, a.scope_type,

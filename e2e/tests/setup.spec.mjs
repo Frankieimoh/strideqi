@@ -179,3 +179,89 @@ test('a State CQI Coordinator sets their own state’s chain and sees the roles 
     await ctx.close();
   }
 });
+
+test('a Facility CQI Supervisor step approves where the facility has one, and is skipped where it has none', async ({ browser }) => {
+  const original = await activeChain(PLACES.ak.id);
+  const admin = await apiAs('admin');
+  const assignment = await db.one(
+    `SELECT a.id, a.role_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id WHERE r.code = 'facility_cqi_supervisor'`);
+  const otherRole = await db.one(`SELECT id FROM roles WHERE code = 'facility_team_member'`);
+  const ctx = await browser.newContext();
+  await signIn(ctx, 'focal');
+  const page = await ctx.newPage();
+  try {
+    await admin.ok('PUT', `/approval-chains/${PLACES.ak.id}`, { steps: [
+      { role_code: 'facility_cqi_supervisor', level_code: 'facility', name: 'Facility supervisor review', due_days: 3 },
+      { role_code: 'state_coordinator', level_code: 'state', name: 'State review', due_days: 5 }
+    ] });
+
+    // St Luke's has a Facility CQI Supervisor: they decide first.
+    const plan = await createDraftPlan();
+    await plan.focal.ok('POST', `/cqi/plans/${plan.id}/submit`);
+    const coordinator = await apiAs('coordinator');
+    expect((await coordinator.call('POST', `/cqi/plans/${plan.id}/decision`, { action: 'approve' })).status).toBe(403);
+    const fsup = await apiAs('fsup');
+    expect((await fsup.call('GET', `/cqi/plans/${plan.id}`)).status).toBe(200);
+    await fsup.ok('POST', `/cqi/plans/${plan.id}/decision`, { action: 'approve' });
+    await coordinator.ok('POST', `/cqi/plans/${plan.id}/decision`, { action: 'approve' });
+    expect((await db.one('SELECT approval_status FROM cqi_plans WHERE id = $1', [plan.id])).approval_status).toBe('approved');
+
+    // Without one (the supervisor now holds another role), the step is skipped and the plan starts at State review.
+    await db.query('UPDATE user_role_assignments SET role_id = $2 WHERE id = $1', [assignment.id, otherRole.id]);
+    const plan2 = await createDraftPlan();
+    await page.goto(`/plans/${plan2.ref}/overview`);
+    await expect(page.getByText('Not used at this facility: Facility supervisor review')).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/facility-step-skipped.png` });
+    await plan2.focal.ok('POST', `/cqi/plans/${plan2.id}/submit`);
+    await coordinator.ok('POST', `/cqi/plans/${plan2.id}/decision`, { action: 'approve' });
+    expect((await db.one('SELECT approval_status FROM cqi_plans WHERE id = $1', [plan2.id])).approval_status).toBe('approved');
+  } finally {
+    await db.query('UPDATE user_role_assignments SET role_id = $2 WHERE id = $1', [assignment.id, assignment.role_id]);
+    await db.query('UPDATE approval_workflows SET is_active = false WHERE state_id = $1 AND is_active AND program_id IS NULL', [PLACES.ak.id]);
+    await db.query('UPDATE approval_workflows SET is_active = true WHERE id = $1', [original.id]);
+    await ctx.close();
+  }
+});
+
+test('one CQI Supervisor role works at LGA or facility level', async ({ browser }) => {
+  const original = await activeChain(PLACES.ak.id);
+  const admin = await apiAs('admin');
+  const assignment = await db.one(
+    `SELECT a.id, a.role_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id WHERE r.code = 'facility_cqi_supervisor'`);
+  const supervisorRole = await db.one(`SELECT id FROM roles WHERE code = 'lga_supervisor'`);
+  const ctx = await browser.newContext();
+  try {
+    // Rename the LGA CQI Supervisor and let it work at facilities too; the
+    // Facility CQI Supervisor at St Luke's now holds this role there.
+    await admin.ok('PATCH', '/roles/lga_supervisor', { name: 'CQI Supervisor', levels: ['lga', 'facility'] });
+    await db.query('UPDATE user_role_assignments SET role_id = $2 WHERE id = $1', [assignment.id, supervisorRole.id]);
+    await admin.ok('PUT', `/approval-chains/${PLACES.ak.id}`, { steps: [
+      { role_code: 'lga_supervisor', level_code: 'facility', name: 'Supervisor review', due_days: 3 }
+    ] });
+
+    const plan = await createDraftPlan();
+    await plan.focal.ok('POST', `/cqi/plans/${plan.id}/submit`);
+    const lga = await apiAs('lga');
+    expect((await lga.call('POST', `/cqi/plans/${plan.id}/decision`, { action: 'approve' })).status).toBe(403);
+    const fsup = await apiAs('fsup');
+    await fsup.ok('POST', `/cqi/plans/${plan.id}/decision`, { action: 'approve' });
+    expect((await db.one('SELECT approval_status FROM cqi_plans WHERE id = $1', [plan.id])).approval_status).toBe('approved');
+
+    // Their team list is the facility's team, and the dashboard uses the new name.
+    const team = await fsup.ok('GET', '/me/team');
+    expect(team.scope).toBe('facility');
+    expect(team.team.length).toBeGreaterThan(1);
+    await signIn(ctx, 'fsup');
+    const page = await ctx.newPage();
+    await page.goto('/dashboard');
+    await expect(page.getByText(/^CQI Supervisor · St\. Luke/)).toBeVisible();
+    await expect(page.getByRole('banner').getByText('CQI Supervisor', { exact: true })).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/cqi-supervisor-dashboard.png` });
+  } finally {
+    await admin.call('PATCH', '/roles/lga_supervisor', { name: 'LGA CQI Supervisor', levels: ['lga'] });
+    await db.query('UPDATE user_role_assignments SET role_id = $2 WHERE id = $1', [assignment.id, assignment.role_id]);
+    await db.query('UPDATE approval_workflows SET is_active = false WHERE state_id = $1 AND is_active AND program_id IS NULL', [PLACES.ak.id]);
+    await db.query('UPDATE approval_workflows SET is_active = true WHERE id = $1', [original.id]);
+    await ctx.close();
+  }
+});

@@ -88,6 +88,11 @@ export default function PlanHeader({ plan, approval, tabs }) {
             </li>
           ))}
         </ol>
+        {approval?.skipped_steps?.length > 0 && (
+          <p className="mt-2 text-xs text-[#4a6660]">
+            Not used at this facility: {approval.skipped_steps.map((s) => stepTitle(s)).join(', ')} (nobody here holds that role).
+          </p>
+        )}
       </div>
 
       <nav aria-label="Plan sections" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[#cddcd7] [scrollbar-width:none]">

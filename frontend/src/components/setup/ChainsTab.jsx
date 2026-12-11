@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { formatDate, ui } from '../locations/shared.js';
 
-const LEVEL_WORD = { national: 'National', state: 'State', lga: 'LGA' };
+const LEVEL_WORD = { national: 'National', state: 'State', lga: 'LGA', facility: 'Facility' };
 
 // Approval chains (mockup 8, agreed 10 December 2026). Every state has its
 // own chain; there is no default. A state without a chain cannot submit plans
@@ -204,8 +204,9 @@ function ChainEditor({ api, data, editing, onCancel, onSaved }) {
         </button>
       )}
       <p className="text-xs text-[#4d6660]">
-        The role list shows every role that sees plans and works above facility level, including roles you added on the Roles tab.
-        Putting a role in a step is what lets it review plans.
+        The role list shows every role that sees plans, including roles you added on the Roles tab.
+        Putting a role in a step is what lets it review plans. A step at Facility level (for example a Facility CQI Supervisor)
+        is used only at facilities where someone holds that role; elsewhere it is skipped and the plan goes to the next step.
       </p>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex flex-wrap gap-2 border-t border-[#e3ece9] pt-4">
