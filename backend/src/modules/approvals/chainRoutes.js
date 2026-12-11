@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth, requireSuperAdmin } from '../../middleware/auth.js';
 import { audit } from '../shared/admin.js';
-import { ROLE_SCOPES } from '../shared/permissions.js';
+import { FIXED_JOB_ROLES } from '../shared/permissions.js';
 import { MAX_STEPS, NOT_REVIEWERS, chainProblems } from './chains.js';
 
-// System setup › Approval chains (mockup 3). The Super Administrator sees the
-// default chain and each state's chain, and can give a state its own chain or
-// send it back to the default. Saving makes a new chain row and switches the
-// old one off, so plans already under review keep the chain they started with.
-// Mounted at /api/approval-chains.
+// System setup › Approval chains (mockup 8). Every state has its own chain;
+// there is no default (migration 030). The Super Administrator sees each
+// state with its chain and sets or changes it, starting from a copy of another
+// state's chain if they like (the screen does the copy). Saving makes a new
+// chain row and switches the old one off, so plans already under review keep
+// the chain they started with. Mounted at /api/approval-chains.
 
 const router = Router();
 router.use(requireAuth, requireSuperAdmin);
@@ -32,19 +33,17 @@ async function stepsOf(client, workflowId) {
   )).rows;
 }
 
-// Which roles can be a step, and at which levels: built-in roles by the role
-// rules, added roles when the Super Administrator allowed them to review.
-async function reviewerRoles(client) {
+// Which roles can be a step, and at which levels: every active role that
+// sees plans (all in its area, or those at its step), at its levels above
+// facility. Facility roles and the Super Administrator are never a step.
+// Putting a role in a step is what makes it a reviewer.
+export async function reviewerRoles(client) {
   const roles = (await client.query(
-    'SELECT code, name, is_builtin, levels, can_review, is_active FROM roles ORDER BY name'
+    'SELECT code, name, is_builtin, levels, plan_access, is_active FROM roles ORDER BY name'
   )).rows;
   return roles
-    .filter((r) => r.is_active && !NOT_REVIEWERS.has(r.code) && (r.is_builtin || r.can_review))
-    .map((r) => ({
-      code: r.code,
-      name: r.name,
-      levels: (r.is_builtin ? ROLE_SCOPES[r.code] || [] : r.levels || []).filter((l) => l !== 'facility')
-    }))
+    .filter((r) => r.is_active && !NOT_REVIEWERS.has(r.code) && (FIXED_JOB_ROLES.has(r.code) || r.plan_access !== 'none'))
+    .map((r) => ({ code: r.code, name: r.name, levels: (r.levels || []).filter((l) => l !== 'facility') }))
     .filter((r) => r.levels.length > 0);
 }
 
@@ -53,7 +52,7 @@ router.get('/', async (req, res, next) => {
     const chains = (await pool.query(
       `SELECT w.id, w.name, w.state_id, w.updated_at, u.full_name AS updated_by_name
        FROM approval_workflows w LEFT JOIN users u ON u.id = w.updated_by
-       WHERE w.is_active AND w.program_id IS NULL`
+       WHERE w.is_active AND w.program_id IS NULL AND w.state_id IS NOT NULL`
     )).rows;
     for (const ch of chains) ch.steps = await stepsOf(pool, ch.id);
     const states = (await pool.query('SELECT id, name, is_active FROM states ORDER BY name')).rows;
@@ -66,7 +65,6 @@ router.get('/', async (req, res, next) => {
        WHERE i.status = 'pending' GROUP BY l.state_id`
     )).rows.map((r) => [r.state_id, r.n]));
     res.json({
-      default_chain: chains.find((c) => !c.state_id) || null,
       states: states.map((s) => ({ ...s, chain: chains.find((c) => c.state_id === s.id) || null, under_review: underReview[s.id] || 0 })),
       roles: await reviewerRoles(pool),
       levels,
@@ -75,10 +73,9 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// PUT /default or /:stateId with { steps }.
-router.put('/:scope', async (req, res, next) => {
-  const isDefault = req.params.scope === 'default';
-  if (!isDefault && !uuid.safeParse(req.params.scope).success) return res.status(400).json({ error: 'Invalid state' });
+// PUT /:stateId with { steps }.
+router.put('/:stateId', async (req, res, next) => {
+  if (!uuid.safeParse(req.params.stateId).success) return res.status(400).json({ error: 'Invalid state' });
   const p = chainBody.safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Check the steps' });
   const steps = p.data.steps;
@@ -88,20 +85,16 @@ router.put('/:scope', async (req, res, next) => {
     const roles = await reviewerRoles(client);
     const problems = chainProblems(steps, (code) => roles.find((r) => r.code === code)?.levels || []);
     if (problems.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: problems[0], problems }); }
-    let stateName = null;
-    if (!isDefault) {
-      const st = (await client.query('SELECT name FROM states WHERE id = $1', [req.params.scope])).rows[0];
-      if (!st) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'State not found' }); }
-      stateName = st.name;
-    }
-    const stateId = isDefault ? null : req.params.scope;
+    const st = (await client.query('SELECT name FROM states WHERE id = $1', [req.params.stateId])).rows[0];
+    if (!st) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'State not found' }); }
+    const stateId = req.params.stateId;
     await client.query(
       `UPDATE approval_workflows SET is_active = false, updated_at = now(), updated_by = $2
-       WHERE is_active AND program_id IS NULL AND state_id IS NOT DISTINCT FROM $1`, [stateId, req.user.id]);
+       WHERE is_active AND program_id IS NULL AND state_id = $1`, [stateId, req.user.id]);
     const w = (await client.query(
       `INSERT INTO approval_workflows (name, state_id, program_id, is_active, updated_by)
        VALUES ($1, $2, NULL, true, $3) RETURNING id`,
-      [isDefault ? 'Default approval chain' : `${stateName} approval chain`, stateId, req.user.id]
+      [`${st.name} approval chain`, stateId, req.user.id]
     )).rows[0];
     for (const [i, s] of steps.entries()) {
       await client.query(
@@ -111,30 +104,9 @@ router.put('/:scope', async (req, res, next) => {
       );
     }
     await audit(client, req.user.id, 'approval_chain.saved', 'approval_workflow', w.id,
-      { state: stateName || 'default', steps: steps.map((s) => `${s.role_code}@${s.level_code}`) });
+      { state: st.name, steps: steps.map((s) => `${s.role_code}@${s.level_code}`) });
     await client.query('COMMIT');
-    res.json({ message: `${isDefault ? 'The default chain' : `The ${stateName} chain`} is saved. Plans submitted from now on follow it; plans already under review keep their chain.` });
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    next(err);
-  } finally {
-    client.release();
-  }
-});
-
-// A state goes back to the default chain.
-router.delete('/:stateId', async (req, res, next) => {
-  if (!uuid.safeParse(req.params.stateId).success) return res.status(400).json({ error: 'Invalid state' });
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const r = await client.query(
-      `UPDATE approval_workflows SET is_active = false, updated_at = now(), updated_by = $2
-       WHERE is_active AND program_id IS NULL AND state_id = $1 RETURNING id`, [req.params.stateId, req.user.id]);
-    if (!r.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This state already uses the default chain.' }); }
-    await audit(client, req.user.id, 'approval_chain.removed', 'approval_workflow', r.rows[0].id, { state_id: req.params.stateId });
-    await client.query('COMMIT');
-    res.json({ message: 'The state now uses the default chain for new submissions.' });
+    res.json({ message: `The ${st.name} chain is saved. Plans submitted from now on follow it; plans already under review keep their chain.` });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     next(err);

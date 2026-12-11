@@ -4,13 +4,14 @@ import { formatDate, ui } from '../locations/shared.js';
 
 const LEVEL_WORD = { national: 'National', state: 'State', lga: 'LGA' };
 
-// Approval chains (mockup 3): the default chain and each state's own chain.
-// Plans already under review keep the chain they were submitted with.
+// Approval chains (mockup 8, agreed 10 December 2026). Every state has its
+// own chain; there is no default. A state without a chain cannot submit plans
+// until one is set. Plans already under review keep the chain they started with.
 export default function ChainsTab({ api, onDone }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const [editing, setEditing] = useState(null); // { scope: 'default' | stateId, title, steps, under_review }
+  const [editing, setEditing] = useState(null); // { stateId, title, steps, under_review, isNew }
 
   useEffect(() => {
     let active = true;
@@ -24,114 +25,85 @@ export default function ChainsTab({ api, onDone }) {
   if (!data) return <p className="p-4 text-sm text-[#4d6660]">Loading…</p>;
 
   const finished = (text) => { setEditing(null); setReload((n) => n + 1); onDone(text); };
-  const open = (scope, title, chain, underReview) => setEditing({
-    scope, title, under_review: underReview,
-    steps: (chain?.steps ?? []).map((s) => ({ role_code: s.role_code, level_code: s.level_code, name: s.name, due_days: s.due_days }))
+  const open = (state) => setEditing({
+    stateId: state.id, title: `${state.chain ? 'Edit' : 'Set'} the ${state.name} chain`, under_review: state.under_review,
+    isNew: !state.chain, steps: copySteps(state.chain)
   });
 
   if (editing) {
     return <ChainEditor api={api} data={data} editing={editing} onCancel={() => setEditing(null)} onSaved={finished} />;
   }
 
-  const def = data.default_chain;
-  const own = data.states.filter((s) => s.chain);
-  const usingDefault = data.states.filter((s) => !s.chain);
+  const missing = data.states.filter((s) => !s.chain && s.is_active);
 
   return (
     <div className="space-y-5 p-4">
       <p className="max-w-3xl text-sm text-[#4d6660]">
-        A chain is the order in which a plan is reviewed after the Focal Person submits it: up to {data.max_steps} steps,
-        each one a role at a level. The reviewers at a step are the people with that role whose area covers the plan’s facility.
-        If nobody holds a step for a plan, the Super Administrator can decide it. A returned plan starts again at step 1.
+        Every state has its own approval chain. When a Focal Person submits a plan, it follows the chain of the facility’s state,
+        one step after another: up to {data.max_steps} steps, each one a role at a level. The reviewers at a step are the people
+        with that role whose area covers the plan’s facility. If nobody holds a step for a plan, the Super Administrator can
+        decide it. A returned plan starts again at step 1.
       </p>
 
-      <section className="rounded-xl border border-[#cddcd7] p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="font-semibold text-[#17322d]">Default chain</h3>
-            <p className="text-sm text-[#4d6660]">
-              Used by {usingDefault.length} of {data.states.length} states{usingDefault.length ? `: ${usingDefault.map((s) => s.name).join(', ')}` : ''}.
-            </p>
-          </div>
-          <button type="button" className={ui.outline} onClick={() => open('default', 'Default chain', def, data.states.filter((s) => !s.chain).reduce((n, s) => n + s.under_review, 0))}>
-            Edit default chain
-          </button>
+      {missing.map((s) => (
+        <div key={s.id} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#f1d9ad] bg-[#fff8ec] p-3 text-sm text-[#5c3b00]">
+          <span><strong>{s.name} has no approval chain.</strong> Its Focal Persons cannot submit plans until you set one.</span>
+          <button type="button" className={ui.secondary} onClick={() => open(s)}>Set {s.name} chain</button>
         </div>
-        <ChainSteps chain={def} />
-      </section>
+      ))}
 
       <section className="rounded-xl border border-[#cddcd7] p-4">
-        <h3 className="font-semibold text-[#17322d]">States</h3>
-        <p className="text-sm text-[#4d6660]">Give a state its own chain when it reviews plans differently.</p>
+        <h3 className="font-semibold text-[#17322d]">States and their chains</h3>
+        <p className="text-sm text-[#4d6660]">Each switched-on state needs a chain. A state that is switched off keeps its chain for when it is switched on again.</p>
         <ul className="mt-3 divide-y divide-[#e3ece9]">
           {data.states.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-semibold text-[#17322d]">
                   {s.name}
                   {!s.is_active && <span className="ml-2 rounded-full bg-[#eef1f0] px-2 py-0.5 text-xs font-semibold text-[#3f4f4b]">Switched off</span>}
                 </p>
-                <p className="text-sm text-[#4d6660]">
-                  {s.chain ? `Own chain: ${s.chain.steps.map((st) => st.name).join(' → ')}` : 'Uses the default chain'}
+                <p className="text-xs text-[#4d6660]">
+                  {s.chain ? `${s.chain.steps.length} step${s.chain.steps.length === 1 ? '' : 's'}` : 'No chain yet'}
                   {s.under_review ? ` · ${s.under_review} plan${s.under_review === 1 ? '' : 's'} under review` : ''}
+                  {s.chain?.updated_by_name ? ` · saved by ${s.chain.updated_by_name} on ${formatDate(s.chain.updated_at)}` : ''}
                 </p>
-                {s.chain?.updated_by_name && (
-                  <p className="text-xs text-[#6b8580]">Saved by {s.chain.updated_by_name} on {formatDate(s.chain.updated_at)}</p>
-                )}
+                <ChainSteps chain={s.chain} />
               </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={ui.secondary}
-                  onClick={() => open(s.id, `${s.name} chain`, s.chain ?? def, s.under_review)}>
-                  {s.chain ? 'Edit chain' : 'Give its own chain'}
-                </button>
-                {s.chain && <UseDefault api={api} state={s} onDone={finished} />}
-              </div>
+              <button type="button" className={s.chain ? ui.secondary : ui.primary} onClick={() => open(s)}
+                aria-label={`${s.chain ? 'Edit' : 'Set'} the ${s.name} chain`}>
+                {s.chain ? 'Edit chain' : 'Set chain'}
+              </button>
             </li>
           ))}
         </ul>
-        {own.length === 0 && <p className="mt-2 text-sm text-[#4d6660]">Every state uses the default chain.</p>}
+        {data.states.length === 0 && <p className="mt-2 text-sm text-[#4d6660]">No states yet. Add one on the Locations page.</p>}
       </section>
     </div>
   );
 }
 
+const copySteps = (chain) =>
+  (chain?.steps ?? []).map((s) => ({ role_code: s.role_code, level_code: s.level_code, name: s.name, due_days: s.due_days }));
+
 function ChainSteps({ chain }) {
-  if (!chain?.steps?.length) return <p className="mt-3 text-sm text-[#8a4b08]">No chain is set. Plans cannot be submitted until there is one.</p>;
+  if (!chain?.steps?.length) return <p className="mt-2 text-sm text-[#8a4b08]">Plans here cannot be submitted until this state has a chain.</p>;
   return (
-    <ol className="mt-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap" aria-label="Chain steps">
-      <li className="rounded-lg border border-[#cddcd7] bg-[#f8fbfa] px-3 py-2 text-xs font-semibold text-[#4a6660]">Submitted by Focal Person</li>
+    <ol className="mt-2 flex flex-wrap items-center gap-1.5" aria-label="Chain steps">
       {chain.steps.map((s) => (
-        <li key={s.step_order} className="rounded-lg border border-[#9fd0c5] bg-[#e6f4f0] px-3 py-2 text-xs text-[#064b3e]">
-          <span className="font-semibold">{s.step_order}. {s.name}</span>
-          <span className="block">{s.role_name}, {s.level_name ?? LEVEL_WORD[s.level_code]} · {s.due_days} days</span>
+        <li key={s.step_order} className="rounded-full border border-[#9fd0c5] bg-[#e6f4f0] px-3 py-1 text-xs text-[#064b3e]">
+          <span className="font-semibold">{s.step_order}. {s.name}</span> · {s.role_name}, {s.level_name ?? LEVEL_WORD[s.level_code]} · {s.due_days} days
         </li>
       ))}
-      <li className="rounded-lg border border-[#cddcd7] bg-[#f8fbfa] px-3 py-2 text-xs font-semibold text-[#4a6660]">Approved: implementation</li>
+      <li className="rounded-full bg-[#087f73] px-3 py-1 text-xs font-semibold text-white">Approved</li>
     </ol>
   );
 }
 
-function UseDefault({ api, state, onDone }) {
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  if (!confirm) return <button type="button" className={ui.secondary} onClick={() => setConfirm(true)}>Use the default</button>;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-[#4d6660]">Send {state.name} back to the default chain?</span>
-      <button type="button" className={ui.danger} disabled={busy} onClick={async () => {
-        setBusy(true); setError('');
-        try { onDone((await api(`/approval-chains/${state.id}`, { method: 'DELETE' })).message); }
-        catch (e) { setError(e.message); setBusy(false); }
-      }}>Yes, use the default</button>
-      <button type="button" className={ui.secondary} onClick={() => setConfirm(false)}>Cancel</button>
-      {error && <span role="alert" className="text-red-700">{error}</span>}
-    </div>
-  );
-}
-
 function ChainEditor({ api, data, editing, onCancel, onSaved }) {
-  const [steps, setSteps] = useState(editing.steps.length ? editing.steps : [{ role_code: '', level_code: '', name: '', due_days: 5 }]);
+  const blank = [{ role_code: '', level_code: '', name: '', due_days: 5 }];
+  const [steps, setSteps] = useState(editing.steps.length ? editing.steps : blank);
+  const others = data.states.filter((s) => s.id !== editing.stateId && s.chain);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const roleOf = (code) => data.roles.find((r) => r.code === code);
@@ -157,7 +129,7 @@ function ChainEditor({ api, data, editing, onCancel, onSaved }) {
     setBusy(true); setError('');
     try {
       const body = { steps: steps.map((s) => ({ ...s, due_days: Number(s.due_days) })) };
-      onSaved((await api(`/approval-chains/${editing.scope}`, { method: 'PUT', body })).message);
+      onSaved((await api(`/approval-chains/${editing.stateId}`, { method: 'PUT', body })).message);
     } catch (e) {
       setError(e.data?.problems?.join(' ') || e.message);
       setBusy(false);
@@ -173,6 +145,20 @@ function ChainEditor({ api, data, editing, onCancel, onSaved }) {
           {editing.under_review ? ` ${editing.under_review} plan${editing.under_review === 1 ? ' is' : 's are'} under review now and will keep the chain they started with.` : ''}
         </p>
       </div>
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-end gap-3 rounded-lg bg-[#f0faf7] p-3">
+          <label className={ui.label}>Start from a copy of
+            <select className={ui.field} value="" onChange={(e) => {
+              const from = others.find((s) => s.id === e.target.value);
+              if (from) setSteps(copySteps(from.chain));
+            }}>
+              <option value="">Choose a state</option>
+              {others.map((s) => <option key={s.id} value={s.id}>{s.name}’s chain</option>)}
+            </select>
+          </label>
+          <p className="pb-2 text-xs text-[#4d6660]">The copy is only a starting point. Changing it here does not change the other state.</p>
+        </div>
+      )}
       <ol className="space-y-3">
         {steps.map((s, i) => {
           const role = roleOf(s.role_code);
@@ -217,6 +203,10 @@ function ChainEditor({ api, data, editing, onCancel, onSaved }) {
           <Plus size={16} /> Add a step
         </button>
       )}
+      <p className="text-xs text-[#4d6660]">
+        The role list shows every role that sees plans and works above facility level, including roles you added on the Roles tab.
+        Putting a role in a step is what lets it review plans.
+      </p>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex flex-wrap gap-2 border-t border-[#e3ece9] pt-4">
         <button type="button" className={ui.primary} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save chain'}</button>

@@ -2,7 +2,8 @@ import { pool } from '../../config/db.js';
 import {
   ROLES,
   GON_SEEN_SQL,
-  isSuperAdminAssignment
+  isSuperAdminAssignment,
+  seesPlansAtStep
 } from './permissions.js';
 import { roleCanViewUnit } from './orgUnits.js';
 
@@ -75,7 +76,7 @@ export async function canViewPlan(userId, plan) {
 
   const roles = await rolesFor(userId);
   if (roles.some(role => roleCanViewUnit(role, unit))) return true;
-  if (!roles.some(role => role.code === ROLES.GON_ADMINISTRATOR)) return false;
+  if (!roles.some(role => seesPlansAtStep(role.code))) return false;
 
   const r = await pool.query(
     `SELECT 1

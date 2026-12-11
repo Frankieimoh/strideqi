@@ -142,7 +142,7 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
     const submitter=roles.some(r=>r.code==='facility_focal' && r.scope_type==='facility' && r.facility_id===plan.facility_id);
     if(!submitter){await c.query('ROLLBACK');return res.status(403).json({error:'A facility focal person assigned to this facility must submit the plan'});}
     const chain=await chainFor(c,plan.state_id,plan.program_id);
-    if(!chain){await c.query('ROLLBACK');return res.status(409).json({error:'No approval chain is set up. Ask the Super Administrator.'});}
+    if(!chain){await c.query('ROLLBACK');return res.status(409).json({error:"This state's review steps are not set up yet, so the plan cannot be submitted. Ask the Super Administrator to set the approval chain for your state."});}
     if(chain.steps.length<1||chain.steps.length>MAX_STEPS||chain.steps.some((s,i)=>s.step_order!==i+1)){
       await c.query('ROLLBACK');return res.status(409).json({error:'The approval chain is not set up correctly. Ask the Super Administrator.'});
     }

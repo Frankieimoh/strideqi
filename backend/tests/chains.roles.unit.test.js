@@ -9,7 +9,9 @@ const {
   CUSTOM_ROLES, setCustomRoles, roleLevels, isAssignableRole, isSuperAdminOnlyRole, isPlanViewerRole,
   isValidRoleScope, canAssignRole
 } = await import('../src/modules/shared/permissions.js');
-const { codeFromName, customRoleProblems } = await import('../src/modules/roles/routes.js');
+const { codeFromName, roleRuleProblems } = await import('../src/modules/roles/routes.js');
+const { setRoleRules, roleRule, seesPlansAtStep, canEditFacilitiesRole, canAssignRolesRole, FIXED_JOB_ROLES } =
+  await import('../src/modules/shared/permissions.js');
 
 const step = (role_code, level_code, extra = {}) => ({ role_code, level_code, name: 'A step', due_days: 5, ...extra });
 
@@ -79,9 +81,44 @@ test('an added role gets a code from its name and its switches must make sense',
   assert.equal(codeFromName('Clinical Mentor', new Set(['clinical_mentor'])), 'clinical_mentor_2');
   assert.equal(codeFromName('LGA Supervisor', new Set()), 'lga_supervisor_2', 'never takes a built-in code');
   assert.equal(codeFromName('!!!', new Set()), 'role');
-  assert.deepEqual(customRoleProblems({ levels: ['lga'], can_view_plans: true, can_review: true }), []);
-  assert.deepEqual(customRoleProblems({ levels: ['lga'], can_view_plans: false, can_review: true }),
-    ['A role that reviews plans must also see the plans in its area.']);
-  assert.deepEqual(customRoleProblems({ levels: ['facility'], can_view_plans: true, can_review: true }),
-    ['Plans are reviewed above the facility, so a reviewing role needs a level above facility.']);
+  assert.deepEqual(roleRuleProblems({ levels: ['lga'], can_edit_facilities: false, can_assign_roles: false }), []);
+  assert.deepEqual(roleRuleProblems({ levels: ['lga'], can_edit_facilities: true, can_assign_roles: false }),
+    ['Editing facilities and giving roles are done by state-level holders, so this role needs the State level.']);
+  assert.deepEqual(roleRuleProblems({ levels: ['state', 'state'] }), ['Choose each level once.']);
+});
+
+test('without the roles table, built-in roles keep the rules they had before 30', () => {
+  setRoleRules([]);
+  assert.equal(isPlanViewerRole('state_admin'), true);
+  assert.equal(isPlanViewerRole('gon_administrator'), false);
+  assert.equal(seesPlansAtStep('gon_administrator'), true);
+  assert.equal(canEditFacilitiesRole('state_coordinator'), true);
+  assert.equal(canAssignRolesRole('state_coordinator'), true);
+  assert.equal(canEditFacilitiesRole('lga_supervisor'), false);
+  assert.deepEqual(roleLevels('lga_supervisor'), ['lga']);
+});
+
+test('the roles table shapes built-in roles, but not the fixed-job roles', () => {
+  try {
+    setRoleRules([
+      { code: 'gon_administrator', is_active: true, levels: ['state', 'lga'], plan_access: 'area', can_edit_facilities: false, can_assign_roles: false },
+      { code: 'lga_supervisor', is_active: true, levels: ['lga'], plan_access: 'none', can_edit_facilities: false, can_assign_roles: false },
+      { code: 'state_coordinator', is_active: true, levels: ['state'], plan_access: 'area', can_edit_facilities: false, can_assign_roles: true },
+      { code: 'me_officer', is_active: true, levels: ['state'], plan_access: 'none', can_edit_facilities: true, can_assign_roles: true }
+    ]);
+    assert.equal(isPlanViewerRole('gon_administrator'), true);
+    assert.equal(seesPlansAtStep('gon_administrator'), false);
+    assert.deepEqual(roleLevels('gon_administrator'), ['state', 'lga']);
+    assert.equal(isPlanViewerRole('lga_supervisor'), false);
+    assert.equal(canEditFacilitiesRole('state_coordinator'), false);
+    assert.equal(canAssignRolesRole('state_coordinator'), true);
+    // The M&E Officer has a fixed job: the table does not change it.
+    assert.ok(FIXED_JOB_ROLES.has('me_officer'));
+    assert.equal(isPlanViewerRole('me_officer'), true);
+    assert.deepEqual(roleLevels('me_officer'), ['national', 'state', 'lga']);
+    assert.equal(canEditFacilitiesRole('me_officer'), false);
+    assert.equal(roleRule('no_such_role'), null);
+  } finally {
+    setRoleRules([]);
+  }
 });

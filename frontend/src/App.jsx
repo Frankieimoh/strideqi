@@ -42,7 +42,7 @@ import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import { apiRequest, refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
-import { applyRoleCatalog } from './lib/roles.js';
+import { applyRoleCatalog, givesRoles } from './lib/roles.js';
 import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -443,14 +443,16 @@ export default function App() {
       assignment.scopeType === 'national'
   );
 
+  // Holders, at state level, of a role that gives roles (the State CQI
+  // Coordinator unless the Super Administrator changed it on System setup).
   const isStateCoordinator = roles.some(
     (assignment) =>
-      assignment.roleCode === 'state_coordinator' &&
+      givesRoles(assignment.roleCode) &&
       assignment.scopeType === 'state'
   );
 
   // Registrations and role assignment: Super Admin (all states) and
-  // State CQI Coordinator (own state).
+  // holders of a role that gives roles (own state).
   const canReviewRegistrations =
     isSuperAdmin || isStateCoordinator;
 

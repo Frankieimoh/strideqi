@@ -154,7 +154,7 @@ test('canViewPlan: GON sees a plan waiting at the GON step in their state', asyn
   assert.equal(await canViewPlan(USER_ID, plan), true);
   const gonQuery = calls.find(c => c.sql.includes('FROM cqi_plans p'));
   assert.deepEqual(gonQuery.params, [USER_ID, plan.id]);
-  assert.match(gonQuery.sql, /gon_administrator/);
+  assert.match(gonQuery.sql, /plan_access = 'at_step'/);
   assert.match(gonQuery.sql, /current_step/);
   mock.restoreAll();
 });

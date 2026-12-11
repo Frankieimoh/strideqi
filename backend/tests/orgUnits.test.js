@@ -109,17 +109,22 @@ test('coversSql builds the covering check', () => {
     '(fu.id = a.org_unit_id OR fu.ancestor_ids @> ARRAY[a.org_unit_id])');
 });
 
-test('PLAN_VIEW_OU_SQL lists exactly the plan viewer roles', () => {
-  for (const code of PLAN_VIEWER_ROLES) assert.match(PLAN_VIEW_OU_SQL, new RegExp(`'${code}'`));
+test('PLAN_VIEW_OU_SQL: fixed-job viewers by code, the other roles by their plan access', () => {
+  for (const code of ['super_admin', 'facility_focal', 'facility_team_member', 'me_officer']) {
+    assert.match(PLAN_VIEW_OU_SQL, new RegExp(`'${code}'`));
+  }
+  assert.ok(PLAN_VIEWER_ROLES.has('lga_supervisor'));
+  assert.match(PLAN_VIEW_OU_SQL, /r\.plan_access = 'area'/);
   assert.doesNotMatch(PLAN_VIEW_OU_SQL, /gon_administrator/);
   assert.match(PLAN_VIEW_OU_SQL, /a\.user_id = \$1/);
 });
 
-test('GON rules use the org unit check and still name the GON role', async () => {
+test('GON rules use the org unit check and the roles that see plans at their step', async () => {
   const { GON_SEEN_SQL, GON_STATE_SQL } = await import('../src/modules/shared/permissions.js');
+  assert.match(GON_SEEN_SQL, /gs ->> 'role_code' = gr\.code/);
   for (const sql of [GON_SEEN_SQL, GON_STATE_SQL]) {
     assert.match(sql, /gfu\.ancestor_ids @> ARRAY\[ga\.org_unit_id\]/);
-    assert.match(sql, /'gon_administrator'/);
+    assert.match(sql, /gr\.plan_access = 'at_step'/);
     assert.doesNotMatch(sql, /state_id/);
   }
   assert.match(GON_SEEN_SQL, /NOT p\.is_example/);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MapPin, UserPlus } from 'lucide-react';
 import { useApi } from '../lib/api.js';
-import { ROLE_LABELS, roleCodeOf, scopeTypeOf } from '../lib/roles.js';
+import { ROLE_LABELS, givesRoles, roleCodeOf, scopeTypeOf } from '../lib/roles.js';
 import UserPanel from '../components/users/UserPanel.jsx';
 import AddUserPanel from '../components/users/AddUserPanel.jsx';
 import MovePanel from '../components/users/MovePanel.jsx';
@@ -293,9 +293,8 @@ function Moves({ api, reloadKey, onOpen, isSuper, stateView = '' }) {
 export default function Users({ token, roles = [], onSessionExpired }) {
   const api = useApi(token, onSessionExpired);
   const [params, setParams] = useSearchParams();
-  const codes = roles.map(roleCodeOf);
   const isSuper = roles.some((r) => roleCodeOf(r) === 'super_admin' && scopeTypeOf(r) === 'national');
-  const isCoord = codes.includes('state_coordinator');
+  const isCoord = roles.some((r) => scopeTypeOf(r) === 'state' && givesRoles(roleCodeOf(r)));
   const tab = TABS.some(([id]) => id === params.get('tab')) ? params.get('tab') : 'all';
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState('');

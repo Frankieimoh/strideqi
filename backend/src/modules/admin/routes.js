@@ -19,10 +19,11 @@ const decisionSchema=z.object({roleCode:assignableRoleCode,scopeType:z.enum(['na
 const rejectionSchema=z.object({reason:z.string().trim().min(5).max(2000)}).strict();
 
 // User administration belongs to the Super Administrator (all states) and the
-// State CQI Coordinator (own state). national = Super Administrator.
+// holders of a role that gives roles (own state; the State CQI Coordinator
+// unless changed on the Roles screen). national = Super Administrator.
 async function adminScope(client,userId){
- const r=await client.query(`SELECT a.scope_type,a.state_id,r.code FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND ((r.code='super_admin' AND a.scope_type='national') OR (r.code='state_coordinator' AND a.scope_type='state'))`,[userId]);
- return {national:r.rows.some(x=>x.code==='super_admin'),states:new Set(r.rows.filter(x=>x.code==='state_coordinator').map(x=>x.state_id))};
+ const r=await client.query(`SELECT a.scope_type,a.state_id,r.code FROM user_role_assignments a JOIN roles r ON r.id=a.role_id WHERE a.user_id=$1 AND ((r.code='super_admin' AND a.scope_type='national') OR (r.code<>'super_admin' AND r.is_active AND r.can_assign_roles AND a.scope_type='state'))`,[userId]);
+ return {national:r.rows.some(x=>x.code==='super_admin'),states:new Set(r.rows.filter(x=>x.code!=='super_admin').map(x=>x.state_id))};
 }
 const assigner=scope=>({superAdmin:scope.national,coordinatorStates:scope.states});
 const allowed=(scope,stateId)=>scope.national||scope.states.has(stateId);

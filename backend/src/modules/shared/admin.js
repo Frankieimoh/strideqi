@@ -20,7 +20,8 @@ export const ROLE_LABELS = { ...BUILTIN_ROLE_LABELS };
 
 /**
  * Which users this person administers: the Super Administrator everywhere,
- * a State CQI Coordinator in their own state(s).
+ * and in their own state(s) anyone holding, at state level, a role that gives
+ * roles (the State CQI Coordinator unless the Super Administrator changed it).
  */
 export async function adminScope(client, userId) {
   const r = await client.query(
@@ -28,12 +29,12 @@ export async function adminScope(client, userId) {
      FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
      WHERE a.user_id = $1
        AND ((r.code = 'super_admin' AND a.scope_type = 'national')
-         OR (r.code = 'state_coordinator' AND a.scope_type = 'state'))`,
+         OR (r.code <> 'super_admin' AND r.is_active AND r.can_assign_roles AND a.scope_type = 'state'))`,
     [userId]
   );
   return {
     national: r.rows.some((x) => x.code === 'super_admin'),
-    states: new Set(r.rows.filter((x) => x.code === 'state_coordinator').map((x) => x.state_id))
+    states: new Set(r.rows.filter((x) => x.code !== 'super_admin').map((x) => x.state_id))
   };
 }
 

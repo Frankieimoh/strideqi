@@ -20,7 +20,7 @@ export default function SystemSetup({ token, onSessionExpired }) {
       <div>
         <h2 className="text-2xl font-bold text-[#17322d]">System setup</h2>
         <p className="max-w-3xl text-sm text-[#4d6660]">
-          Who reviews CQI plans and in which order, and the roles people can be given. Every change is recorded.
+          Who reviews CQI plans in each state, and what each role can do. Every change is recorded.
         </p>
       </div>
       {message && (

@@ -6,9 +6,28 @@ import { formatDate, ui } from '../locations/shared.js';
 const LEVEL_WORD = { national: 'National', state: 'State', lga: 'LGA', facility: 'Facility' };
 const levelsText = (levels) => (levels ?? []).map((l) => LEVEL_WORD[l] ?? l).join(', ');
 
-// Roles (mockup 2). Built-in roles can be renamed and described; what they can
-// do is fixed in StrideQI. Roles the Super Administrator adds have a name,
-// levels, and two switches: see plans in their area, and be an approval step.
+const ACCESS = [
+  ['area', 'All plans in their area', 'Plans, reports and dashboards for their area, read only.'],
+  ['at_step', 'Only plans that reach their step', 'Good for a final approver who should not see drafts.'],
+  ['none', 'No plans', 'Not allowed while the role is a step in an approval chain.']
+];
+const ACCESS_SHORT = { area: 'All in their area', at_step: 'Only plans at their step', none: 'No plans' };
+
+// What a role reviews, from the approval chains: "Step 3. GON approval in Akwa Ibom, Cross River".
+function reviewsText(steps) {
+  if (!steps?.length) return 'No step';
+  const byStep = new Map();
+  for (const s of steps) {
+    const key = `${s.step_order}. ${s.name}`;
+    byStep.set(key, [...(byStep.get(key) ?? []), s.state_name]);
+  }
+  return [...byStep].map(([step, states]) => `Step ${step} in ${states.join(', ')}`).join('; ');
+}
+
+// Roles (mockup 9, agreed 10 December 2026). A role says where its holders work
+// and what they can do. Who reviews plans is not set here: a role reviews because
+// it is a step in a state's approval chain. Four roles keep a fixed job and can
+// only be renamed and described.
 export default function RolesTab({ api, onDone }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -30,115 +49,142 @@ export default function RolesTab({ api, onDone }) {
     setEditing(null);
     setReload((n) => n + 1);
     onDone(text);
-    // New names show on the other screens straight away.
+    // New names and rules show on the other screens straight away.
     api('/roles').then((d) => applyRoleCatalog(d?.roles)).catch(() => {});
   };
 
   if (editing) return <RoleEditor api={api} role={editing} levels={data.levels} onCancel={() => setEditing(null)} onSaved={finished} />;
 
-  const builtin = data.roles.filter((r) => r.is_builtin);
-  const added = data.roles.filter((r) => !r.is_builtin);
+  const shaped = data.roles.filter((r) => !r.fixed);
+  const fixed = data.roles.filter((r) => r.fixed);
 
   return (
     <div className="space-y-5 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-3xl text-sm text-[#4d6660]">
-          The roles people can be given. You can rename any role. What a built-in role can do is fixed in StrideQI.
-          Roles you add are given by the Super Administrator on the Users screen.
+          A role says where a person works and what they can see. Who reviews plans is not set here: a role reviews because it
+          is a step in a state’s approval chain. So you can shape the roles to fit each state’s chain.
         </p>
         <button type="button" className={ui.primary} onClick={() => setEditing({})}><Plus size={16} /> Add a role</button>
       </div>
 
-      <section>
-        <h3 className="font-semibold text-[#17322d]">Roles you added</h3>
-        {added.length === 0
-          ? <p className="mt-1 text-sm text-[#4d6660]">None yet.</p>
-          : <RoleList roles={added} onEdit={setEditing} />}
+      <section className="rounded-xl border border-[#cddcd7] p-4">
+        <h3 className="font-semibold text-[#17322d]">Roles you can shape</h3>
+        <p className="text-sm text-[#4d6660]">Change the name, the levels it works at and what it can do. Built-in roles can be changed too, but not deleted.</p>
+        <RoleTable roles={shaped} onEdit={setEditing} />
       </section>
 
-      <section>
-        <h3 className="font-semibold text-[#17322d]">Built-in roles</h3>
-        <RoleList roles={builtin} onEdit={setEditing} />
+      <section className="rounded-xl border border-[#cddcd7] p-4">
+        <h3 className="font-semibold text-[#17322d]">Roles with a fixed job</h3>
+        <p className="text-sm text-[#4d6660]">The plan screens are built around these jobs, so only their name and description can change.</p>
+        <RoleTable roles={fixed} onEdit={setEditing} fixedJobs />
       </section>
     </div>
   );
 }
 
-function RoleList({ roles, onEdit }) {
+function RoleTable({ roles, onEdit, fixedJobs = false }) {
+  const th = 'px-2 py-2 text-left text-xs font-semibold text-[#4a6660]';
   return (
-    <ul className="mt-2 divide-y divide-[#e3ece9] rounded-xl border border-[#cddcd7]">
-      {roles.map((r) => (
-        <li key={r.code} className="flex flex-wrap items-start justify-between gap-3 p-3">
-          <div className="min-w-0 max-w-3xl">
-            <p className="font-semibold text-[#17322d]">
-              {r.name}
-              {!r.is_active && <span className="ml-2 rounded-full bg-[#eef1f0] px-2 py-0.5 text-xs font-semibold text-[#3f4f4b]">Switched off</span>}
-            </p>
-            <p className="text-sm text-[#4d6660]">
-              {levelsText(r.levels)} level · {r.people} {r.people === 1 ? 'person' : 'people'}
-              {r.chain_steps ? ` · step in ${r.chain_steps} approval chain${r.chain_steps === 1 ? '' : 's'}` : ''}
-            </p>
-            {r.description && <p className="mt-1 text-sm text-[#2e4a44]">{r.description}</p>}
-            <p className="mt-1 text-xs text-[#4a6660]">
-              {r.is_builtin
-                ? r.fixed_rules
-                : [r.can_view_plans ? 'Sees the plans in their area' : 'Does not see plans', r.can_review ? 'can be an approval step' : 'not an approval step'].join(', ') + '.'}
-            </p>
-            {r.updated_by_name && <p className="text-xs text-[#6b8580]">Changed by {r.updated_by_name} on {formatDate(r.updated_at)}</p>}
-          </div>
-          {r.code !== 'super_admin' && <button type="button" className={ui.secondary} onClick={() => onEdit(r)}>Edit</button>}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[640px] border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-[#e3ece9]">
+            <th scope="col" className={th}>Role</th>
+            <th scope="col" className={th}>Works at</th>
+            <th scope="col" className={th}>{fixedJobs ? 'Its job' : 'Sees plans'}</th>
+            <th scope="col" className={th}>{fixedJobs ? 'Reviews plans' : 'Reviews plans (from the chains)'}</th>
+            <th scope="col" className={`${th} text-right`}>People</th>
+            <th scope="col" className={th}><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {roles.map((r) => (
+            <tr key={r.code} className="border-b border-[#eef3f1] align-top">
+              <td className="px-2 py-2.5">
+                <p className="font-semibold text-[#17322d]">
+                  {r.name}
+                  {!r.is_builtin && <span className="ml-1.5 text-xs font-normal text-[#4a6660]">added</span>}
+                  {!r.is_active && <span className="ml-2 rounded-full bg-[#eef1f0] px-2 py-0.5 text-xs font-semibold text-[#3f4f4b]">Switched off</span>}
+                </p>
+                {r.description && <p className="text-xs text-[#2e4a44]">{r.description}</p>}
+                {(r.can_edit_facilities || r.can_assign_roles) && (
+                  <p className="text-xs text-[#4a6660]">
+                    Also: {[r.can_edit_facilities && 'edits facilities', r.can_assign_roles && 'gives roles'].filter(Boolean).join(' and ')} in their state
+                  </p>
+                )}
+                {r.updated_by_name && <p className="text-xs text-[#6b8580]">Changed by {r.updated_by_name} on {formatDate(r.updated_at)}</p>}
+              </td>
+              <td className="px-2 py-2.5">{levelsText(r.levels)}</td>
+              <td className="px-2 py-2.5">{fixedJobs ? r.always : ACCESS_SHORT[r.plan_access]}</td>
+              <td className="px-2 py-2.5">{reviewsText(r.chain_steps)}</td>
+              <td className="px-2 py-2.5 text-right">{r.people}</td>
+              <td className="px-2 py-2.5 text-right">
+                {r.code !== 'super_admin' && (
+                  <button type="button" className={ui.secondary} aria-label={`Edit ${r.name}`} onClick={() => onEdit(r)}>
+                    {fixedJobs ? 'Rename' : 'Edit'}
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function RoleEditor({ api, role, levels, onCancel, onSaved }) {
   const isNew = !role.code;
-  const builtin = Boolean(role.is_builtin);
+  const fixed = Boolean(role.fixed);
+  const added = !isNew && !role.is_builtin;
   const [form, setForm] = useState({
     name: role.name ?? '',
     description: role.description ?? '',
     levels: role.levels ?? [],
-    can_view_plans: role.can_view_plans ?? true,
-    can_review: role.can_review ?? false
+    plan_access: role.plan_access ?? 'area',
+    can_edit_facilities: Boolean(role.can_edit_facilities),
+    can_assign_roles: Boolean(role.can_assign_roles)
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const stepLevels = new Set((role.chain_steps ?? []).map((s) => s.level_code));
+  const inChain = (role.chain_steps ?? []).length > 0;
 
   async function call(method, path, body) {
     setBusy(true); setError('');
     try { onSaved((await api(path, { method, body })).message); }
-    catch (e) { setError(e.message); setBusy(false); }
+    catch (e) { setError(e.data?.problems?.join(' ') || e.message); setBusy(false); }
   }
 
   const save = () => {
     if (isNew) return call('POST', '/roles', form);
-    const body = builtin ? { name: form.name, description: form.description } : form;
+    const body = fixed ? { name: form.name, description: form.description } : form;
     return call('PATCH', `/roles/${role.code}`, body);
   };
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="max-w-3xl space-y-4 p-4">
       <div>
         <h3 className="text-lg font-semibold text-[#17322d]">{isNew ? 'Add a role' : `Edit ${role.name}`}</h3>
-        {builtin && <p className="text-sm text-[#4d6660]">Built-in role. You can change its name and description. What it can do is fixed: {role.fixed_rules}</p>}
+        {fixed && <p className="text-sm text-[#4d6660]">This role has a fixed job, so you can change its name and description only. {role.always}</p>}
+        {!fixed && role.always && <p className="text-sm text-[#4d6660]">{role.always}</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={ui.label}>Name
-          <input className={ui.field} value={form.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Clinical Mentor" />
+          <input className={ui.field} value={form.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Programme Officer" />
         </label>
         <label className={ui.label}>Description (optional)
           <input className={ui.field} value={form.description} maxLength={500} onChange={(e) => set({ description: e.target.value })} />
         </label>
       </div>
 
-      {!builtin && (
+      {!fixed && (
         <>
           <fieldset>
-            <legend className={ui.label}>Levels it is given at</legend>
-            <div className="mt-1 flex flex-wrap gap-3">
+            <legend className="text-sm font-semibold text-[#17322d]">Works at</legend>
+            <div className="mt-1 flex flex-wrap gap-4">
               {levels.map((l) => (
                 <label key={l} className="inline-flex items-center gap-2 text-sm text-[#17322d]">
                   <input type="checkbox" checked={form.levels.includes(l)}
@@ -147,34 +193,54 @@ function RoleEditor({ api, role, levels, onCancel, onSaved }) {
                 </label>
               ))}
             </div>
+            {stepLevels.size > 0 && (
+              <p className="mt-1 text-xs text-[#4d6660]">
+                {[...stepLevels].map((l) => LEVEL_WORD[l] ?? l).join(' and ')} can’t be removed while this role is a step at that level in an approval chain.
+              </p>
+            )}
           </fieldset>
+
           <fieldset className="space-y-2">
-            <legend className={ui.label}>What people with this role can do</legend>
+            <legend className="text-sm font-semibold text-[#17322d]">Sees plans</legend>
+            {ACCESS.map(([value, text, hint]) => (
+              <label key={value} className="flex items-start gap-2 text-sm text-[#17322d]">
+                <input type="radio" name="plan_access" className="mt-1" checked={form.plan_access === value}
+                  disabled={value === 'none' && inChain} onChange={() => set({ plan_access: value })} />
+                <span>{text}<span className="block text-xs text-[#4d6660]">{hint}</span></span>
+              </label>
+            ))}
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-[#17322d]">Can also (for holders at State level)</legend>
             <label className="flex items-start gap-2 text-sm text-[#17322d]">
-              <input type="checkbox" className="mt-1" checked={form.can_view_plans}
-                onChange={(e) => set({ can_view_plans: e.target.checked, can_review: e.target.checked && form.can_review })} />
-              <span>See the CQI plans, reports and dashboard in their area (read only)</span>
+              <input type="checkbox" className="mt-1" checked={form.can_edit_facilities} onChange={(e) => set({ can_edit_facilities: e.target.checked })} />
+              <span>Edit facilities in their state</span>
             </label>
             <label className="flex items-start gap-2 text-sm text-[#17322d]">
-              <input type="checkbox" className="mt-1" checked={form.can_review}
-                onChange={(e) => set({ can_review: e.target.checked, can_view_plans: e.target.checked || form.can_view_plans })} />
-              <span>Be a step in an approval chain (needs a level above facility, and sees the plans)</span>
+              <input type="checkbox" className="mt-1" checked={form.can_assign_roles} onChange={(e) => set({ can_assign_roles: e.target.checked })} />
+              <span>Give roles to people in their state, and approve new users there</span>
             </label>
           </fieldset>
+
+          <div className="rounded-lg bg-[#f0faf7] p-3 text-sm text-[#17322d]">
+            <strong>Reviews plans:</strong> {inChain ? reviewsText(role.chain_steps) : 'not a step in any approval chain'}.
+            {' '}Change this on the Approval chains tab.
+          </div>
         </>
       )}
 
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex flex-wrap gap-2 border-t border-[#e3ece9] pt-4">
-        <button type="button" className={ui.primary} disabled={busy} onClick={save}>{busy ? 'Saving…' : isNew ? 'Add role' : 'Save'}</button>
+        <button type="button" className={ui.primary} disabled={busy} onClick={save}>{busy ? 'Saving…' : isNew ? 'Add role' : 'Save role'}</button>
         <button type="button" className={ui.secondary} disabled={busy} onClick={onCancel}>Cancel</button>
-        {!isNew && !builtin && (
+        {added && (
           <button type="button" className={ui.secondary} disabled={busy}
             onClick={() => call('PATCH', `/roles/${role.code}`, { is_active: !role.is_active })}>
             {role.is_active ? 'Switch off' : 'Switch on'}
           </button>
         )}
-        {!isNew && !builtin && role.people === 0 && (
+        {added && role.people === 0 && (
           <button type="button" className={ui.danger} disabled={busy} onClick={() => call('DELETE', `/roles/${role.code}`)}>Delete role</button>
         )}
       </div>

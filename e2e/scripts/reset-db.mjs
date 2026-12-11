@@ -37,6 +37,26 @@ for (const f of [P.stLukes, P.ikotEbok, P.calabarGh]) {
   await db.query('INSERT INTO facilities (id, lga_id, name, facility_type) VALUES ($1, $2, $3, $4)', [f.id, P[f.lga].id, f.name, f.type]);
 }
 const roles = Object.fromEntries((await db.query('SELECT id, code FROM roles')).rows.map((r) => [r.code, r.id]));
+// Every state has its own approval chain (migration 030): the usual three steps.
+const levels = Object.fromEntries((await db.query('SELECT id, code FROM org_unit_levels')).rows.map((r) => [r.code, r.id]));
+for (const s of [P.ak, P.cr]) {
+  const w = (await db.query(
+    `INSERT INTO approval_workflows (name, state_id, program_id, is_active) VALUES ($1, $2, NULL, true) RETURNING id`,
+    [`${s.name} approval chain`, s.id]
+  )).rows[0];
+  const steps = [
+    ['lga_supervisor', 'lga', 'LGA review'],
+    ['state_coordinator', 'state', 'State CQI Coordinator review'],
+    ['gon_administrator', 'state', 'GON final approval']
+  ];
+  for (const [i, [role, level, name]] of steps.entries()) {
+    await db.query(
+      `INSERT INTO approval_workflow_steps (workflow_id, step_order, reviewer_role_id, due_days, level_id, name)
+       VALUES ($1, $2, $3, 5, $4, $5)`,
+      [w.id, i + 1, roles[role], levels[level], name]
+    );
+  }
+}
 for (const [key, p] of Object.entries(PEOPLE)) {
   // Tests sign in without a password (see lib/session.mjs), so this hash is never used.
   await db.query(

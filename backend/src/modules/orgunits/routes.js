@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { coversSql } from '../shared/permissions.js';
+import { canEditFacilitiesRole, coversSql } from '../shared/permissions.js';
 import { ROLE_LABELS } from '../shared/admin.js';
 
 // Org units tab on the Locations page (option A, agreed 10 December 2026).
@@ -34,7 +34,7 @@ export async function viewerUnits(client, userId) {
   return {
     units: [...new Set(rows.map((r) => r.org_unit_id))],
     isSuper: rows.some((r) => r.code === 'super_admin'),
-    coordinatorUnits: rows.filter((r) => r.code === 'state_coordinator').map((r) => r.org_unit_id)
+    coordinatorUnits: rows.filter((r) => canEditFacilitiesRole(r.code) && r.scope_type === 'state').map((r) => r.org_unit_id)
   };
 }
 

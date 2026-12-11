@@ -21,6 +21,7 @@ import {
   isSuperAdmin,
   rolesFor
 } from '../shared/scope.js';
+import { canEditFacilitiesRole } from '../shared/permissions.js';
 
 
 // STATES
@@ -144,7 +145,7 @@ export const postFacility = async (req, res) => {
       role.scope_type === 'national'
     ) ||
     (
-      role.code === 'state_coordinator' &&
+      canEditFacilitiesRole(role.code) &&
       role.scope_type === 'state' &&
       role.state_id === stateId
     )

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { audit, notify, PAGE_SIZES } from '../shared/admin.js';
-import { GON_SEEN_SQL, PLAN_VIEW_SQL } from '../shared/permissions.js';
+import { GON_SEEN_SQL, PLAN_VIEW_SQL, canEditFacilitiesRole } from '../shared/permissions.js';
 import { inScopeSql, viewerUnits } from '../orgunits/routes.js';
 import { approvalLabel, progressStatus, quarterOf } from '../reports/rules.js';
 import {
@@ -31,7 +31,7 @@ async function viewerOf(client, userId) {
   const national = roles.some((r) => r.scope_type === 'national');
   const states = [...new Set(roles.filter((r) => r.scope_type === 'state').map((r) => r.state_id))];
   const lgas = [...new Set(roles.filter((r) => r.scope_type === 'lga').map((r) => r.lga_id))];
-  const editStates = [...new Set(roles.filter((r) => r.code === 'state_coordinator' && r.scope_type === 'state').map((r) => r.state_id))];
+  const editStates = [...new Set(roles.filter((r) => canEditFacilitiesRole(r.code) && r.scope_type === 'state').map((r) => r.state_id))];
   return {
     isSuper, national, states, lgas, editStates,
     canView: national || states.length > 0 || lgas.length > 0,

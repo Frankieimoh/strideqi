@@ -60,15 +60,36 @@ export const SUPER_ADMIN_ONLY_ROLES = new Set([
   'gon_administrator'
 ]);
 
-// Roles the Super Administrator added (migration 029). Their rules come from
-// the roles table: kept here in memory, loaded when the server starts and
-// again after each change (see shared/roleCatalog.js).
-// code -> { name, levels, can_view_plans, can_review, is_active }
+// Roles the Super Administrator added (migration 029), and the rules of every
+// role (migration 030: plan_access, can_edit_facilities, can_assign_roles,
+// levels). They come from the roles table: kept here in memory, loaded when
+// the server starts and again after each change (see shared/roleCatalog.js).
 export const CUSTOM_ROLES = new Map();
+export const ROLE_RULES = new Map();
+
+// Roles whose job is fixed in the code: only their name and description can
+// change. Every other role is shaped by the Super Administrator.
+export const FIXED_JOB_ROLES = new Set(['super_admin', 'facility_focal', 'facility_team_member', 'me_officer']);
+
+// What the built-in roles did before migration 030. Used until the roles
+// table has been read (and by the unit tests, which have no database).
+const BUILTIN_DEFAULTS = Object.freeze(Object.fromEntries(Object.entries(ROLE_SCOPES).map(([code, levels]) => [code, {
+  code,
+  levels,
+  is_active: true,
+  plan_access: code === 'gon_administrator' ? 'at_step' : 'area',
+  can_edit_facilities: code === 'state_coordinator',
+  can_assign_roles: code === 'state_coordinator'
+}])));
 
 export function setCustomRoles(rows) {
   CUSTOM_ROLES.clear();
   for (const r of rows) CUSTOM_ROLES.set(r.code, r);
+}
+
+export function setRoleRules(rows) {
+  ROLE_RULES.clear();
+  for (const r of rows) ROLE_RULES.set(r.code, r);
 }
 
 const activeCustom = (code) => {
@@ -76,8 +97,16 @@ const activeCustom = (code) => {
   return role?.is_active ? role : null;
 };
 
-/** The levels a role is given at: built-in rules, else the added role's levels. */
-export const roleLevels = (roleCode) => ROLE_SCOPES[roleCode] ?? activeCustom(roleCode)?.levels ?? [];
+/** The rules of an active role: from the roles table, else the built-in defaults. */
+export function roleRule(code) {
+  const r = ROLE_RULES.get(code);
+  if (r) return r.is_active ? { ...BUILTIN_DEFAULTS[code], ...r } : null;
+  return BUILTIN_DEFAULTS[code] || activeCustom(code) && { plan_access: activeCustom(code).can_view_plans ? 'area' : 'none', ...activeCustom(code) } || null;
+}
+
+/** The levels a role is given at: fixed for fixed-job roles, else from the roles table. */
+export const roleLevels = (roleCode) =>
+  FIXED_JOB_ROLES.has(roleCode) ? ROLE_SCOPES[roleCode] ?? [] : roleRule(roleCode)?.levels ?? [];
 
 /** A role that may be given to someone (built-in or an active added role). */
 export const isAssignableRole = (roleCode) =>
@@ -87,9 +116,21 @@ export const isAssignableRole = (roleCode) =>
 export const isSuperAdminOnlyRole = (roleCode) =>
   SUPER_ADMIN_ONLY_ROLES.has(roleCode) || CUSTOM_ROLES.has(roleCode);
 
-/** Holders of the role see the plans in their area. */
+/** Holders of the role see all the plans in their area. */
 export const isPlanViewerRole = (roleCode) =>
-  PLAN_VIEWER_ROLES.has(roleCode) || Boolean(activeCustom(roleCode)?.can_view_plans);
+  FIXED_JOB_ROLES.has(roleCode) ? PLAN_VIEWER_ROLES.has(roleCode) : roleRule(roleCode)?.plan_access === 'area';
+
+/** Holders of the role see a plan only once it reaches a step of theirs. */
+export const seesPlansAtStep = (roleCode) =>
+  !FIXED_JOB_ROLES.has(roleCode) && roleRule(roleCode)?.plan_access === 'at_step';
+
+/** Holders of the role edit facilities in their state (state-level assignments). */
+export const canEditFacilitiesRole = (roleCode) =>
+  !FIXED_JOB_ROLES.has(roleCode) && Boolean(roleRule(roleCode)?.can_edit_facilities);
+
+/** Holders of the role give roles to people in their state (state-level assignments). */
+export const canAssignRolesRole = (roleCode) =>
+  !FIXED_JOB_ROLES.has(roleCode) && Boolean(roleRule(roleCode)?.can_assign_roles);
 
 export function isValidRoleScope(roleCode, scopeType) {
   return roleLevels(roleCode).includes(scopeType);
@@ -234,6 +275,15 @@ export const GON_REVIEW_SQL = `
 export const coversSql = (unitAlias, coverExpr) =>
   `(${unitAlias}.id = ${coverExpr} OR ${unitAlias}.ancestor_ids @> ARRAY[${coverExpr}])`;
 
+// SQL: role alias r lets its holders see all the plans in their area. Fixed-job
+// roles by the code, the others by the roles table (migration 030).
+export const PLAN_AREA_ROLE_SQL = (r) =>
+  `(${r}.code IN (${[...PLAN_VIEWER_ROLES].filter((c) => FIXED_JOB_ROLES.has(c)).map((c) => `'${c}'`).join(', ')})
+    OR (${r}.code NOT IN (${[...FIXED_JOB_ROLES].map((c) => `'${c}'`).join(', ')}) AND ${r}.is_active AND ${r}.plan_access = 'area'))`;
+// SQL: role alias r lets its holders see plans that reach a step of theirs.
+export const PLAN_AT_STEP_ROLE_SQL = (r) =>
+  `(${r}.code NOT IN (${[...FIXED_JOB_ROLES].map((c) => `'${c}'`).join(', ')}) AND ${r}.is_active AND ${r}.plan_access = 'at_step')`;
+
 // SQL fragment matching roleCanViewUnit. Expects the user id as $1 and the
 // alias f (facilities) in the outer query.
 export const PLAN_VIEW_SQL = `
@@ -243,14 +293,15 @@ export const PLAN_VIEW_SQL = `
     JOIN roles r ON r.id = a.role_id
     JOIN org_units fu ON fu.id = f.org_unit_id
     WHERE a.user_id = $1
-      AND (r.code IN (${[...PLAN_VIEWER_ROLES].map(code => `'${code}'`).join(', ')})
-        OR (NOT r.is_builtin AND r.is_active AND r.can_view_plans))
+      AND ${PLAN_AREA_ROLE_SQL('r')}
       AND ${coversSql('fu', 'a.org_unit_id')}
   )`;
 
-// SQL: the user ($1) is a GON Administrator whose org unit covers the plan's
-// facility (aliases p, f), and the plan has reached a GON step at some point.
-// Same plans as GON_SEEN_LEGACY_SQL.
+// SQL: the user ($1) holds a role that sees plans at its step (the GON
+// Administrator unless the Super Administrator changed it), their org unit
+// covers the plan's facility (aliases p, f), and the plan is approved or has
+// reached a step of that role at some point. Same plans as GON_SEEN_LEGACY_SQL
+// while only the GON Administrator works this way.
 export const GON_SEEN_SQL = `
   EXISTS (
     SELECT 1
@@ -258,7 +309,7 @@ export const GON_SEEN_SQL = `
     JOIN roles gr ON gr.id = ga.role_id
     JOIN org_units gfu ON gfu.id = f.org_unit_id
     WHERE ga.user_id = $1
-      AND gr.code = 'gon_administrator'
+      AND ${PLAN_AT_STEP_ROLE_SQL('gr')}
       AND ${coversSql('gfu', 'ga.org_unit_id')}
       AND NOT p.is_example
       AND (
@@ -271,18 +322,19 @@ export const GON_SEEN_SQL = `
             AND EXISTS (
               SELECT 1 FROM jsonb_array_elements(gi.workflow_snapshot -> 'steps') gs
               WHERE (gs ->> 'step_order')::int = gi.current_step
-                AND gs ->> 'role_code' = 'gon_administrator'
+                AND gs ->> 'role_code' = gr.code
             )
         )
       )
   )`;
 
-// SQL: the user ($1) is a GON Administrator whose org unit covers facility f.
-// Same facilities as GON_STATE_LEGACY_SQL.
+// SQL: the user ($1) holds a role that sees plans at its step, and their org
+// unit covers facility f. Same facilities as GON_STATE_LEGACY_SQL while only
+// the GON Administrator works this way.
 export const GON_STATE_SQL = `
   EXISTS (
     SELECT 1 FROM user_role_assignments ga JOIN roles gr ON gr.id = ga.role_id
     JOIN org_units gfu ON gfu.id = f.org_unit_id
-    WHERE ga.user_id = $1 AND gr.code = 'gon_administrator'
+    WHERE ga.user_id = $1 AND ${PLAN_AT_STEP_ROLE_SQL('gr')}
       AND ${coversSql('gfu', 'ga.org_unit_id')}
   )`;

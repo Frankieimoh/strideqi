@@ -83,13 +83,14 @@ export async function canDecideStep(client, userId, step, plan) {
   return people.some((id) => String(id) === String(userId));
 }
 
-// The chain a plan in this state would use now: the state's own chain, else the default.
+// The chain a plan in this state would use now: the state's own chain. There
+// is no default chain (migration 030), so a state without one gets null.
 export async function chainFor(client, stateId, programId = null) {
   const w = (await client.query(
     `SELECT w.id, w.name, w.state_id FROM approval_workflows w
-     WHERE w.is_active = true AND (w.state_id = $1 OR w.state_id IS NULL)
+     WHERE w.is_active = true AND w.state_id = $1
        AND (w.program_id = $2 OR w.program_id IS NULL)
-     ORDER BY (w.state_id IS NOT NULL) DESC, (w.program_id IS NOT NULL) DESC, w.created_at DESC LIMIT 1`,
+     ORDER BY (w.program_id IS NOT NULL) DESC, w.created_at DESC LIMIT 1`,
     [stateId, programId]
   )).rows[0];
   if (!w) return null;
