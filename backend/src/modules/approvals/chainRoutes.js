@@ -2,9 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { audit } from '../shared/admin.js';
+import { ASSIGNMENT_STATE_SQL, audit } from '../shared/admin.js';
 import { FIXED_JOB_ROLES, canSetChainRole } from '../shared/permissions.js';
-import { MAX_STEPS, NOT_REVIEWERS, chainProblems } from './chains.js';
+import { MAX_STEPS, NOT_REVIEWERS, chainFor, chainProblems } from './chains.js';
 
 // System setup › Approval chains (mockup 8). Every state has its own chain,
 // set by the Super Administrator or by the state's own chain setters (031);
@@ -64,6 +64,25 @@ export async function reviewerRoles(client) {
     .map((r) => ({ code: r.code, name: r.name, levels: r.levels || [] }))
     .filter((r) => r.levels.length > 0);
 }
+
+// GET /mine: the review steps of the signed-in person's own state, for the
+// plan guide. Anyone signed in may read it. Someone who works in no state or
+// in several gets only the number of states, and the guide stays general.
+router.get('/mine', async (req, res, next) => {
+  try {
+    const states = (await pool.query(
+      `SELECT DISTINCT st.id, st.name FROM user_role_assignments a
+       JOIN states st ON st.id = ${ASSIGNMENT_STATE_SQL}
+       WHERE a.user_id = $1`, [req.user.id])).rows;
+    if (states.length !== 1) return res.json({ states: states.length, state: null, steps: null });
+    const chain = await chainFor(pool, states[0].id);
+    res.json({
+      states: 1,
+      state: states[0],
+      steps: chain ? chain.steps.map((s) => ({ step_order: s.step_order, name: s.name, role_name: s.role_name, level_code: s.level_code, level_name: s.level_name, due_days: s.due_days })) : null
+    });
+  } catch (err) { next(err); }
+});
 
 router.get('/', async (req, res, next) => {
   try {

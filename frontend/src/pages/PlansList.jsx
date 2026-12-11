@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { STATUS, reviewerName, statusLabel } from '../lib/planStatus.js';
+import { reviewStep } from '../lib/planGuide.js';
 
 const GUIDE_KEY = 'ecews_bridge_cqi_hide_plan_guide';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,7 +22,7 @@ const GUIDE_STEPS = [
   { title: 'Start a plan', who: 'Focal Person', text: 'Pick a standard template or a custom plan, and describe the gap you found.' },
   { title: 'Set objectives and activities', who: 'Focal Person', text: 'Write SMART objectives, then the activities, owners and due dates that will reach them.' },
   { title: 'Submit for review', who: 'Focal Person', text: 'A checklist shows anything missing. Editing locks once the plan is submitted.' },
-  { title: 'Review and approval', who: 'LGA → State → GON', text: 'Each reviewer has 5 days to approve or return it with comments. A returned plan goes back to the Focal Person.' },
+  null, // Review and approval: comes from reviewStep(), built from the state's own chain.
   { title: 'Implement and track', who: 'Focal Person and team', text: 'The team reports progress on their activities, and the Focal Person validates their reports.' }
 ];
 
@@ -134,6 +135,14 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [guideHidden, setGuideHidden] = useState(readHiddenGuide);
+  const [myChain, setMyChain] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/approval-chains/mine', { signal: controller.signal }).then(setMyChain).catch(() => {});
+    return () => controller.abort();
+  }, [api]);
+  const guideSteps = useMemo(() => GUIDE_STEPS.map((st) => st ?? reviewStep(myChain)), [myChain]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -234,7 +243,7 @@ export default function PlansList({ token, roles = [], onSessionExpired }) {
           </div>
 
           <ol className="grid gap-3 md:grid-cols-5">
-            {GUIDE_STEPS.map((step, index) => (
+            {guideSteps.map((step, index) => (
               <li
                 key={step.title}
                 className={`flex flex-col gap-1.5 rounded-xl p-3.5 ${

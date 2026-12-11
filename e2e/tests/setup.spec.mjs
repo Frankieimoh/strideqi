@@ -258,10 +258,42 @@ test('one CQI Supervisor role works at LGA or facility level', async ({ browser 
     await expect(page.getByRole('banner').getByText('CQI Supervisor', { exact: true })).toBeVisible();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/cqi-supervisor-dashboard.png` });
   } finally {
-    await admin.call('PATCH', '/roles/lga_supervisor', { name: 'LGA CQI Supervisor', levels: ['lga'] });
+    // Chain and holder first: the role cannot drop the Facility level while a chain step uses it.
     await db.query('UPDATE user_role_assignments SET role_id = $2 WHERE id = $1', [assignment.id, assignment.role_id]);
     await db.query('UPDATE approval_workflows SET is_active = false WHERE state_id = $1 AND is_active AND program_id IS NULL', [PLACES.ak.id]);
     await db.query('UPDATE approval_workflows SET is_active = true WHERE id = $1', [original.id]);
+    await admin.ok('PATCH', '/roles/lga_supervisor', { name: 'LGA CQI Supervisor', levels: ['lga'] });
     await ctx.close();
+  }
+});
+
+test('the plan guide shows the review steps of the user’s own state', async ({ browser }) => {
+  const original = await activeChain(PLACES.ak.id);
+  const admin = await apiAs('admin');
+  const ctx = await browser.newContext();
+  const adminCtx = await browser.newContext();
+  try {
+    await admin.ok('PUT', `/approval-chains/${PLACES.ak.id}`, { steps: [
+      { role_code: 'lga_supervisor', level_code: 'lga', name: 'LGA review', due_days: 4 },
+      { role_code: 'state_coordinator', level_code: 'state', name: 'State review', due_days: 4 }
+    ] });
+    await signIn(ctx, 'focal');
+    const page = await ctx.newPage();
+    await page.goto('/plans');
+    const step = page.getByRole('listitem').filter({ hasText: 'Review and approval' });
+    await expect(step).toContainText('LGA CQI Supervisor (LGA) → State CQI Coordinator (state)');
+    await expect(step).toContainText('Each reviewer has 4 days to approve or return it with comments.');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/plan-guide-step4.png` });
+
+    // The Super Administrator works in no single state: the step stays general.
+    await signIn(adminCtx, 'admin');
+    const adminPage = await adminCtx.newPage();
+    await adminPage.goto('/plans');
+    await expect(adminPage.getByRole('listitem').filter({ hasText: 'Review and approval' })).toContainText('Set by each state');
+  } finally {
+    await db.query('UPDATE approval_workflows SET is_active = false WHERE state_id = $1 AND is_active AND program_id IS NULL', [PLACES.ak.id]);
+    await db.query('UPDATE approval_workflows SET is_active = true WHERE id = $1', [original.id]);
+    await ctx.close();
+    await adminCtx.close();
   }
 });
