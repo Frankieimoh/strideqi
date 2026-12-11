@@ -36,7 +36,7 @@ async function latestInstance(client, planId) {
 // Same objective order as GET /cqi/plans/:id/objectives, so "Objective 2" matches the screen.
 async function planContent(client, planId) {
   const objectives=await client.query(`SELECT id,statement,baseline,target,unit,to_char(target_date,'YYYY-MM-DD') AS target_date,
-      feasibility_evidence,relevance_rationale,
+      feasibility_evidence,relevance_rationale,numerator_definition,denominator_definition,data_source,
       EXISTS(SELECT 1 FROM objective_results r WHERE r.objective_id=cqi_objectives.id AND r.kind='baseline') AS has_baseline
     FROM cqi_objectives WHERE plan_id=$1 ORDER BY target_date ASC NULLS LAST,id`,[planId]);
   const actions=await client.query(`SELECT a.id,a.objective_id,a.title,a.description,a.assigned_to,

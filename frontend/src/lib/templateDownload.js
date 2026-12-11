@@ -21,6 +21,23 @@ const SHORT_GAP_SOURCES = {
   other: 'Other: ____________________'
 };
 
+const weeksLabel = (a) => {
+  if (!a.week_from && !a.week_to) return '';
+  if (!a.week_to || a.week_to === a.week_from) return `Week ${a.week_from || a.week_to}`;
+  return `Weeks ${a.week_from || 1}–${a.week_to}`;
+};
+
+/** The extra sections a ready-made template has, as [heading, lines] pairs. */
+function extraSections(m) {
+  const out = [];
+  if (m.pdsa.length) {
+    out.push(['7. PDSA ideas to try', m.pdsa.map((d, i) => `${i + 1}. ${d.title}. ${[d.plan && `Plan: ${d.plan}`, d.study && `Study: ${d.study}`, d.act && `Act: ${d.act}`].filter(Boolean).join(' ')}`)]);
+  }
+  const safe = [m.safeguards, m.balancing && `Balancing measures: ${m.balancing}`].filter(Boolean);
+  if (safe.length) out.push([`${m.pdsa.length ? 8 : 7}. Safeguards`, safe]);
+  return out;
+}
+
 /** What goes on the form, worked out once for both file types. */
 export function templateModel(template) {
   const content = template.content || {};
@@ -39,10 +56,17 @@ export function templateModel(template) {
       label: cat.label,
       causes: causes.filter((c) => c.category === cat.value).map((c) => ({ code: codeOf.get(c.key), statement: c.statement }))
     })),
+    weeks: content.duration_weeks || null,
     objectives: (content.objectives || []).map((o, i) => ({
       n: i + 1,
       statement: o.statement,
       unit: o.unit || 'Percent',
+      measure: [
+        o.numerator && o.denominator ? `Counted: ${o.numerator}, out of ${o.denominator.charAt(0).toLowerCase()}${o.denominator.slice(1)}.` : '',
+        o.data_source ? `Source: ${o.data_source}.` : '',
+        o.measure_frequency ? `Counted ${o.measure_frequency}.` : ''
+      ].filter(Boolean).join(' '),
+      target: o.target == null ? '________' : `${o.target}${(o.unit || 'Percent') === 'Percent' ? '%' : ''} (suggested)`,
       // Template guidance usually starts "Baseline: …" already.
       guidance: o.guidance ? (/^baseline\b/i.test(o.guidance) ? o.guidance : `Baseline: ${o.guidance}`) : ''
     })),
@@ -52,8 +76,12 @@ export function templateModel(template) {
       objective: a.objective_key && objectiveNo.has(a.objective_key) ? `O${objectiveNo.get(a.objective_key)}` : '',
       causes: (a.cause_keys || []).map((key) => codeOf.get(key)).filter(Boolean).join(', '),
       output: a.expected_output || '',
-      often: a.frequency ? FREQUENCY_LABEL[a.frequency] : ''
+      owner: a.suggested_owner || '',
+      often: [a.frequency ? FREQUENCY_LABEL[a.frequency] : '', weeksLabel(a)].filter(Boolean).join(' · ')
     })),
+    pdsa: (content.pdsa_ideas || []).filter((d) => d.title),
+    balancing: content.balancing_measures || '',
+    safeguards: content.safeguards || '',
     firstBlankRow: (content.activities || []).length + 1
   };
 }
@@ -100,7 +128,7 @@ export async function downloadTemplatePdf(template) {
   const activityHeader = ['#', 'Activity (change idea)', 'Obj.', 'Fixes causes', 'Expected output', 'Responsible', 'How often / due', 'Status']
     .map((text) => ({ text, bold: true, fontSize: 8.5, fillColor: '#eef3f1' }));
   const activityRows = [
-    ...m.activities.map((a) => [a.n, a.title, a.objective, a.causes, a.output, '', a.often, ''].map((text) => ({ text, fontSize: 8.5 }))),
+    ...m.activities.map((a) => [a.n, a.title, a.objective, a.causes, a.output, a.owner, a.often, ''].map((text) => ({ text, fontSize: 8.5 }))),
     ...Array.from({ length: BLANK_ACTIVITY_ROWS }, (_, i) => [
       { text: String(m.firstBlankRow + i), fontSize: 8.5 }, { text: '\n\n' }, '', '', '', '', '', ''
     ])
@@ -156,6 +184,7 @@ export async function downloadTemplatePdf(template) {
         fontSize: 9.5
       },
       { text: [{ text: 'Facility name: ', bold: true }, '_______________________________________________________________'], fontSize: 9.5, margin: [0, 8, 0, 0] },
+      m.weeks ? { text: [{ text: 'Plan length: ', bold: true }, `${m.weeks} weeks   `, { text: 'Start date: ', bold: true }, '______________'], fontSize: 9.5, margin: [0, 8, 0, 0] } : '',
 
       heading('1. Plan title / aim'),
       m.suggestedTitle ? { text: `Suggested: ${m.suggestedTitle}`, style: 'note' } : '',
@@ -183,9 +212,10 @@ export async function downloadTemplatePdf(template) {
       ...m.objectives.flatMap((o) => [
         { text: `O${o.n}. ${o.statement}`, bold: true, fontSize: 9.5, margin: [0, 4, 0, 2] },
         {
-          text: `From baseline ______ of ______ (${o.unit === 'Percent' ? '_____ %' : `_____ ${o.unit.toLowerCase()}`})   to target ________   by date ______________`,
+          text: `From baseline ______ of ______ (${o.unit === 'Percent' ? '_____ %' : `_____ ${o.unit.toLowerCase()}`})   to target ${o.target}   by date ______________`,
           fontSize: 9.5
         },
+        o.measure ? { text: o.measure, style: 'note', margin: [0, 2, 0, 0] } : '',
         o.guidance ? { text: o.guidance, style: 'note', margin: [0, 2, 0, 0] } : ''
       ]),
       { text: 'Data source: ___________________________________   Who benefits: ________________________', fontSize: 9.5, margin: [0, 8, 0, 0] },
@@ -195,7 +225,8 @@ export async function downloadTemplatePdf(template) {
         table: { headerRows: 1, widths: [14, '*', 22, 44, 80, 58, 52, 38], body: [activityHeader, ...activityRows] },
         layout: { hLineColor: () => '#1a1f1e', vLineColor: () => '#1a1f1e', paddingTop: () => 3, paddingBottom: () => 3 }
       },
-      { text: 'Every priority cause needs at least one activity. One activity can fix more than one cause.', style: 'note', margin: [0, 4, 0, 0] },
+      { text: 'Every priority cause needs at least one activity. One activity can fix more than one cause. Write the real person in charge next to any suggested one.', style: 'note', margin: [0, 4, 0, 0] },
+      ...extraSections(m).flatMap(([title, lines]) => [heading(title), ...lines.map((t) => ({ text: t, fontSize: 9, margin: [0, 1, 0, 3] }))]),
 
       { columns: [signature('PREPARED BY'), signature('APPROVED BY')], columnGap: 30, margin: [0, 24, 0, 0], unbreakable: true },
       {
@@ -257,7 +288,7 @@ export async function downloadTemplateDocx(template) {
     rows: [
       new TableRow({ tableHeader: true, children: headers.map((h, i) => cell(h, { bold: true, fill: 'EEF3F1', width: widths[i] })) }),
       ...m.activities.map((a) => new TableRow({
-        children: [a.n, a.title, a.objective, a.causes, a.output, '', a.often, ''].map((text, i) => cell(text, { width: widths[i] }))
+        children: [a.n, a.title, a.objective, a.causes, a.output, a.owner, a.often, ''].map((text, i) => cell(text, { width: widths[i] }))
       })),
       ...Array.from({ length: BLANK_ACTIVITY_ROWS }, (_, r) => new TableRow({
         height: { value: 520, rule: 'atLeast' },
@@ -291,6 +322,7 @@ export async function downloadTemplateDocx(template) {
         }),
         p('State: __________________     LGA: __________________     Month / Year: __________', { size: 19 }),
         p('Facility name: ______________________________________________________________', { size: 19 }),
+        ...(m.weeks ? [p(`Plan length: ${m.weeks} weeks     Start date: ______________`, { size: 19 })] : []),
 
         heading('1. Plan title / aim'),
         ...(m.suggestedTitle ? [note(`Suggested: ${m.suggestedTitle}`)] : []),
@@ -310,14 +342,16 @@ export async function downloadTemplateDocx(template) {
         heading('5. SMART objectives'),
         ...m.objectives.flatMap((o) => [
           p(`O${o.n}. ${o.statement}`, { bold: true, size: 19, before: 80 }),
-          p(`From baseline ______ of ______ (${o.unit === 'Percent' ? '_____ %' : `_____ ${o.unit.toLowerCase()}`})   to target ________   by date ______________`, { size: 19 }),
+          p(`From baseline ______ of ______ (${o.unit === 'Percent' ? '_____ %' : `_____ ${o.unit.toLowerCase()}`})   to target ${o.target}   by date ______________`, { size: 19 }),
+          ...(o.measure ? [note(o.measure)] : []),
           ...(o.guidance ? [note(o.guidance)] : [])
         ]),
         p('Data source: ___________________________________   Who benefits: ________________________', { size: 19, before: 120 }),
 
         heading('6. Activities (change ideas)'),
         activityTable,
-        note('Every priority cause needs at least one activity. One activity can fix more than one cause.'),
+        note('Every priority cause needs at least one activity. One activity can fix more than one cause. Write the real person in charge next to any suggested one.'),
+        ...extraSections(m).flatMap(([title, lines]) => [heading(title), ...lines.map((t) => p(t, { size: 18 }))]),
 
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },

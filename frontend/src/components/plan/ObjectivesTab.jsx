@@ -48,7 +48,10 @@ const toForm = (item) => ({
   unit: item?.unit === '%' ? 'Percent' : item?.unit || 'Percent',
   target_date: item?.target_date ? String(item.target_date).slice(0, 10) : '',
   feasibility_evidence: item?.feasibility_evidence || '',
-  relevance_rationale: item?.relevance_rationale || ''
+  relevance_rationale: item?.relevance_rationale || '',
+  numerator_definition: item?.numerator_definition || '',
+  denominator_definition: item?.denominator_definition || '',
+  data_source: item?.data_source || ''
 });
 
 /** The baseline the objective will carry: worked out from the count for a percentage. */
@@ -286,6 +289,10 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
         method: item ? 'PUT' : 'POST',
         body: JSON.stringify({
           ...toPayload(form),
+          // How it is measured: saved, but not sent to the AI check.
+          numerator_definition: form.numerator_definition.trim() || null,
+          denominator_definition: form.denominator_definition.trim() || null,
+          data_source: form.data_source.trim() || null,
           baseline_record: record?.status !== 'verified' && hasBaselineEntry(form) ? {
             period_start: form.bl_start || null,
             period_end: form.bl_end || null,
@@ -343,6 +350,20 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
             </label>
           </div>
           <BaselineFields form={form} set={set} record={record} legacy={legacy} />
+          <fieldset className="rounded-lg border border-[#e0e9e6] p-3">
+            <legend className="px-1 text-sm font-semibold text-[#2e4a44]">How it is measured <span className="font-normal text-[#4a6660]">(optional)</span></legend>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className={label}>Numerator (what is measured)
+                <input maxLength={300} value={form.numerator_definition} onChange={set('numerator_definition')} className={field} />
+              </label>
+              <label className={label}>Denominator (the whole group)
+                <input maxLength={300} value={form.denominator_definition} onChange={set('denominator_definition')} className={field} />
+              </label>
+              <label className={label}>Data source
+                <input maxLength={300} value={form.data_source} onChange={set('data_source')} className={field} />
+              </label>
+            </div>
+          </fieldset>
           <label className={label}>
             Why it is achievable
             <span className="block text-xs font-normal text-[#4a6660]">Resources, staff or past results that make this target realistic.</span>
@@ -469,6 +490,13 @@ function ObjectiveCard({ api, item, index, activityCount, actionsPath, canEdit, 
           : <Link to={actionsPath} className="font-semibold text-[#8a4b08] hover:underline">No activity yet</Link>}
       </div>
       <CoachSummary item={item} planTitle={planTitle} />
+      {(item.numerator_definition || item.denominator_definition || item.data_source) && (
+        <p className="mt-3 border-t border-[#e0e9e6] pt-3 text-sm text-[#2e4a44]">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#4a6660]">How it is measured </span>
+          {[item.numerator_definition, item.denominator_definition && `out of ${item.denominator_definition.charAt(0).toLowerCase()}${item.denominator_definition.slice(1)}`].filter(Boolean).join(', ')}
+          {item.data_source ? ` · Source: ${item.data_source}` : ''}
+        </p>
+      )}
       {(item.feasibility_evidence || item.relevance_rationale) && (
         <dl className="mt-3 grid gap-3 border-t border-[#e0e9e6] pt-3 text-sm sm:grid-cols-2">
           {item.feasibility_evidence && (

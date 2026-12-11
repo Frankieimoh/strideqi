@@ -49,6 +49,10 @@ const objective = z.object({
   target_date: dateField.nullable().optional(),
   feasibility_evidence: z.string().nullable().optional(),
   relevance_rationale: z.string().nullable().optional(),
+  // How the objective is measured (copied from a template, editable). Left out = keep.
+  numerator_definition: z.string().trim().max(300).nullable().optional(),
+  denominator_definition: z.string().trim().max(300).nullable().optional(),
+  data_source: z.string().trim().max(300).nullable().optional(),
   // The baseline numbers and where they came from, entered with the objective.
   baseline_record: baselineFields.nullable().optional()
 });
@@ -548,7 +552,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
     description: z.string().nullable().optional(),
     ...gapSourceFields,
     // Started from a "start a CQI project" recommendation.
-    recommendation_id: uuid.nullable().optional()
+    recommendation_id: uuid.nullable().optional(),
+    // With a template: due dates and target dates are worked out from this day.
+    start_date: dateField.nullable().optional()
   }).safeParse(req.body);
 
   if (!p.success) {
@@ -593,7 +599,7 @@ router.post('/plans', asyncRoute(async (req, res) => {
         });
       }
 
-      template = planRowsFromTemplate(t.rows[0].content);
+      template = planRowsFromTemplate(t.rows[0].content, { startDate: p.data.start_date ?? null });
     }
 
     const r = await c.query(
@@ -640,8 +646,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
     const copied = { causes: 0, objectives: 0, activities: 0 };
 
     // Copy the template's suggested causes, objectives and activities as
-    // editable drafts. Causes start unticked; baselines, targets, dates and
-    // owners are left for the facility.
+    // editable drafts. Causes start unticked. Targets and due dates come from
+    // the template and the start date; baselines and the real person in
+    // charge are left for the facility.
     if (template) {
       const objectiveIds = new Map();
       const causeIds = new Map();
@@ -659,10 +666,12 @@ router.post('/plans', asyncRoute(async (req, res) => {
 
       for (const o of template.objectives) {
         const row = await c.query(
-          `INSERT INTO cqi_objectives (plan_id, statement, unit, relevance_rationale)
-           VALUES ($1, $2, $3, $4)
+          `INSERT INTO cqi_objectives (plan_id, statement, unit, relevance_rationale,
+             numerator_definition, denominator_definition, data_source, target, target_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            RETURNING id`,
-          [plan.id, o.statement, o.unit, o.relevance_rationale]
+          [plan.id, o.statement, o.unit, o.relevance_rationale,
+            o.numerator_definition, o.denominator_definition, o.data_source, o.target, o.target_date]
         );
         objectiveIds.set(o.key, row.rows[0].id);
         copied.objectives += 1;
@@ -670,8 +679,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
 
       for (const a of template.activities) {
         const row = await c.query(
-          `INSERT INTO action_plans (plan_id, objective_id, title, description, expected_output, frequency)
-           VALUES ($1, $2, $3, $4, $5, $6)
+          `INSERT INTO action_plans (plan_id, objective_id, title, description, expected_output, frequency,
+             suggested_owner, due_date)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING id`,
           [
             plan.id,
@@ -679,7 +689,9 @@ router.post('/plans', asyncRoute(async (req, res) => {
             a.title,
             a.description,
             a.expected_output,
-            a.frequency
+            a.frequency,
+            a.suggested_owner,
+            a.due_date
           ]
         );
         await setActionCauses(
@@ -937,7 +949,10 @@ router.get(
          to_char(target_date, 'YYYY-MM-DD')
            AS target_date,
          feasibility_evidence,
-         relevance_rationale
+         relevance_rationale,
+         numerator_definition,
+         denominator_definition,
+         data_source
        FROM cqi_objectives
        WHERE plan_id = $1
        ORDER BY target_date ASC NULLS LAST, id`,
@@ -1010,9 +1025,12 @@ router.post(
            unit,
            target_date,
            feasibility_evidence,
-           relevance_rationale
+           relevance_rationale,
+           numerator_definition,
+           denominator_definition,
+           data_source
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *,
            to_char(target_date, 'YYYY-MM-DD')
              AS target_date`,
@@ -1024,7 +1042,10 @@ router.post(
           o.unit ?? null,
           o.target_date ?? null,
           o.feasibility_evidence ?? null,
-          o.relevance_rationale ?? null
+          o.relevance_rationale ?? null,
+          o.numerator_definition || null,
+          o.denominator_definition || null,
+          o.data_source || null
         ]
       );
 
@@ -1100,7 +1121,10 @@ router.put(
              unit = $4,
              target_date = $5,
              feasibility_evidence = $6,
-             relevance_rationale = $7
+             relevance_rationale = $7,
+             numerator_definition = CASE WHEN $10 THEN $11 ELSE numerator_definition END,
+             denominator_definition = CASE WHEN $12 THEN $13 ELSE denominator_definition END,
+             data_source = CASE WHEN $14 THEN $15 ELSE data_source END
          WHERE id = $8
            AND plan_id = $9
          RETURNING *,
@@ -1115,7 +1139,10 @@ router.put(
           o.feasibility_evidence ?? null,
           o.relevance_rationale ?? null,
           req.params.id,
-          plan.id
+          plan.id,
+          o.numerator_definition !== undefined, o.numerator_definition || null,
+          o.denominator_definition !== undefined, o.denominator_definition || null,
+          o.data_source !== undefined, o.data_source || null
         ]
       );
 
@@ -1216,6 +1243,7 @@ router.get(
          a.created_at,
          a.expected_output,
          a.frequency,
+         a.suggested_owner,
          coalesce(
            (SELECT array_agg(arc.root_cause_id ORDER BY rc.position, rc.created_at)
             FROM action_root_causes arc

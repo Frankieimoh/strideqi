@@ -8,6 +8,10 @@ const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 function focalFacilityIds(roles) {
   return new Set(roles
@@ -71,7 +75,9 @@ function TemplatePreview({ template }) {
         ))}
       </ol>
       <p className="mt-3 text-xs text-[#4a6660]">
-        Everything is copied as a draft you can change. You add the baselines, targets, dates and owners from your own records.
+        {template.content?.duration_weeks
+          ? `Everything is copied as a draft you can change. Suggested targets and due dates over ${template.content.duration_weeks} weeks come ready; you add the baselines from your own records and pick the real person for each activity.`
+          : 'Everything is copied as a draft you can change. You add the baselines, targets, dates and owners from your own records.'}
       </p>
     </details>
   );
@@ -84,13 +90,15 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
   const [templates, setTemplates] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [choice, setChoice] = useState(null); // template version id, or 'custom'
-  const [form, setForm] = useState({ facility_id: '', title: '', description: '', gap_source: '', gap_source_note: '' });
+  const [form, setForm] = useState({ facility_id: '', title: '', description: '', gap_source: '', gap_source_note: '', start_date: todayIso() });
   const [titleTouched, setTitleTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Started from a recommendation that asks for a CQI project (?recommendation=<id>).
   const [params] = useSearchParams();
   const recommendationId = params.get('recommendation');
+  // Opened from a template on the CQI Templates page (?template=<template id>).
+  const templateParam = params.get('template');
   const [recommendation, setRecommendation] = useState(null);
   const [recommendationError, setRecommendationError] = useState('');
 
@@ -130,10 +138,15 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
         setTemplates(templateData || []);
         if (own.length === 1) setForm((prev) => ({ ...prev, facility_id: prev.facility_id || own[0].id }));
         if (!(templateData || []).length) setChoice('custom');
+        const asked = templateParam && (templateData || []).find((t) => String(t.id) === templateParam || String(t.version_id) === templateParam);
+        if (asked) {
+          setChoice(asked.version_id);
+          setForm((prev) => ({ ...prev, title: prev.title || asked.content?.suggested_title || '' }));
+        }
       })
       .catch((err) => { if (active) setLoadError(err.message); });
     return () => { active = false; };
-  }, [api, mine]);
+  }, [api, mine, templateParam]);
 
   const template = templates?.find((t) => t.version_id === choice) || null;
 
@@ -153,6 +166,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
         body: JSON.stringify({
           facility_id: form.facility_id,
           template_version_id: template ? template.version_id : null,
+          start_date: template?.content?.duration_weeks ? form.start_date || null : null,
           title: form.title.trim(),
           description: form.description.trim() || null,
           gap_source: form.gap_source || null,
@@ -274,6 +288,15 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
               placeholder="e.g. Improve ART appointment keeping"
             />
           </label>
+          {template?.content?.duration_weeks ? (
+            <label className={label}>
+              Plan start date
+              <input type="date" required value={form.start_date} onChange={(e) => setForm((p) => ({ ...p, start_date: e.target.value }))} className={`${field} max-w-[220px]`} />
+              <span className="mt-1 block text-xs font-normal text-[#4a6660]">
+                This template runs for {template.content.duration_weeks} weeks. Due dates and target dates are worked out from this date; you can change any of them later.
+              </span>
+            </label>
+          ) : null}
           <label className={label}>
             Problem statement
             <span className="block text-xs font-normal text-[#4a6660]">

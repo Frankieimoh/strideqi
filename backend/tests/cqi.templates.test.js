@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { templateContentSchema, publishProblems, planRowsFromTemplate, templateCounts } from '../src/modules/cqi/templates.js';
+import { templateContentSchema, publishProblems, planRowsFromTemplate, templateCounts, endOfWeek } from '../src/modules/cqi/templates.js';
 
 const content = {
   summary: 'For facilities where too few adults on ART are virally suppressed.',
@@ -48,7 +48,10 @@ test('a complete template can be published; gaps are named', () => {
 test('plan rows copy wording and links but no facility facts', () => {
   const rows = planRowsFromTemplate(content);
   assert.equal(rows.objectives.length, 2);
-  assert.deepEqual(Object.keys(rows.objectives[0]).sort(), ['key', 'relevance_rationale', 'statement', 'unit']);
+  assert.deepEqual(Object.keys(rows.objectives[0]).sort(), [
+    'data_source', 'denominator_definition', 'key', 'numerator_definition', 'relevance_rationale', 'statement', 'target', 'target_date', 'unit'
+  ]);
+  assert.equal('baseline' in rows.objectives[0], false, 'the baseline is always the facility\u2019s own');
   assert.equal(rows.objectives[1].relevance_rationale, null);
   assert.deepEqual(rows.activities.map((a) => a.objective_key), ['o1', 'o2', null]);
   assert.equal(rows.activities[1].description, 'Use the sample log.');
@@ -78,4 +81,43 @@ test('template causes: activities must point to causes that exist, and copy to p
 
   const badCategory = { ...withCauses, causes: [{ key: 'c1', category: 'weather', statement: 'Rain' }] };
   assert.equal(templateContentSchema.safeParse(badCategory).success, false);
+});
+
+test('ready-made template: target, due dates and owner hints come from the start date and weeks', () => {
+  const ready = {
+    ...content,
+    duration_weeks: 6,
+    objectives: [
+      { ...content.objectives[0], numerator: 'Clients suppressed', denominator: 'Clients with a result', data_source: 'EMR', measure_frequency: 'monthly', target: 95 },
+      content.objectives[1]
+    ],
+    activities: [
+      { title: 'Line list', objective_key: 'o1', week_from: 1, week_to: 1, suggested_owner: 'Data officer' },
+      { title: 'Follow up', objective_key: 'o2', week_from: 2, week_to: 6 },
+      { title: 'No weeks given' }
+    ],
+    pdsa_ideas: [{ title: 'Warm handover', plan: 'Try it', study: 'Count', act: 'Keep' }],
+    safeguards: 'Testing stays voluntary.'
+  };
+  const rows = planRowsFromTemplate(ready, { startDate: '2026-12-14' });
+  assert.equal(rows.objectives[0].target, 95);
+  assert.equal(rows.objectives[0].target_date, '2027-01-24', 'end of week 6');
+  assert.equal(rows.objectives[0].numerator_definition, 'Clients suppressed');
+  assert.equal(rows.objectives[1].target, null);
+  assert.equal(rows.objectives[1].target_date, null, 'no target, no target date');
+  assert.deepEqual(rows.activities.map((a) => a.due_date), ['2026-12-20', '2027-01-24', null]);
+  assert.equal(rows.activities[0].suggested_owner, 'Data officer');
+
+  // Without a start date nothing is dated.
+  const undated = planRowsFromTemplate(ready);
+  assert.equal(undated.activities[0].due_date, null);
+  assert.equal(undated.objectives[0].target_date, null);
+
+  assert.equal(endOfWeek('2026-12-14', 1), '2026-12-20');
+
+  const late = templateContentSchema.safeParse({ ...ready, activities: [{ title: 'Too late', week_from: 5, week_to: 8 }] });
+  assert.equal(late.success, false);
+  assert.match(JSON.stringify(late.error.issues), /ends after the plan/);
+  const backwards = templateContentSchema.safeParse({ ...ready, activities: [{ title: 'Backwards', week_from: 3, week_to: 2 }] });
+  assert.equal(backwards.success, false);
 });

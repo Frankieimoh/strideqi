@@ -761,7 +761,7 @@ export default function App() {
             <Route
               path="/templates"
               element={
-                <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} />
+                <Templates token={session.accessToken} onSessionExpired={handleLogout} isSuperAdmin={isSuperAdmin} roles={roles} />
               }
             />
 

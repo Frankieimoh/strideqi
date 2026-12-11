@@ -161,6 +161,9 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
             {!assigneesError && !assignees.length && (
               <span className="mt-1 block text-xs font-normal text-[#4a6660]">No one is assigned to this facility yet.</span>
             )}
+            {item?.suggested_owner && (
+              <span className="mt-1 block text-xs font-normal text-[#8a4b08]">The template suggests: {item.suggested_owner}</span>
+            )}
           </label>
           <label className={label}>
             How often
@@ -241,7 +244,7 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {item.assigned_to
               ? <span className="text-[#2e4a44]"><span className="text-[#4a6660]">Responsible</span> {item.assigned_to_name || 'Assigned'}</span>
-              : !example && <span className="font-semibold text-[#8a4b08]">No responsible person yet</span>}
+              : !example && <span className="font-semibold text-[#8a4b08]">No responsible person yet{item.suggested_owner ? ` (suggested: ${item.suggested_owner})` : ''}</span>}
             {item.due_date
               ? <span className="text-[#2e4a44]"><span className="text-[#4a6660]">Due</span> {formatDate(item.due_date)}</span>
               : <span className="font-semibold text-[#8a4b08]">No due date yet</span>}
