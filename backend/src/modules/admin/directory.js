@@ -420,6 +420,7 @@ router.post('/users/:id/reset-password', (req, res, next) => inTransaction(req, 
 const addUserBody = z.object({
   fullName: z.string().trim().min(2, 'Enter the full name').max(180),
   email: z.string().trim().email('Enter a valid email address').max(254),
+  phone: z.string().trim().max(40).regex(/^[0-9+()\-\s]*$/, 'Use digits, spaces, + ( ) and - only in the phone number').nullish(),
   roleCode: z.string().max(60).refine(isAssignableRole, 'Choose a role'),
   scopeType: z.enum(['national', 'state', 'lga', 'facility']),
   stateId: uuid.nullish(),
@@ -478,9 +479,9 @@ router.post('/users', async (req, res, next) => {
       : (await client.query('SELECT full_name FROM users WHERE id = $1', [req.user.id])).rows[0]?.full_name || 'your State CQI Coordinator';
     const temporary = temporaryPassword();
     const user = (await client.query(
-      `INSERT INTO users (full_name, email, password_hash, is_active, account_status)
-       VALUES ($1, $2, 'not-set', true, 'approved') RETURNING id`,
-      [d.fullName, d.email]
+      `INSERT INTO users (full_name, email, phone, password_hash, is_active, account_status)
+       VALUES ($1, $2, $3, 'not-set', true, 'approved') RETURNING id`,
+      [d.fullName, d.email, d.phone || null]
     )).rows[0];
     await setPassword(client, user.id, temporary, { mustChange: true });
 

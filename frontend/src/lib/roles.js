@@ -38,6 +38,19 @@ export const scopeTypeOf = (a) => a.scopeType ?? a.scope_type;
 
 export const SCOPE_WORD = { national: 'National', state: 'State', lga: 'LGA', facility: 'Facility' };
 
+// One line on what each role does, shown when adding a user. A description
+// the Super Administrator writes on System setup › Roles takes its place.
+export const ROLE_DESCRIPTIONS = {
+  national_admin: 'Oversees CQI work in every state.',
+  state_admin: 'Runs StrideQI for one state.',
+  state_coordinator: 'Leads CQI work in one state.',
+  gon_administrator: 'Gives the government approval for plans in one state.',
+  me_officer: 'Checks baselines and results against the registers.',
+  lga_supervisor: 'Supports facilities and reviews their CQI plans.',
+  facility_focal: "Writes and runs the facility's CQI plans.",
+  facility_team_member: "Works on the facility's CQI plans and activities."
+};
+
 // What roles may do beyond seeing plans. The Super Administrator shapes these
 // on System setup › Roles; until the server has answered, the built-in rules.
 export const ROLE_RULES = {
@@ -58,6 +71,7 @@ export function applyRoleCatalog(roles) {
   for (const role of roles || []) {
     if (!role.is_active && !role.is_builtin) continue;
     ROLE_LABELS[role.code] = role.name;
+    if (role.description) ROLE_DESCRIPTIONS[role.code] = role.description;
     if (role.fixed || role.code === 'super_admin') continue;
     if (Array.isArray(role.levels)) ROLE_SCOPES[role.code] = role.levels;
     ROLE_RULES[role.code] = {

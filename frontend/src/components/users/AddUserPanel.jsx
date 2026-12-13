@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
-import { RoleEditor } from './UserPanel.jsx';
+import GeoPicker from './GeoPicker.jsx';
+import { ROLE_LABELS, ROLE_DESCRIPTIONS, SCOPE_WORD, assignableRoles, scopesFor } from '../../lib/roles.js';
 import { CloseButton } from '../layout/PopUp.jsx';
 
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
@@ -17,16 +18,42 @@ function placeIds({ scopeType, place }) {
   };
 }
 
-const emptyRole = { roleCode: '', scopeType: '', place: { stateId: '', lgaId: '', facilityId: '' } };
+const emptyPlace = { stateId: '', lgaId: '', facilityId: '' };
+
+// Words for the level choice and for the hint under the place boxes.
+const LEVEL_CHOICE = { national: 'All states (national)', state: 'One state', lga: 'One LGA', facility: 'One facility' };
+const PLACE_HINT = {
+  national: 'They will work across every state. No place to choose.',
+  state: 'They will work across the whole state.',
+  lga: 'They will work with every facility in this LGA.',
+  facility: 'They will work at this facility only.'
+};
+
+function Part({ number, title, off = false, children }) {
+  return (
+    <fieldset className={`space-y-3 rounded-xl border border-[#d6e2df] p-4 ${off ? 'bg-[#f7faf9]' : ''}`}>
+      <legend className={`flex items-center gap-2 px-1 text-sm font-semibold ${off ? 'text-[#7a918c]' : 'text-[#17322d]'}`}>
+        <span aria-hidden="true" className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs text-white ${off ? 'bg-[#c3d3cf]' : 'bg-[#087f73]'}`}>{number}</span>
+        {title}
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
 
 // The Super Administrator, or a State CQI Coordinator for their own state,
 // adds a user directly (mockup 5, agreed 8 December 2026; coordinators from
 // 11 December). The account is active at once with one role; StrideQI shows a
 // temporary password once, and the person must replace it at first sign-in.
+// Since 13 December 2026 (mockup board 12) the form has three numbered parts:
+// who they are (with an optional phone), their role, and where they work.
+// A State CQI Coordinator with one state has that state filled in and locked.
 export default function AddUserPanel({ api, isSuper, allowedStates, onClose, onDone }) {
+  const lockedState = !isSuper && allowedStates?.length === 1 ? allowedStates[0] : '';
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState(emptyRole);
+  const [phone, setPhone] = useState('');
+  const [role, setRole] = useState({ roleCode: '', scopeType: '', place: { ...emptyPlace, stateId: lockedState } });
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -49,6 +76,7 @@ export default function AddUserPanel({ api, isSuper, allowedStates, onClose, onD
         body: JSON.stringify({
           fullName: fullName.trim(),
           email: email.trim(),
+          phone: phone.trim() || null,
           roleCode: role.roleCode,
           scopeType: role.scopeType,
           ...placeIds(role),
@@ -71,6 +99,13 @@ export default function AddUserPanel({ api, isSuper, allowedStates, onClose, onD
       setCopied(false);
     }
   }
+
+  const roles = assignableRoles(isSuper);
+  const scopes = scopesFor(role.roleCode, isSuper);
+  // A new role starts at its first level; the state stays chosen.
+  const chooseRole = (roleCode) => setRole({
+    roleCode, scopeType: scopesFor(roleCode, isSuper)[0] || '', place: { ...emptyPlace, stateId: role.place.stateId || lockedState }
+  });
 
   if (created) {
     return (
@@ -99,21 +134,78 @@ export default function AddUserPanel({ api, isSuper, allowedStates, onClose, onD
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="add-user-title" className="text-lg font-semibold text-[#17322d]">Add user</h2>
-            <p className="text-sm text-[#4d6660]">{isSuper ? 'The account is active at once, with no approval step.' : 'For your state. The account is active at once, with no approval step.'}</p>
+            <p className="text-sm text-[#4d6660]">Fill in the three parts in order. The account is active at once, with no approval step.</p>
           </div>
           <CloseButton onClick={onClose} />
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={label}>
-            Full name
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={180} className={field} autoComplete="off" required />
+        <Part number={1} title="Who they are">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={label}>
+              Full name
+              <input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={180} className={field} autoComplete="off" required />
+            </label>
+            <label className={label}>
+              Email address (they sign in with this)
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} className={field} autoComplete="off" required />
+            </label>
+            <label className={label}>
+              Phone number (optional)
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} className={field} autoComplete="off" />
+            </label>
+          </div>
+        </Part>
+
+        <Part number={2} title="Their role">
+          <label className={`${label} sm:w-1/2`}>
+            Role
+            <select id="add-user-role" value={role.roleCode} onChange={(e) => chooseRole(e.target.value)} className={field}>
+              <option value="">Select role</option>
+              {roles.map((code) => <option key={code} value={code}>{ROLE_LABELS[code]}</option>)}
+            </select>
           </label>
-          <label className={label}>
-            Email address (they sign in with this)
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} className={field} autoComplete="off" required />
-          </label>
-        </div>
-        <RoleEditor api={api} isSuper={isSuper} allowedStates={allowedStates} value={role} onChange={setRole} idPrefix="add-user" />
+          <p className="text-xs text-[#4a6660]">
+            {isSuper
+              ? 'Any role, at any level. You are the only one who appoints National Administrators, State Administrators, State CQI Coordinators and GON Administrators.'
+              : `You can add these roles in your state: ${roles.map((code) => ROLE_LABELS[code]).join(', ')}.`}
+          </p>
+          {role.roleCode && (
+            <p className="rounded-lg bg-[#eaf5f2] p-3 text-sm text-[#2e4a44]">
+              <strong>{ROLE_LABELS[role.roleCode]}:</strong>{' '}
+              {ROLE_DESCRIPTIONS[role.roleCode] || 'A role set up on System setup › Roles.'}{' '}
+              Works at {scopes.map((s) => (s === 'national' ? 'national' : `${SCOPE_WORD[s]}`)).join(' or ')} level.
+            </p>
+          )}
+        </Part>
+
+        <Part number={3} title="Where they work" off={!role.roleCode}>
+          {!role.roleCode ? (
+            <p className="text-sm text-[#4a6660]">Pick a role first. Then choose the state, LGA or facility it covers.</p>
+          ) : (
+            <>
+              {scopes.length > 1 && (
+                <div role="radiogroup" aria-label={`This ${ROLE_LABELS[role.roleCode]} works for`}>
+                  <p className="text-sm font-semibold text-[#2e4a44]">This {ROLE_LABELS[role.roleCode]} works for</p>
+                  <div className="mt-1 flex flex-wrap gap-4">
+                    {scopes.map((s) => (
+                      <label key={s} className="flex items-center gap-2 text-sm text-[#17322d]">
+                        <input type="radio" name="add-user-level" value={s} checked={role.scopeType === s}
+                          onChange={() => setRole({ ...role, scopeType: s, place: { ...emptyPlace, stateId: role.place.stateId } })} />
+                        {LEVEL_CHOICE[s]}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {role.scopeType && role.scopeType !== 'national' && (
+                <GeoPicker api={api} depth={role.scopeType} value={role.place} allowedStates={allowedStates} idPrefix="add-user"
+                  lockState={Boolean(lockedState)} labels={lockedState ? { state: 'State (your state)' } : {}}
+                  onChange={(place) => setRole({ ...role, place })} />
+              )}
+              {role.scopeType && <p className="text-xs text-[#4a6660]">{PLACE_HINT[role.scopeType]}</p>}
+            </>
+          )}
+        </Part>
+
         <label className={label}>
           Note for the record (optional)
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} className={field} placeholder="For example: new Focal Person after a staff change" />

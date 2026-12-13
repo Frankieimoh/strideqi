@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 // State -> LGA -> facility picker using the public geography lists.
 // depth: 'state' | 'lga' | 'facility' decides how many selects appear.
 // value: { stateId, lgaId, facilityId }; onChange receives the next value.
+// lockState keeps the chosen state fixed (a State CQI Coordinator's own state).
 const field = 'mt-1 w-full rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15 disabled:bg-[#f3f7f6]';
 const label = 'block text-sm font-semibold text-[#2e4a44]';
 
@@ -17,7 +18,7 @@ function useList(api, path) {
   return state.path === path ? state.items : [];
 }
 
-export default function GeoPicker({ api, depth, value, onChange, allowedStates, idPrefix = 'geo', labels = {} }) {
+export default function GeoPicker({ api, depth, value, onChange, allowedStates, idPrefix = 'geo', labels = {}, lockState = false }) {
   const allStates = useList(api, '/auth/registration/states');
   const states = allowedStates ? allStates.filter((s) => allowedStates.includes(s.id)) : allStates;
   const lgas = useList(api, depth !== 'state' && value.stateId ? `/auth/registration/lgas?state_id=${value.stateId}` : null);
@@ -27,7 +28,7 @@ export default function GeoPicker({ api, depth, value, onChange, allowedStates, 
     <div className="grid gap-3 sm:grid-cols-3">
       <label className={label}>
         {labels.state || 'State'}
-        <select id={`${idPrefix}-state`} value={value.stateId || ''} onChange={(e) => onChange({ stateId: e.target.value, lgaId: '', facilityId: '' })} className={field}>
+        <select id={`${idPrefix}-state`} value={value.stateId || ''} disabled={lockState} onChange={(e) => onChange({ stateId: e.target.value, lgaId: '', facilityId: '' })} className={field}>
           <option value="">Select state</option>
           {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
