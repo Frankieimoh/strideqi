@@ -98,13 +98,19 @@ export function towardsTarget(baseline, latest, target) {
   return Math.round(((l - b) / (t - b)) * 100);
 }
 
-// SQL: the user ($1) is an M&E Officer whose org unit covers the facility
-// (alias f): the officer's unit is the facility or sits above it.
+// SQL: the role (alias) verifies results: the M&E Officer always, and any
+// role given "Verifies results" on System setup › Roles (migration 033).
+// Held at facility level it never does, so a facility does not check itself.
+export const verifierSql = (role, assignment) =>
+  `(${role}.code = 'me_officer' OR ${role}.can_verify_results) AND ${assignment}.scope_type <> 'facility'`;
+
+// SQL: the user ($1) verifies results and their org unit covers the facility
+// (alias f): the unit is the facility or sits above it.
 export const ME_COVERS_SQL = `
   EXISTS (
     SELECT 1 FROM user_role_assignments ma JOIN roles mr ON mr.id = ma.role_id
     JOIN org_units mfu ON mfu.id = f.org_unit_id
-    WHERE ma.user_id = $1 AND mr.code = 'me_officer'
+    WHERE ma.user_id = $1 AND ${verifierSql('mr', 'ma')}
       AND ${coversSql('mfu', 'ma.org_unit_id')}
   )`;
 
@@ -118,7 +124,7 @@ export const ME_TO_TELL_SQL = `
     FROM facilities f
     JOIN org_units fu ON fu.id = f.org_unit_id
     JOIN user_role_assignments a ON ${coversSql('fu', 'a.org_unit_id')}
-    JOIN roles r ON r.id = a.role_id AND r.code = 'me_officer'
+    JOIN roles r ON r.id = a.role_id AND ${verifierSql('r', 'a')}
     JOIN org_units ou ON ou.id = a.org_unit_id
     JOIN users u ON u.id = a.user_id AND u.is_active = true
     WHERE f.id = $1

@@ -48,8 +48,19 @@ export function roleCanRecommend(role, target) {
   return unitCovers(role.org_unit_id, target.unit);
 }
 
-/** Does this role assignment answer this recommendation? Same unit, right role. */
+// When nobody holds the answering role at an LGA, the recommendation goes one
+// level up, to the State CQI Coordinator of that state (agreed 13 December
+// 2026, board 14). It moves back as soon as someone is given the LGA role.
+export const UP_A_LEVEL = { lga: 'state_coordinator' };
+
+/**
+ * Does this role assignment answer this recommendation? Same unit, right role;
+ * or, when rec.answered_up, the role one level up at the parent unit.
+ */
 export function roleResponds(role, rec) {
+  if (rec.answered_up) {
+    return role.code === UP_A_LEVEL[rec.target_type] && String(role.org_unit_id) === String(rec.parent_unit_id);
+  }
   return role.code === RESPONDER_ROLE[rec.target_type] && String(role.org_unit_id) === String(rec.org_unit_id);
 }
 
@@ -125,20 +136,46 @@ export const VISIBLE_LEGACY_SQL = `(
   )
 )`;
 
+// SQL: the recommendation (alias r) goes one level up: it is about an LGA
+// and no active, approved person holds the LGA's answering role there.
+export const ANSWERED_UP_SQL = `(
+  r.target_type IN (${Object.keys(UP_A_LEVEL).map((t) => `'${t}'`).join(', ')})
+  AND NOT EXISTS (
+    SELECT 1 FROM user_role_assignments ha JOIN roles hr ON hr.id = ha.role_id
+    JOIN users hu ON hu.id = ha.user_id AND hu.is_active AND hu.account_status = 'approved'
+    WHERE ha.org_unit_id = r.org_unit_id
+      AND hr.code = CASE r.target_type
+        ${Object.entries(RESPONDER_ROLE).map(([t, code]) => `WHEN '${t}' THEN '${code}'`).join(' ')}
+      END
+  )
+)`;
+
 // SQL: the user ($1) answers the recommendation (alias r): the role that
-// answers its kind of target, assigned to the same org unit.
-export const RESPONDS_SQL = `
-  EXISTS (
+// answers its kind of target, assigned to the same org unit; or, when it goes
+// up a level, the role above at the parent unit.
+export const RESPONDS_SQL = `(
+  (NOT ${ANSWERED_UP_SQL} AND EXISTS (
     SELECT 1 FROM user_role_assignments ra JOIN roles rr ON rr.id = ra.role_id
     WHERE ra.user_id = $1 AND ra.org_unit_id = r.org_unit_id
       AND rr.code = CASE r.target_type
         ${Object.entries(RESPONDER_ROLE).map(([t, code]) => `WHEN '${t}' THEN '${code}'`).join(' ')}
       END
-  )`;
+  ))
+  OR (${ANSWERED_UP_SQL} AND EXISTS (
+    SELECT 1 FROM user_role_assignments ra JOIN roles rr ON rr.id = ra.role_id
+    JOIN org_units rou ON rou.id = r.org_unit_id
+    WHERE ra.user_id = $1 AND ra.org_unit_id = rou.parent_id
+      AND rr.code = CASE r.target_type
+        ${Object.entries(UP_A_LEVEL).map(([t, code]) => `WHEN '${t}' THEN '${code}'`).join(' ')}
+      END
+  ))
+)`;
 
 // SQL: the user ($1) may see the recommendation (alias r): its author, the
-// people who answer it, and plan viewers whose org unit covers what it is
-// about. GON Administrators are not plan viewers and do not see them.
+// people who answer it, and everyone who sees plans in an area that covers
+// what it is about: the fixed-job roles, and any role whose plan access is
+// "area" on System setup › Roles (13 December 2026, board 14). Roles that see
+// plans only at their review step (GON) do not see recommendations.
 export const VISIBLE_SQL = `(
   r.author_id = $1
   OR ${RESPONDS_SQL}
@@ -146,8 +183,7 @@ export const VISIBLE_SQL = `(
     SELECT 1 FROM user_role_assignments va JOIN roles vr ON vr.id = va.role_id
     JOIN org_units ru ON ru.id = r.org_unit_id
     WHERE va.user_id = $1
-      AND vr.code IN ('super_admin', 'national_admin', 'state_admin', 'state_coordinator',
-                      'lga_supervisor', 'facility_focal', 'facility_team_member', 'me_officer')
+      AND (vr.code IN ('super_admin', 'facility_focal', 'facility_team_member', 'me_officer') OR vr.plan_access = 'area')
       AND ${coversSql('ru', 'va.org_unit_id')}
   )
 )`;

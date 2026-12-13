@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncRoute } from '../shared/scope.js';
-import { ME_COVERS_SQL, VERIFY_LIST_SQL, lastFullMonth, monthRange, towardsTarget } from '../cqi/resultsRules.js';
+import { coversSql } from '../shared/permissions.js';
+import { ME_COVERS_SQL, VERIFY_LIST_SQL, lastFullMonth, monthRange, towardsTarget, verifierSql } from '../cqi/resultsRules.js';
 
 // The M&E Officer's work lists (requirements section 13): results waiting for
 // verification, reporting completeness, and results against target for the
@@ -19,9 +20,10 @@ const queueQuery = z.object({
   kind: z.enum(['baseline', 'monthly', 'endline']).optional(),
   state_id: uuid.optional(),
   lga_id: uuid.optional(),
+  area: uuid.optional(),
   limit: z.coerce.number().int().min(1).max(500).optional().default(200)
 });
-const areaQuery = z.object({ state_id: uuid.optional(), lga_id: uuid.optional() });
+const areaQuery = z.object({ state_id: uuid.optional(), lga_id: uuid.optional(), area: uuid.optional() });
 
 const PLAN_JOINS = `
   JOIN cqi_plans p ON p.id = o.plan_id AND NOT p.is_example
@@ -38,20 +40,25 @@ function areaFilter(params, query) {
   const parts = [];
   if (query.state_id) { params.push(query.state_id); parts.push(`l.state_id = $${params.length}`); }
   if (query.lga_id) { params.push(query.lga_id); parts.push(`l.id = $${params.length}`); }
+  // area: an org unit (state, LGA, facility or any level below); covers what is under it.
+  if (query.area) {
+    params.push(query.area);
+    parts.push(`EXISTS (SELECT 1 FROM org_units au WHERE au.id = f.org_unit_id AND ${coversSql('au', `$${params.length}::uuid`)})`);
+  }
   return parts.length ? ` AND ${parts.join(' AND ')}` : '';
 }
 
 async function canUse(userId) {
   const r = await pool.query(
     `SELECT EXISTS (SELECT 1 FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
-       WHERE a.user_id = $1 AND (r.code = 'me_officer' OR (r.code = 'super_admin' AND a.scope_type = 'national'))) AS ok`,
+       WHERE a.user_id = $1 AND ((${verifierSql('r', 'a')}) OR (r.code = 'super_admin' AND a.scope_type = 'national'))) AS ok`,
     [userId]
   );
   return r.rows[0].ok;
 }
 
 const guard = (handler) => asyncRoute(async (req, res) => {
-  if (!await canUse(req.user.id)) return res.status(403).json({ error: 'Verification is for M&E Officers.' });
+  if (!await canUse(req.user.id)) return res.status(403).json({ error: 'Verification is for people who verify results (M&E Officers and roles given that on the Roles screen).' });
   return handler(req, res);
 });
 

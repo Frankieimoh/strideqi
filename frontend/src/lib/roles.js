@@ -63,6 +63,10 @@ export const setsChain = (roleCode) => Boolean(ROLE_RULES[roleCode]?.can_set_cha
 /** Holders of this role (at state level) give roles to people in their state. */
 export const givesRoles = (roleCode) => Boolean(ROLE_RULES[roleCode]?.can_assign_roles);
 
+/** Holders of this role verify results (never at facility level). The M&E Officer always does. */
+export const verifiesResults = (roleCode, scopeType) =>
+  scopeType !== 'facility' && (roleCode === 'me_officer' || Boolean(ROLE_RULES[roleCode]?.can_verify_results));
+
 // Role names, levels and rules from the server. The Super Administrator can
 // rename roles, add new ones and change what most roles do (System setup ›
 // Roles), so after sign-in the screens take them from there. Roles with a
@@ -77,7 +81,8 @@ export function applyRoleCatalog(roles) {
     ROLE_RULES[role.code] = {
       can_assign_roles: Boolean(role.can_assign_roles),
       can_edit_facilities: Boolean(role.can_edit_facilities),
-      can_set_chain: Boolean(role.can_set_chain)
+      can_set_chain: Boolean(role.can_set_chain),
+      can_verify_results: Boolean(role.can_verify_results)
     };
   }
 }

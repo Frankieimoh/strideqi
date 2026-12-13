@@ -4,10 +4,13 @@ import { pool } from '../../config/db.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncRoute, canViewPlan, rolesFor } from '../shared/scope.js';
 import { notify } from '../shared/admin.js';
+import { coversSql } from '../shared/permissions.js';
 import {
   AUTHOR_ROLES,
   RESPONDER_ROLE,
   RESPONDS_SQL,
+  ANSWERED_UP_SQL,
+  UP_A_LEVEL,
   TARGET_TYPES,
   VISIBLE_SQL,
   permissionsFor,
@@ -48,6 +51,8 @@ const SELECT = `
          s.name AS state_name, l.name AS lga_name, f.name AS facility_name,
          p.reference_no AS plan_reference, p.title AS plan_title,
          u.full_name AS author_name,
+         ${ANSWERED_UP_SQL} AS answered_up,
+         (SELECT ou.parent_id FROM org_units ou WHERE ou.id = r.org_unit_id) AS parent_unit_id,
          (SELECT json_agg(json_build_object('id', sp.id, 'reference_no', sp.reference_no, 'title', sp.title,
                    'approval_status', sp.approval_status) ORDER BY sp.created_at)
             FROM cqi_plans sp WHERE sp.recommendation_id = r.id) AS started_plans,
@@ -73,15 +78,18 @@ function present(row, userId, roles) {
   return { ...row, target_label: targetLabel(row), ...permissionsFor(userId, roles, row) };
 }
 
+const holdersSql = `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles ro ON ro.id = a.role_id
+     JOIN users u ON u.id = a.user_id
+     WHERE ro.code = $1 AND a.org_unit_id = $2 AND u.is_active AND u.account_status = 'approved'`;
+
 async function responders(client, rec) {
   // The role that answers this kind of target, assigned to the same org unit.
-  const r = await client.query(
-    `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles ro ON ro.id = a.role_id
-     JOIN users u ON u.id = a.user_id
-     WHERE ro.code = $1 AND a.org_unit_id = $2 AND u.is_active AND u.account_status = 'approved'`,
-    [RESPONDER_ROLE[rec.target_type], rec.org_unit_id]
-  );
-  return r.rows.map((row) => row.user_id);
+  const here = (await client.query(holdersSql, [RESPONDER_ROLE[rec.target_type], rec.org_unit_id])).rows;
+  if (here.length || !UP_A_LEVEL[rec.target_type]) return here.map((row) => row.user_id);
+  // Nobody there: one level up (an LGA's goes to its State CQI Coordinator).
+  const parent = (await client.query('SELECT parent_id FROM org_units WHERE id = $1', [rec.org_unit_id])).rows[0]?.parent_id;
+  if (!parent) return [];
+  return (await client.query(holdersSql, [UP_A_LEVEL[rec.target_type], parent])).rows.map((row) => row.user_id);
 }
 
 async function recordEvent(client, recId, actorId, action, comments = null, planId = null) {
@@ -152,7 +160,7 @@ router.get('/targets/plans', asyncRoute(async (req, res) => {
 
 // ?view=for_me (to answer) | mine (made by me) | all (everything I can see)
 // &status=open|acknowledged|addressed|withdrawn|active (open + acknowledged)
-// &facility_id= / &plan_id= narrow to one place or plan.
+// &facility_id= / &plan_id= narrow to one place or plan; &area= (org unit) to a place and all under it.
 router.get('/', asyncRoute(async (req, res) => {
   const view = ['for_me', 'mine', 'all'].includes(req.query.view) ? req.query.view : 'all';
   const status = ['open', 'acknowledged', 'addressed', 'withdrawn', 'active'].includes(req.query.status) ? req.query.status : null;
@@ -168,6 +176,11 @@ router.get('/', asyncRoute(async (req, res) => {
   else if (status) add('r.status = ?', status);
   if (facilityId) add('r.facility_id = ?', facilityId);
   if (planId) add('r.plan_id = ?', planId);
+  // area: an org unit; the recommendations about it or anywhere under it.
+  if (uuid.safeParse(req.query.area).success) {
+    params.push(req.query.area);
+    where.push(`EXISTS (SELECT 1 FROM org_units au WHERE au.id = r.org_unit_id AND ${coversSql('au', `$${params.length}::uuid`)})`);
+  }
 
   const rows = (await pool.query(
     `${SELECT} WHERE ${where.join(' AND ')}

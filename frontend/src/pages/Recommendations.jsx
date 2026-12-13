@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Lightbulb, Plus } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { ROLE_LABELS as ROLE } from '../lib/roles.js';
+import AreaBox from '../components/layout/AreaBox.jsx';
 
 // Recommendations (requirements section 12). Supervisors, coordinators, M&E
 // officers and admins advise a state, LGA, facility or plan. The person
@@ -327,6 +328,11 @@ function Detail({ api, id, onClose, onChanged }) {
         <div className="min-w-0 flex-1">
           <p className="text-xs text-[#4a6660]">{rec.kind === 'start_project' ? 'Asks for a CQI project · ' : ''}For {rec.target_label}</p>
           <h3 className="mt-0.5 text-xl font-bold text-[#17322d]">{rec.title}</h3>
+          {rec.answered_up && (
+            <p className="mt-2 rounded-lg bg-[#f2f7fd] px-3 py-2 text-sm text-[#1d4f91]">
+              Answered by the {ROLE.state_coordinator}, because {rec.lga_name} has no {ROLE.lga_supervisor} yet.
+            </p>
+          )}
           <p className="mt-1 text-sm text-[#4d6660]">
             From {rec.author_name}, {ROLE[rec.author_role] || rec.author_role} · {day(rec.created_at)}
             {rec.due_date && <> · Reply by <span className={overdue(rec) ? 'font-semibold text-[#8f2b1c]' : ''}>{day(rec.due_date)}{overdue(rec) ? ' (overdue)' : ''}</span></>}
@@ -437,6 +443,11 @@ function Row({ rec, onOpen }) {
               For {rec.target_label}
             </p>
             <p className="mt-1 font-semibold text-[#17322d]">{rec.title}</p>
+            {rec.answered_up && (
+              <p className="mt-2 rounded-lg bg-[#f2f7fd] px-3 py-2 text-sm text-[#1d4f91]">
+                Answered by the {ROLE.state_coordinator}, because {rec.lga_name} has no {ROLE.lga_supervisor} yet.
+              </p>
+            )}
             <p className="mt-0.5 line-clamp-2 text-sm text-[#4d6660]">{rec.last_response ? `Latest reply: ${rec.last_response}` : rec.body}</p>
           </div>
           <StatusBadge status={rec.status} />
@@ -451,12 +462,14 @@ function Row({ rec, onOpen }) {
   );
 }
 
-export default function Recommendations({ token, onSessionExpired }) {
+export default function Recommendations({ token, onSessionExpired, showArea = false }) {
   const api = useApi(token, onSessionExpired);
   const [params, setParams] = useSearchParams();
   const openId = params.get('open');
   const view = params.get('view') || '';
   const status = params.has('status') ? params.get('status') : 'active';
+  // One Area box (board 14): a place and everything under it.
+  const area = params.get('area') ? { id: params.get('area'), name: params.get('place') || 'Chosen place', level: params.get('level') || '' } : null;
 
   const [summary, setSummary] = useState(null);
   const [list, setList] = useState({ key: null, rows: [] });
@@ -475,17 +488,18 @@ export default function Recommendations({ token, onSessionExpired }) {
 
   // Until a tab is picked: authors who answer nothing start on what they made.
   const effectiveView = view || (summary && summary.can_recommend && !summary.active_for_me ? 'mine' : 'for_me');
-  const listKey = `${effectiveView}|${status}|${reload}`;
+  const areaId = area?.id || '';
+  const listKey = `${effectiveView}|${status}|${areaId}|${reload}`;
 
   useEffect(() => {
     if (!summary) return undefined;
     let active = true;
-    const query = new URLSearchParams({ view: effectiveView, ...(status ? { status } : {}) });
+    const query = new URLSearchParams({ view: effectiveView, ...(status ? { status } : {}), ...(areaId ? { area: areaId } : {}) });
     api(`/recommendations?${query}`)
       .then((rows) => { if (active) { setList({ key: listKey, rows }); setError(''); } })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [api, summary, effectiveView, status, listKey]);
+  }, [api, summary, effectiveView, status, listKey, areaId]);
 
   const update = (changes) => {
     const next = new URLSearchParams(params);
@@ -543,6 +557,12 @@ export default function Recommendations({ token, onSessionExpired }) {
 
       {!openId && !creating && (
         <>
+          {showArea && (
+            <div className="flex flex-wrap items-end gap-3">
+              <AreaBox api={api} value={area} id="recommendations-area"
+                onChange={(unit) => update({ area: unit?.id ?? null, place: unit?.name ?? null, level: unit?.level || null })} />
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div role="tablist" aria-label="Which recommendations" className="flex flex-wrap gap-1 rounded-xl bg-[#e9f1ef] p-1">
               {VIEWS.map(([id, text]) => (

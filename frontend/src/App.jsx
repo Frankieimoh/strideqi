@@ -42,7 +42,7 @@ import { PLAN_TABS } from './lib/planStatus.js';
 import Users from './pages/Users';
 import Account from './pages/Account';
 import { apiRequest, refreshAccessToken, sessionCall, setRefreshHandler } from './lib/api.js';
-import { ROLE_LABELS, applyRoleCatalog, givesRoles, setsChain } from './lib/roles.js';
+import { ROLE_LABELS, applyRoleCatalog, givesRoles, setsChain, verifiesResults } from './lib/roles.js';
 import { useIdleSignOut } from './lib/idle.js';
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -458,10 +458,11 @@ export default function App() {
 
   // Recommendations: everyone except GON Administrators, who do not see plans' working detail.
   const canOpenRecommendations = roles.some((assignment) => assignment.roleCode !== 'gon_administrator');
-  // Verification of results: M&E Officers, and the Super Administrator.
+  // Verification of results: roles that verify results (M&E Officer, and any
+  // role given "Verifies results" on the Roles screen), and the Super Administrator.
   // Reports: every role except Facility Team Members (requirements section 14).
   const canOpenReports = roles.some((assignment) => assignment.roleCode !== 'facility_team_member');
-  const canOpenVerification = roles.some((assignment) => assignment.roleCode === 'me_officer' || assignment.roleCode === 'super_admin');
+  const canOpenVerification = roles.some((assignment) => verifiesResults(assignment.roleCode, assignment.scopeType) || assignment.roleCode === 'super_admin');
 
   const primaryAssignment = roles[0];
 
@@ -791,7 +792,7 @@ export default function App() {
               path="/recommendations"
               element={
                 canOpenRecommendations ? (
-                  <Recommendations token={session.accessToken} onSessionExpired={handleLogout} />
+                  <Recommendations token={session.accessToken} onSessionExpired={handleLogout} showArea={roles.some((assignment) => assignment.scopeType !== 'facility')} />
                 ) : (
                   <Navigate to="/dashboard" replace />
                 )

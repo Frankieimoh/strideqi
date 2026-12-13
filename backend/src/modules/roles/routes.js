@@ -28,7 +28,7 @@ export const BUILTIN_RULES = {
   super_admin: 'Everything, in every state. Sets up the system, adds users and decides any review step nobody holds.',
   national_admin: null,
   state_admin: null,
-  state_coordinator: 'Also, always: reopens completed plans in their state, is told about new users and requests there, and receives recommendations sent to the state.',
+  state_coordinator: 'Also, always: reopens completed plans in their state, is told about new users and requests there, and receives recommendations sent to the state, and those sent to an LGA there that has no CQI Supervisor.',
   gon_administrator: 'Also, always: has the GON dashboard for their state.',
   me_officer: 'Sees plans in their area and verifies the results facilities record.',
   lga_supervisor: 'Also, always: receives recommendations sent to the LGA.',
@@ -39,7 +39,7 @@ export const BUILTIN_RULES = {
 router.get('/', async (_req, res, next) => {
   try {
     const rows = (await pool.query(
-      'SELECT code, name, is_builtin, levels, is_active, can_edit_facilities, can_assign_roles, can_set_chain FROM roles ORDER BY is_builtin DESC, name'
+      'SELECT code, name, is_builtin, levels, is_active, can_edit_facilities, can_assign_roles, can_set_chain, can_verify_results FROM roles ORDER BY is_builtin DESC, name'
     )).rows;
     res.json({
       roles: rows.map((r) => ({
@@ -51,7 +51,8 @@ router.get('/', async (_req, res, next) => {
         levels: FIXED_JOB_ROLES.has(r.code) ? ROLE_SCOPES[r.code] || [] : r.levels,
         can_edit_facilities: !FIXED_JOB_ROLES.has(r.code) && r.can_edit_facilities,
         can_assign_roles: !FIXED_JOB_ROLES.has(r.code) && r.can_assign_roles,
-        can_set_chain: !FIXED_JOB_ROLES.has(r.code) && r.can_set_chain
+        can_set_chain: !FIXED_JOB_ROLES.has(r.code) && r.can_set_chain,
+        can_verify_results: r.code === 'me_officer' || (!FIXED_JOB_ROLES.has(r.code) && r.can_verify_results)
       }))
     });
   } catch (err) { next(err); }
@@ -65,7 +66,7 @@ router.get('/manage', async (req, res, next) => {
     if (!who.all && who.states.size === 0) return res.status(403).json({ error: 'Insufficient permissions' });
     const rows = (await pool.query(
       `SELECT r.code, r.name, r.description, r.is_builtin, r.levels, r.plan_access, r.can_edit_facilities,
-              r.can_assign_roles, r.can_set_chain, r.is_active, r.updated_at, u.full_name AS updated_by_name,
+              r.can_assign_roles, r.can_set_chain, r.can_verify_results, r.is_active, r.updated_at, u.full_name AS updated_by_name,
               (SELECT count(DISTINCT a.user_id)::int FROM user_role_assignments a WHERE a.role_id = r.id) AS people
        FROM roles r LEFT JOIN users u ON u.id = r.updated_by
        ORDER BY r.is_builtin DESC, r.name`
@@ -103,7 +104,8 @@ const rulesShape = {
   plan_access: z.enum(PLAN_ACCESS),
   can_edit_facilities: z.boolean(),
   can_assign_roles: z.boolean(),
-  can_set_chain: z.boolean().optional().default(false)
+  can_set_chain: z.boolean().optional().default(false),
+  can_verify_results: z.boolean().optional().default(false)
 };
 const newBody = z.object({ name, description, ...rulesShape }).strict();
 const fixedBody = z.object({ name, description }).partial().strict();
@@ -119,11 +121,14 @@ export function codeFromName(text, taken) {
 }
 
 /** Problems with a role's rules, in plain words. */
-export function roleRuleProblems({ levels, can_edit_facilities, can_assign_roles, can_set_chain }) {
+export function roleRuleProblems({ levels, can_edit_facilities, can_assign_roles, can_set_chain, can_verify_results }) {
   const problems = [];
   if (levels && new Set(levels).size !== levels.length) problems.push('Choose each level once.');
   if ((can_edit_facilities || can_assign_roles || can_set_chain) && levels && !levels.includes('state')) {
     problems.push('Editing facilities, giving roles and setting the approval chain are done by state-level holders, so this role needs the State level.');
+  }
+  if (can_verify_results && levels && !levels.some((l) => l !== 'facility')) {
+    problems.push('Results are verified above the facility, so a role that verifies results needs the National, State or LGA level.');
   }
   return problems;
 }
@@ -148,14 +153,15 @@ router.post('/', requireSuperAdmin, async (req, res, next) => {
     const code = codeFromName(d.name, taken);
     await client.query(
       `INSERT INTO roles (code, name, description, is_builtin, levels, plan_access, can_edit_facilities, can_assign_roles,
-                          can_set_chain, can_view_plans, can_review, is_active, updated_by)
-       VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, false, true, $10)`,
+                          can_set_chain, can_verify_results, can_view_plans, can_review, is_active, updated_by)
+       VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, false, true, $11)`,
       [code, d.name, d.description || null, d.levels, d.plan_access, d.can_edit_facilities, d.can_assign_roles,
-        d.can_set_chain, d.plan_access !== 'none', req.user.id]
+        d.can_set_chain, d.can_verify_results, d.plan_access !== 'none', req.user.id]
     );
     await audit(client, req.user.id, 'role.created', 'role', null,
       { code, name: d.name, levels: d.levels, plan_access: d.plan_access,
-        can_edit_facilities: d.can_edit_facilities, can_assign_roles: d.can_assign_roles, can_set_chain: d.can_set_chain });
+        can_edit_facilities: d.can_edit_facilities, can_assign_roles: d.can_assign_roles, can_set_chain: d.can_set_chain,
+        can_verify_results: d.can_verify_results });
     await client.query('COMMIT');
     await loadRoleCatalog(pool);
     res.status(201).json({ code, message: `${d.name} is added. You can now give it to people on the Users screen, or make it a step in a state's approval chain.` });
@@ -231,10 +237,10 @@ router.patch('/:code', requireSuperAdmin, async (req, res, next) => {
     }
     await client.query(
       `UPDATE roles SET name = $2, description = $3, levels = $4, plan_access = $5, can_edit_facilities = $6,
-         can_assign_roles = $7, can_view_plans = $8, is_active = $9, can_set_chain = $10, updated_at = now(), updated_by = $11 WHERE id = $1`,
+         can_assign_roles = $7, can_view_plans = $8, is_active = $9, can_set_chain = $10, can_verify_results = $12, updated_at = now(), updated_by = $11 WHERE id = $1`,
       [role.id, next_.name, d.description !== undefined ? (d.description || null) : role.description,
         next_.levels, next_.plan_access, next_.can_edit_facilities, next_.can_assign_roles,
-        next_.plan_access !== 'none', next_.is_active, next_.can_set_chain, req.user.id]
+        next_.plan_access !== 'none', next_.is_active, next_.can_set_chain, req.user.id, next_.can_verify_results]
     );
     await audit(client, req.user.id, 'role.changed', 'role', null, { code: role.code, changes: d });
     await client.query('COMMIT');

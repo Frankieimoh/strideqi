@@ -4,10 +4,14 @@ import { ShieldCheck } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { KIND_LABEL, monthName, periodText, resultText, shortDay, valueText } from '../lib/results.js';
 import { ReviewControls, StatusBadge, UndoVerification } from '../components/plan/ResultsTab.jsx';
+import AreaBox from '../components/layout/AreaBox.jsx';
+import { placePath } from '../lib/place.js';
 
 // The M&E Officer's page (requirements section 13): results waiting for
 // verification, those returned or verified, and reporting completeness.
-// Lists cover only the facilities in the officer's area.
+// Lists cover only the facilities in the officer's area. Since 13 December
+// 2026 (board 13) one Area box narrows them to a state, LGA or facility, and
+// each card names the whole place.
 
 const TABS = [
   ['submitted', 'To verify'],
@@ -27,7 +31,7 @@ function ResultCard({ api, row, onDone }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs text-[#4a6660]">
-            {row.facility_name} · {row.lga_name} LGA ·{' '}
+            {placePath(row)} ·{' '}
             <Link to={resultsPath(row.reference_no)} className="font-semibold text-[#087f73] underline">{row.reference_no}</Link>
           </p>
           <p className="mt-1 text-sm text-[#2e4a44]">{row.statement}</p>
@@ -84,7 +88,7 @@ function CompletenessList({ title, note, rows, render, empty }) {
 }
 
 function Completeness({ data }) {
-  const place = (r) => `${r.facility_name} · ${r.lga_name} LGA`;
+  const place = (r) => placePath(r);
   const objectiveRow = (extra) => (r) => (
     <li key={`${r.objective_id}`} className="py-2">
       <p className="text-xs text-[#4a6660]">{place(r)} · <Link to={resultsPath(r.reference_no)} className="font-semibold text-[#087f73] underline">{r.reference_no}</Link></p>
@@ -101,7 +105,7 @@ function Completeness({ data }) {
         empty="Every running plan reported last month."
         render={(r) => (
           <li key={r.plan_id} className="py-2">
-            <p className="font-semibold text-[#17322d]">{r.facility_name} <span className="font-normal text-[#4a6660]">· {r.lga_name} LGA</span></p>
+            <p className="font-semibold text-[#17322d]">{r.facility_name} <span className="font-normal text-[#4a6660]">· {r.lga_name} › {r.state_name}</span></p>
             <p className="text-xs text-[#4d6660]">
               <Link to={resultsPath(r.reference_no)} className="font-semibold text-[#087f73] underline">{r.reference_no}</Link>{' '}
               {r.objectives_missing === 1 ? '1 objective' : `${r.objectives_missing} objectives`} without a result ·{' '}
@@ -144,24 +148,35 @@ export default function Verification({ token, onSessionExpired }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
-  const key = `${tab}#${reload}`;
+  const area = params.get('area') ? { id: params.get('area'), name: params.get('place') || 'Chosen place', level: params.get('level') || '' } : null;
+  const areaQs = area ? `area=${encodeURIComponent(area.id)}` : '';
+  const key = `${tab}#${reload}#${areaQs}`;
+  const setArea = (unit) => {
+    const next = new URLSearchParams(params);
+    for (const k of ['area', 'place', 'level']) next.delete(k);
+    if (unit) { next.set('area', unit.id); next.set('place', unit.name); if (unit.level) next.set('level', unit.level); }
+    setMessage('');
+    setParams(next);
+  };
 
   useEffect(() => {
     let active = true;
-    api('/verification/summary')
+    api(`/verification/summary${areaQs ? `?${areaQs}` : ''}`)
       .then((data) => { if (active) setSummary(data); })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [api, reload]);
+  }, [api, reload, areaQs]);
 
   useEffect(() => {
     let active = true;
-    const path = tab === 'completeness' ? '/verification/completeness' : `/verification/queue?status=${tab}`;
+    const path = tab === 'completeness'
+      ? `/verification/completeness${areaQs ? `?${areaQs}` : ''}`
+      : `/verification/queue?status=${tab}${areaQs ? `&${areaQs}` : ''}`;
     api(path)
       .then((data) => { if (active) { setList({ key, data }); setError(''); } })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [api, tab, key]);
+  }, [api, tab, key, areaQs]);
 
   const counts = summary ? {
     submitted: summary.waiting,
@@ -183,10 +198,19 @@ export default function Verification({ token, onSessionExpired }) {
         </p>
       </div>
 
+      <div className="flex flex-wrap items-end gap-3">
+        <AreaBox api={api} value={area} onChange={setArea} id="verification-area" />
+      </div>
+
       <div role="tablist" aria-label="Verification lists" className="flex flex-wrap gap-1 rounded-xl bg-[#e9f1ef] p-1">
         {TABS.map(([id, text]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id}
-            onClick={() => { setMessage(''); setParams(id === 'submitted' ? {} : { tab: id }); }}
+            onClick={() => {
+              setMessage('');
+              const next = new URLSearchParams(params);
+              if (id === 'submitted') next.delete('tab'); else next.set('tab', id);
+              setParams(next);
+            }}
             className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold ${tab === id ? 'bg-white text-[#064b3e] shadow-sm' : 'text-[#4d6660] hover:text-[#17322d]'}`}>
             {text}{counts[id] ? ` (${counts[id]})` : ''}
           </button>

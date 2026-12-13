@@ -108,6 +108,7 @@ function RoleTable({ roles, onEdit, fixedJobs = false }) {
                   {!r.is_active && <span className="ml-2 rounded-full bg-[#eef1f0] px-2 py-0.5 text-xs font-semibold text-[#3f4f4b]">Switched off</span>}
                 </p>
                 {r.description && <p className="text-xs text-[#2e4a44]">{r.description}</p>}
+                {r.can_verify_results && !fixedJobs && <p className="text-xs text-[#4a6660]">Also verifies results from facilities in their area.</p>}
                 {(r.can_edit_facilities || r.can_assign_roles || r.can_set_chain) && (
                   <p className="text-xs text-[#4a6660]">
                     Also, in their state: {[r.can_edit_facilities && 'edits facilities', r.can_assign_roles && 'gives roles', r.can_set_chain && 'sets the approval chain'].filter(Boolean).join(', ')}
@@ -145,7 +146,8 @@ function RoleEditor({ api, role, levels, onCancel, onSaved }) {
     plan_access: role.plan_access ?? 'area',
     can_edit_facilities: Boolean(role.can_edit_facilities),
     can_assign_roles: Boolean(role.can_assign_roles),
-    can_set_chain: Boolean(role.can_set_chain)
+    can_set_chain: Boolean(role.can_set_chain),
+    can_verify_results: Boolean(role.can_verify_results)
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -225,6 +227,16 @@ function RoleEditor({ api, role, levels, onCancel, onSaved }) {
             <label className="flex items-start gap-2 text-sm text-[#17322d]">
               <input type="checkbox" className="mt-1" checked={form.can_set_chain} onChange={(e) => set({ can_set_chain: e.target.checked })} />
               <span>Set the approval chain of their state</span>
+            </label>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-[#17322d]">Verifies results</legend>
+            <label className="flex items-start gap-2 text-sm text-[#17322d]">
+              <input type="checkbox" className="mt-1" checked={form.can_verify_results} onChange={(e) => set({ can_verify_results: e.target.checked })} />
+              <span>Verifies results from facilities in their area, like the M&amp;E Officer
+                <span className="block text-xs text-[#4d6660]">Opens the Verification page. Holders at facility level never verify, so a facility does not check its own numbers.</span>
+              </span>
             </label>
           </fieldset>
 
