@@ -47,9 +47,9 @@ function ChoiceCard({ selected, onSelect, eyebrow, title, text, icon: Icon }) {
 function TemplatePreview({ template }) {
   const { causes = [], objectives = [], activities = [] } = template.content || {};
   return (
-    <details className="rounded-xl border border-[#cddcd7] bg-white p-4 text-sm">
+    <details open className="rounded-xl border border-[#cddcd7] bg-white p-4 text-sm">
       <summary className="cursor-pointer font-semibold text-[#087f73]">
-        What the template adds: {causes.length ? `${plural(causes.length, 'suggested cause', 'suggested causes')}, ` : ''}
+        What the template adds to your plan: {causes.length ? `${plural(causes.length, 'suggested cause', 'suggested causes')}, ` : ''}
         {plural(objectives.length, 'objective', 'objectives')} and {plural(activities.length, 'activity', 'activities')}
       </summary>
       {causes.length > 0 && (
@@ -82,8 +82,8 @@ function TemplatePreview({ template }) {
       )}
       <p className="mt-3 text-xs text-[#4a6660]">
         {template.content?.duration_weeks
-          ? `Everything is copied as a draft you can change. Suggested targets and due dates over ${template.content.duration_weeks} weeks come ready; you add the baselines from your own records and pick the real person for each activity.`
-          : 'Everything is copied as a draft you can change. You add the baselines, targets, dates and owners from your own records.'}
+          ? `When you press Create draft plan, all of this is copied into your plan, where you can change or delete any of it. Suggested targets and due dates over ${template.content.duration_weeks} weeks come ready; you add the baselines from your own records and pick the real person for each activity.`
+          : 'When you press Create draft plan, all of this is copied into your plan, where you can change or delete any of it. You add the baselines, targets, dates and owners from your own records.'}
       </p>
     </details>
   );
@@ -200,6 +200,28 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
 
   const ready = choice && form.facility_id && form.title.trim().length >= 3;
 
+  const templateCard = (t) => (
+    <ChoiceCard
+      key={t.version_id}
+      icon={LayoutTemplate}
+      selected={choice === t.version_id}
+      onSelect={() => choose(t.version_id)}
+      eyebrow={`Standard template · v${t.version_no}`}
+      title={t.title}
+      text={t.content?.summary || `${plural(t.counts?.objectives ?? 0, 'suggested objective', 'suggested objectives')} · ${plural(t.counts?.activities ?? 0, 'suggested activity', 'suggested activities')}`}
+    />
+  );
+  const customCard = (
+    <ChoiceCard
+      icon={FilePlus2}
+      selected={choice === 'custom'}
+      onSelect={() => choose('custom')}
+      eyebrow="Custom plan"
+      title="Start from a blank plan"
+      text="For a problem no template covers. You write the problem statement, objectives and activities yourself."
+    />
+  );
+
   return (
     <form onSubmit={create} className="space-y-6">
       <div className="space-y-1">
@@ -238,7 +260,19 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
             No standard templates are published yet, so this plan starts as a custom plan. The Super Administrator publishes templates on the Templates page.
           </p>
         )}
-        {templates !== null && (
+        {templates !== null && choice && (
+          <div role="radiogroup" aria-label="How to start" className="space-y-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {template ? templateCard(template) : customCard}
+            </div>
+            {templates.length > 0 && !recommendation && (
+              <button type="button" onClick={() => setChoice(null)} className="text-sm font-semibold text-[#087f73] hover:underline">
+                Change how to start
+              </button>
+            )}
+          </div>
+        )}
+        {templates !== null && !choice && (
           <div role="radiogroup" aria-label="How to start" className="space-y-4">
             {templates.length > 0 && (
               <div>
@@ -252,32 +286,15 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
               </div>
             )}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {templates.map((t) => (
-              <ChoiceCard
-                key={t.version_id}
-                icon={LayoutTemplate}
-                selected={choice === t.version_id}
-                onSelect={() => choose(t.version_id)}
-                eyebrow={`Standard template · v${t.version_no}`}
-                title={t.title}
-                text={t.content?.summary || `${plural(t.counts?.objectives ?? 0, 'suggested objective', 'suggested objectives')} · ${plural(t.counts?.activities ?? 0, 'suggested activity', 'suggested activities')}`}
-              />
-            ))}
+              {templates.map(templateCard)}
             </div>
             {templates.length > 0 && <p className="text-sm font-semibold text-[#17322d]">No template fits your problem?</p>}
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <ChoiceCard
-              icon={FilePlus2}
-              selected={choice === 'custom'}
-              onSelect={() => choose('custom')}
-              eyebrow="Custom plan"
-              title="Start from a blank plan"
-              text="For a problem no template covers. You write the problem statement, objectives and activities yourself."
-            />
+              {customCard}
             </div>
           </div>
         )}
-        {template && <TemplatePreview template={template} />}
+        {template && <TemplatePreview key={template.version_id} template={template} />}
       </section>
 
       {choice && (
