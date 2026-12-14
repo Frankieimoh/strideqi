@@ -145,35 +145,94 @@ async function planStatus(params) {
   return rows;
 }
 
-// Plans currently in review, with the stage they are waiting at and how
-// long they have waited at that stage.
+// The review steps of the approval chains in scope, in chain order, with the
+// plans now waiting at each step and how long they have waited. The chains
+// are those of the chosen state, or of every state that has plans in scope;
+// states differ, so a role that is a step in several chains is one stage.
 async function pipeline(params) {
-  const { rows } = await pool.query(
-    `WITH ${VISIBLE_PLANS}
-     SELECT step.role_code, (SELECT r.name FROM roles r WHERE r.code = step.role_code) AS role_name,
-            min(step.step_order)::int AS step_order, max(step.due_days)::int AS due_days,
-            count(*)::int AS plans,
-            count(*) FILTER (WHERE now() - waiting.since > make_interval(days => step.due_days))::int AS over_limit,
-            coalesce(max(EXTRACT(day FROM now() - waiting.since)), 0)::int AS longest_wait_days
-     FROM visible_plans vp
-     JOIN cqi_plan_versions v ON v.plan_id = vp.id
-     JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
-     CROSS JOIN LATERAL (
-       SELECT s ->> 'role_code' AS role_code,
-              (s ->> 'step_order')::int AS step_order,
-              coalesce((s ->> 'due_days')::int, 5) AS due_days
-       FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
-       WHERE (s ->> 'step_order')::int = i.current_step
-     ) step
-     CROSS JOIN LATERAL (
-       SELECT coalesce(max(pa.created_at), i.started_at) AS since
-       FROM plan_approval_actions pa WHERE pa.instance_id = i.id
-     ) waiting
-     GROUP BY step.role_code
-     ORDER BY min(step.step_order), step.role_code`,
-    params
-  );
-  return rows;
+  const [pending, chains] = await Promise.all([
+    pool.query(
+      `WITH ${VISIBLE_PLANS}
+       SELECT step.role_code, (SELECT r.name FROM roles r WHERE r.code = step.role_code) AS role_name,
+              min(step.step_order)::int AS step_order, max(step.due_days)::int AS due_days,
+              count(*)::int AS plans,
+              count(*) FILTER (WHERE now() - waiting.since > make_interval(days => step.due_days))::int AS over_limit,
+              coalesce(max(EXTRACT(day FROM now() - waiting.since)), 0)::int AS longest_wait_days
+       FROM visible_plans vp
+       JOIN cqi_plan_versions v ON v.plan_id = vp.id
+       JOIN plan_approval_instances i ON i.plan_version_id = v.id AND i.status = 'pending'
+       CROSS JOIN LATERAL (
+         SELECT s ->> 'role_code' AS role_code,
+                (s ->> 'step_order')::int AS step_order,
+                coalesce((s ->> 'due_days')::int, 5) AS due_days
+         FROM jsonb_array_elements(i.workflow_snapshot -> 'steps') s
+         WHERE (s ->> 'step_order')::int = i.current_step
+       ) step
+       CROSS JOIN LATERAL (
+         SELECT coalesce(max(pa.created_at), i.started_at) AS since
+         FROM plan_approval_actions pa WHERE pa.instance_id = i.id
+       ) waiting
+       GROUP BY step.role_code
+       ORDER BY min(step.step_order), step.role_code`,
+      params
+    ),
+    pool.query(
+      `WITH ${VISIBLE_PLANS},
+       scope_states AS (
+         SELECT DISTINCT state_id FROM visible_plans
+         UNION SELECT $2::uuid WHERE $2::uuid IS NOT NULL
+       ),
+       chain_steps AS (
+         SELECT ss.state_id, s.step_order, s.due_days, s.name AS step_name, r.code AS role_code, r.name AS role_name
+         FROM scope_states ss
+         JOIN LATERAL (
+           SELECT w.id FROM approval_workflows w
+           WHERE w.is_active AND w.state_id = ss.state_id AND w.program_id IS NULL
+           ORDER BY w.created_at DESC LIMIT 1
+         ) w ON true
+         JOIN approval_workflow_steps s ON s.workflow_id = w.id
+         JOIN roles r ON r.id = s.reviewer_role_id
+       )
+       SELECT cs.role_code, min(cs.role_name) AS role_name, min(cs.step_order)::int AS step_order,
+              max(cs.due_days)::int AS due_days, array_agg(DISTINCT cs.step_name) AS step_names,
+              (SELECT count(*) FROM scope_states)::int AS states,
+              (SELECT count(DISTINCT state_id) FROM chain_steps)::int AS states_with_chain
+       FROM chain_steps cs
+       GROUP BY cs.role_code
+       ORDER BY min(cs.step_order), cs.role_code`,
+      params
+    )
+  ]);
+  return mergeStages(chains.rows, pending.rows);
+}
+
+// Chain steps first, in chain order, each with its waiting plans; a stage a
+// plan waits at that no chain in scope has now (the chain was changed after
+// the plan was submitted) is kept, in its step position.
+export function mergeStages(chainRows, pendingRows) {
+  const waiting = new Map(pendingRows.map((row) => [row.role_code, row]));
+  const stages = chainRows.map((step) => {
+    const now = waiting.get(step.role_code);
+    waiting.delete(step.role_code);
+    return {
+      role_code: step.role_code,
+      role_name: step.role_name,
+      step_name: step.step_names?.length === 1 ? step.step_names[0] : null,
+      step_order: step.step_order,
+      due_days: now?.due_days ?? step.due_days,
+      plans: now?.plans ?? 0,
+      over_limit: now?.over_limit ?? 0,
+      longest_wait_days: now?.longest_wait_days ?? 0
+    };
+  });
+  for (const row of waiting.values()) stages.push({ ...row, step_name: null });
+  stages.sort((a, b) => a.step_order - b.step_order);
+  const first = chainRows[0];
+  return {
+    stages,
+    states: first?.states ?? 0,
+    states_with_chain: first?.states_with_chain ?? 0
+  };
 }
 
 async function facilityRows(params) {
@@ -571,7 +630,8 @@ export async function dashboardSummary(userId, roles, filters = {}) {
       results_to_verify: toVerify
     },
     plan_status: statuses,
-    pipeline: stages,
+    pipeline: stages.stages,
+    pipeline_chains: { states: stages.states, states_with_chain: stages.states_with_chain },
     by_lga: byLga,
     by_state: groupByState(byLga),
     facilities,

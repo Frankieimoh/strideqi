@@ -42,14 +42,6 @@ const STATUS_PARTS = [
   { key: 'rejected', label: 'Rejected', statuses: ['rejected'], color: '#d03b3b' }
 ];
 
-// Short names for the review stages of the default chain; other stages use
-// their role's name. Stages come from the plans in review, in chain order.
-const STAGE_SHORT = {
-  lga_supervisor: 'LGA review',
-  state_coordinator: 'State review',
-  gon_administrator: 'GON review'
-};
-
 const EVENT_LABELS = {
   'cqi.plan.submitted': 'Plan submitted for review',
   'cqi.approval.approve': 'Plan approved',
@@ -275,15 +267,18 @@ function Coverage({ part, whole, what }) {
 // up shows at a glance; empty stages fade back. Returned plans are not a step
 // on the route: they go back to the Focal Person, so they sit under the route
 // as a loop back to Draft.
-function Pipeline({ statusCounts, stages }) {
+// The review stages are the steps of the approval chains in view, set per
+// state on System setup › Approval chains. With no chain in view, plans in
+// review are shown as one stage.
+function Pipeline({ statusCounts, stages, chains }) {
   const reviewStages = stages.length
     ? stages
-    : Object.keys(STAGE_SHORT).map((role_code) => ({ role_code, plans: 0 }));
+    : [{ role_code: 'review', step_name: 'In review', plans: statusCounts.review ?? 0 }];
   const route = [
     { key: 'draft', label: 'Draft', plans: statusCounts.draft ?? 0 },
     ...reviewStages.map((step) => ({
       key: step.role_code,
-      label: STAGE_SHORT[step.role_code] ?? step.role_name ?? step.role_code,
+      label: step.step_name || step.role_name || step.role_code,
       plans: step.plans,
       late: step.over_limit,
       wait: step.longest_wait_days,
@@ -332,6 +327,16 @@ function Pipeline({ statusCounts, stages }) {
           );
         })}
       </ol>
+      {chains && (chains.states > 1 || chains.states_with_chain < chains.states || !stages.length) && (
+        <p className="mt-3 text-xs text-[#4a6660]">
+          {!stages.length
+            ? 'No approval chain is set for the states in view yet. A Super Administrator or State CQI Coordinator sets it on System setup › Approval chains.'
+            : [
+                chains.states > 1 && `These steps come from the approval chains of ${chains.states} states, which can differ. Pick a state to see its own chain.`,
+                chains.states_with_chain < chains.states && `${chains.states - chains.states_with_chain} of them ${chains.states - chains.states_with_chain === 1 ? 'has' : 'have'} no approval chain yet.`
+              ].filter(Boolean).join(' ')}
+        </p>
+      )}
       <div className={`mt-3 flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-sm ${
         returned.plans ? 'border-[#e3a857] bg-[#fff8ec] text-[#6b3a06]' : 'border-[#d5e2de] text-[#4a6660]'
       }`}>
@@ -791,8 +796,8 @@ export default function Dashboard({
           {isOversight && <RecOverview request={request} stateId={filters.state} lgaId={filters.lga} />}
 
           {/* Approval pipeline */}
-          <Card title="Approval pipeline" subtitle="Where plans are now. Each reviewer has a set number of days.">
-            <Pipeline statusCounts={statusCounts} stages={data.pipeline} />
+          <Card title="Approval pipeline" subtitle="Where plans are now, step by step through the approval chain. Each step has a set number of days.">
+            <Pipeline statusCounts={statusCounts} stages={data.pipeline} chains={data.pipeline_chains} />
             {statusCounts.rejected > 0 && (
               <p className="mt-3 text-xs text-[#4a6660]">{statusCounts.rejected} rejected {statusCounts.rejected === 1 ? 'plan is' : 'plans are'} not shown above.</p>
             )}
