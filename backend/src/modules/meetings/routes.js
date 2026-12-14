@@ -93,6 +93,10 @@ router.put('/frequency/:stateId', asyncRoute(async (req, res) => {
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }));
 
+// A plan that is still going: not an example, not rejected, not completed or closed.
+export const ACTIVE_PLAN_SQL = (p) =>
+  `NOT ${p}.is_example AND ${p}.approval_status <> 'rejected' AND ${p}.implementation_status NOT IN ('completed', 'closed')`;
+
 /**
  * Facilities in the user's area with this period's meeting state. Used by the
  * Meetings tab and the dashboard ("facilities with no meeting this quarter").
@@ -105,7 +109,9 @@ export async function facilitiesWithMeetings(client, userId, today = new Date())
                       'plans', (SELECT coalesce(json_agg(json_build_object('reviewed', mp.reviewed)), '[]')
                                 FROM cqi_meeting_plans mp WHERE mp.meeting_id = m.id))
                       ORDER BY m.meeting_date DESC)
-             FROM cqi_meetings m WHERE m.facility_id = f.id) AS meetings
+             FROM cqi_meetings m WHERE m.facility_id = f.id) AS meetings,
+            (SELECT count(*)::int FROM cqi_plans p
+             WHERE p.facility_id = f.id AND ${ACTIVE_PLAN_SQL('p')}) AS active_plans
      FROM facilities f JOIN lgas l ON l.id = f.lga_id JOIN states s ON s.id = l.state_id
      WHERE f.is_active AND f.closed_at IS NULL AND ${PLAN_VIEW_SQL}
      ORDER BY s.name, l.name, f.name`,
@@ -122,7 +128,11 @@ export async function facilitiesWithMeetings(client, userId, today = new Date())
       last_meeting_date: list[0]?.meeting_date || null,
       met_this_period: Boolean(counted),
       // A meeting this period that does not count yet: the minutes are not complete.
-      incomplete_this_period: !counted && inPeriod.length > 0
+      incomplete_this_period: !counted && inPeriod.length > 0,
+      // What the latest meeting this period still needs, when none counts yet.
+      missing: !counted && inPeriod.length ? meetingGaps(inPeriod[0]) : [],
+      // Only a facility with an active CQI plan is expected to meet (Frank, 14 December 2026).
+      expected: f.active_plans > 0
     };
   });
 }

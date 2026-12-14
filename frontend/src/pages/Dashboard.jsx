@@ -621,7 +621,8 @@ export default function Dashboard({
     });
   }
   if (watchesMeetings && meetingState) {
-    const missing = meetingState.filter((f) => !f.met_this_period);
+    // Only facilities with an active CQI plan are expected to meet.
+    const missing = meetingState.filter((f) => f.expected && !f.met_this_period);
     const kinds = new Set(meetingState.map((f) => f.meeting_frequency));
     const period = kinds.size === 1 && kinds.has('monthly') ? 'this month' : kinds.size === 1 ? 'this quarter' : 'this period';
     cards.push({

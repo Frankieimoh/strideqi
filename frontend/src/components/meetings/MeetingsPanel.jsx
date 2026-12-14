@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CalendarCheck2, CalendarX2, FileText, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { CalendarCheck2, CalendarX2, ChevronDown, ChevronRight, FileText, Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
 import { placePath } from '../../lib/place.js';
 import { fileUrl } from '../../lib/photos.js';
 import MeetingForm from './MeetingForm.jsx';
-import { TYPE_LABEL, shortDate } from '../../lib/meetings.js';
+import { COUNTS_WHEN, TYPE_LABEL, daysAgo, daysLeft, meetingStatus, shortDate } from '../../lib/meetings.js';
 
 // CQI meetings of each facility (board 16). The Focal Person records them with
 // typed minutes; supervisors see which facilities have met this period.
@@ -16,9 +16,14 @@ function StatusPill({ facility }) {
     return <span className="inline-flex items-center gap-1 rounded-full bg-[#d9efe9] px-2 py-0.5 text-xs font-semibold text-[#064b3e]"><CalendarCheck2 aria-hidden="true" className="h-3.5 w-3.5" /> Met</span>;
   }
   if (facility.incomplete_this_period) {
-    return <span className="rounded-full bg-[#fff1d6] px-2 py-0.5 text-xs font-semibold text-[#8a4b08]">Minutes not complete</span>;
+    return (
+      <span>
+        <span className="rounded-full bg-[#fff1d6] px-2 py-0.5 text-xs font-semibold text-[#8a4b08]">Not counted yet</span>
+        {facility.missing?.length > 0 && <span className="mt-0.5 block text-xs text-[#8a4b08]">Missing: {facility.missing.join(', ')}</span>}
+      </span>
+    );
   }
-  return <span className="inline-flex items-center gap-1 rounded-full bg-[#fde8e4] px-2 py-0.5 text-xs font-semibold text-[#8f2b1c]"><CalendarX2 aria-hidden="true" className="h-3.5 w-3.5" /> No meeting yet</span>;
+  return <span className="inline-flex items-center gap-1 rounded-full bg-[#fde8e4] px-2 py-0.5 text-xs font-semibold text-[#8f2b1c]"><CalendarX2 aria-hidden="true" className="h-3.5 w-3.5" /> No meeting</span>;
 }
 
 // Opens a stored file in a new tab. Returns an error message, or ''.
@@ -173,6 +178,17 @@ function FacilityMeetings({ api, facilityId, onBack, onChanged }) {
           </button>
         )}
       </div>
+      {!counted && (
+        <div role="note" className="rounded-xl border border-[#e8c97a] bg-[#fffaf0] p-4 text-sm text-[#5c3d06]">
+          <p className="font-semibold">
+            {data.period.label}: {daysLeft(data.period.end) === 0 ? 'last day of the period' : `${daysLeft(data.period.end)} days left`} to hold a meeting that counts.
+          </p>
+          <p className="mt-1">A meeting counts when it has all three:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {COUNTS_WHEN.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </div>
+      )}
       <p className="max-w-4xl text-sm text-[#4d6660]">
         The typed minutes are the evidence: how many attended, what was reviewed for each plan, and the decisions. A photo or PDF of the
         attendance sheet can be added too. Do not write client names or other client details.
@@ -201,11 +217,58 @@ function FacilityMeetings({ api, facilityId, onBack, onChanged }) {
   );
 }
 
+const STATUS_FILTERS = [
+  { value: 'met', label: 'Met' },
+  { value: 'incomplete', label: 'Not counted yet' },
+  { value: 'none', label: 'No meeting' }
+];
+
+const control = 'rounded-lg border border-[#b4c9c3] bg-white px-3 py-2 text-sm text-[#17322d] focus:border-[#087f73] focus:outline-none focus:ring-2 focus:ring-[#087f73]/15';
+
+function CountTile({ label, note, count, tone, active, onClick }) {
+  const tones = {
+    met: 'border-[#9fd0c5] text-[#05594f]',
+    incomplete: 'border-[#e8c97a] text-[#8a4b08]',
+    none: 'border-[#f0bdb3] text-[#8f2b1c]'
+  };
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active}
+      className={`rounded-xl border-2 bg-white px-3 py-2 text-left ${tones[tone]} ${active ? 'ring-2 ring-[#087f73]/30' : ''}`}>
+      <span className="block text-xs font-semibold text-[#4a6660]">{label}</span>
+      <span className="block text-2xl font-bold">{count}</span>
+      <span className="block text-xs text-[#4a6660]">{note}</span>
+    </button>
+  );
+}
+
+function FacilityRow({ f, onPick, showPlace }) {
+  return (
+    <tr className="border-t border-[#eaf0ee]">
+      <td className="px-3 py-2.5">
+        <button type="button" onClick={() => onPick(f.id)} className="text-left font-semibold text-[#087f73] hover:underline">{f.name}</button>
+        {showPlace && <span className="block text-xs text-[#4a6660]">{placePath({ state_name: f.state_name, lga_name: f.lga_name })}</span>}
+      </td>
+      <td className="px-3 py-2.5 text-[#2e4a44]">{f.active_plans}</td>
+      <td className="px-3 py-2.5"><StatusPill facility={f} /></td>
+      <td className="px-3 py-2.5 text-[#2e4a44]">
+        {f.last_meeting_date ? <>{shortDate(f.last_meeting_date)}<span className="block text-xs text-[#4a6660]">{daysAgo(f.last_meeting_date)}</span></> : 'None yet'}
+      </td>
+    </tr>
+  );
+}
+
+// Board 17: supervisors and coordinators see the facilities of their area that
+// are expected to meet (those with an active CQI plan), grouped by LGA.
 export default function MeetingsPanel({ api, roles }) {
   const [params, setParams] = useSearchParams();
   const [facilities, setFacilities] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [search, setSearch] = useState('');
+  const [lga, setLga] = useState('');
+  const [status, setStatus] = useState('');
+  const [all, setAll] = useState(false);
+  const [closed, setClosed] = useState(() => new Set());
   const chosen = params.get('facility');
 
   useEffect(() => {
@@ -224,6 +287,35 @@ export default function MeetingsPanel({ api, roles }) {
     });
   }, [setParams]);
 
+  const view = useMemo(() => {
+    const rows = facilities || [];
+    const inScope = all ? rows : rows.filter((f) => f.expected);
+    const lgaKey = (f) => `${f.state_name} › ${f.lga_name}`;
+    const states = new Set(rows.map((f) => f.state_name));
+    const lgas = [...new Set(rows.map(lgaKey))];
+    const counts = { met: 0, incomplete: 0, none: 0 };
+    inScope.forEach((f) => { counts[meetingStatus(f)] += 1; });
+    const text = search.trim().toLowerCase();
+    const shown = inScope.filter((f) => (!lga || lgaKey(f) === lga)
+      && (!status || meetingStatus(f) === status)
+      && (!text || f.name.toLowerCase().includes(text)));
+    const groups = [];
+    shown.forEach((f) => {
+      const key = lgaKey(f);
+      let g = groups.find((x) => x.key === key);
+      if (!g) { g = { key, label: states.size > 1 ? key : f.lga_name, rows: [] }; groups.push(g); }
+      g.rows.push(f);
+    });
+    // "1 of 3 met" counts every expected facility of the LGA, whatever the filters.
+    groups.forEach((g) => {
+      const mine = inScope.filter((f) => lgaKey(f) === g.key);
+      g.met = mine.filter((f) => f.met_this_period).length;
+      g.total = mine.length;
+    });
+    const periods = [...new Set(inScope.map((f) => `${f.period.label}|${f.meeting_frequency}|${f.period.end}`))];
+    return { inScope, counts, shown, groups, lgas, states, periods, expected: rows.filter((f) => f.expected).length };
+  }, [facilities, all, search, lga, status]);
+
   // A Focal Person or team member of one facility goes straight to it.
   const own = roles.filter((r) => (r.scopeType ?? r.scope_type) === 'facility').map((r) => String(r.facilityId ?? r.facility_id));
   const onlyOwn = own.length > 0 && roles.every((r) => (r.scopeType ?? r.scope_type) === 'facility') && new Set(own).size === 1;
@@ -234,42 +326,114 @@ export default function MeetingsPanel({ api, roles }) {
     return <FacilityMeetings api={api} facilityId={facilityId} onBack={onlyOwn && !chosen ? null : () => pick(null)} onChanged={() => setReload((n) => n + 1)} />;
   }
   if (!facilities) return <p role="status" className="text-sm text-[#4a6660]">Loading facilities…</p>;
-  const missing = facilities.filter((f) => !f.met_this_period).length;
+
+  const grouped = view.lgas.length > 1;
+  const toggle = (key) => setClosed((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const [onePeriod] = view.periods.length === 1 ? view.periods : [null];
+  const [periodLabel, frequency, periodEnd] = onePeriod ? onePeriod.split('|') : [];
+  const left = periodEnd ? daysLeft(periodEnd) : null;
 
   return (
     <section aria-labelledby="meetings-title" className="space-y-4">
       <div>
         <h3 id="meetings-title" className="text-lg font-semibold text-[#17322d]">CQI meetings</h3>
         <p className="text-sm text-[#4a6660]">
-          Each facility&apos;s CQI team meets every month or every quarter, as its state chose. {facilities.length
-            ? `${missing} of ${facilities.length} ${facilities.length === 1 ? 'facility has' : 'facilities have'} no meeting that counts this period.`
-            : 'No facilities in your area yet.'}
+          A facility&apos;s CQI team is expected to meet every month or every quarter, as its state chose, once the facility has an active CQI plan.
         </p>
       </div>
-      {facilities.length > 0 && (
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+        <div className="rounded-xl border border-[#cddcd7] bg-white px-3 py-2">
+          <span className="block text-xs font-semibold text-[#4a6660]">This period</span>
+          {onePeriod ? (
+            <>
+              <span className="block text-lg font-bold text-[#17322d]">{periodLabel}</span>
+              <span className="block text-xs text-[#4a6660]">
+                Meets {frequency === 'monthly' ? 'monthly' : 'quarterly'} · <b className="text-[#8a4b08]">{left === 0 ? 'last day' : `${left} days left`}</b>
+              </span>
+            </>
+          ) : (
+            <span className="block text-sm text-[#17322d]">{view.periods.length ? 'States in view meet on different periods; each row uses its own state\'s period.' : 'Nothing to show yet.'}</span>
+          )}
+        </div>
+        <CountTile tone="met" label="Met" note="a meeting counts" count={view.counts.met} active={status === 'met'} onClick={() => setStatus(status === 'met' ? '' : 'met')} />
+        <CountTile tone="incomplete" label="Not counted yet" note="recorded, something missing" count={view.counts.incomplete} active={status === 'incomplete'} onClick={() => setStatus(status === 'incomplete' ? '' : 'incomplete')} />
+        <CountTile tone="none" label="No meeting" note="nothing recorded" count={view.counts.none} active={status === 'none'} onClick={() => setStatus(status === 'none' ? '' : 'none')} />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
+        <label className="relative">
+          <span className="sr-only">Search a facility</span>
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6b8580]" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search a facility" className={`${control} w-full pl-9`} />
+        </label>
+        {grouped ? (
+          <label>
+            <span className="sr-only">LGA</span>
+            <select value={lga} onChange={(e) => setLga(e.target.value)} className={`${control} w-full`}>
+              <option value="">All LGAs</option>
+              {view.lgas.map((key) => <option key={key} value={key}>{view.states.size > 1 ? key : key.split(' › ')[1]}</option>)}
+            </select>
+          </label>
+        ) : <span />}
+        <label>
+          <span className="sr-only">Status</span>
+          <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${control} w-full`}>
+            <option value="">All statuses</option>
+            {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="flex items-center gap-2 text-sm text-[#2e4a44]">
+        <input type="checkbox" checked={!all} onChange={(e) => setAll(!e.target.checked)} className="h-4 w-4 accent-[#087f73]" />
+        Only facilities with an active CQI plan
+        <span className="text-xs text-[#4a6660]">({view.expected} of {facilities.length} {facilities.length === 1 ? "facility" : "facilities"})</span>
+      </label>
+
+      {!view.inScope.length ? (
+        <p className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-6 text-center text-sm text-[#4a6660]">
+          {facilities.length ? 'No facility in your area has an active CQI plan, so none is expected to meet yet.' : 'No facilities in your area yet.'}
+        </p>
+      ) : !view.shown.length ? (
+        <p className="rounded-xl border border-dashed border-[#b4c9c3] bg-white p-6 text-center text-sm text-[#4a6660]">No facility matches these filters.</p>
+      ) : (
         <div className="overflow-x-auto rounded-xl border border-[#cddcd7] bg-white">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="bg-[#f4f8f7] text-left text-xs text-[#4d6660]">
                 <th scope="col" className="px-3 py-2 font-semibold">Facility</th>
-                <th scope="col" className="px-3 py-2 font-semibold">Period</th>
+                <th scope="col" className="px-3 py-2 font-semibold">Active plans</th>
                 <th scope="col" className="px-3 py-2 font-semibold">This period</th>
                 <th scope="col" className="px-3 py-2 font-semibold">Last meeting</th>
               </tr>
             </thead>
-            <tbody>
-              {facilities.map((f) => (
-                <tr key={f.id} className="border-t border-[#eaf0ee]">
-                  <td className="px-3 py-2.5">
-                    <button type="button" onClick={() => pick(f.id)} className="font-semibold text-[#087f73] hover:underline">{f.name}</button>
-                    <span className="block text-xs text-[#4a6660]">{placePath({ state_name: f.state_name, lga_name: f.lga_name })}</span>
-                  </td>
-                  <td className="px-3 py-2.5 text-[#2e4a44]">{f.period.label} <span className="text-xs text-[#4a6660]">({f.meeting_frequency})</span></td>
-                  <td className="px-3 py-2.5"><StatusPill facility={f} /></td>
-                  <td className="px-3 py-2.5 text-[#2e4a44]">{f.last_meeting_date ? shortDate(f.last_meeting_date) : 'None yet'}</td>
-                </tr>
-              ))}
-            </tbody>
+            {grouped ? view.groups.map((g) => {
+              const open = !closed.has(g.key);
+              const Icon = open ? ChevronDown : ChevronRight;
+              return (
+                <tbody key={g.key}>
+                  <tr className="border-t border-[#dfe8e5] bg-[#f4f8f7]">
+                    <td colSpan={4} className="px-3 py-2">
+                      <button type="button" aria-expanded={open} onClick={() => toggle(g.key)} className="inline-flex items-center gap-1.5 font-semibold text-[#17322d]">
+                        <Icon aria-hidden="true" className="h-4 w-4" /> {g.label}
+                        <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${g.met === g.total ? 'bg-[#d9efe9] text-[#064b3e]' : g.met === 0 ? 'bg-[#fde8e4] text-[#8f2b1c]' : 'bg-[#fff1d6] text-[#8a4b08]'}`}>
+                          {g.met} of {g.total} met
+                        </span>
+                      </button>
+                    </td>
+                  </tr>
+                  {open && g.rows.map((f) => <FacilityRow key={f.id} f={f} onPick={pick} showPlace={false} />)}
+                </tbody>
+              );
+            }) : (
+              <tbody>
+                {view.shown.map((f) => <FacilityRow key={f.id} f={f} onPick={pick} showPlace={false} />)}
+              </tbody>
+            )}
           </table>
         </div>
       )}
