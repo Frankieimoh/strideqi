@@ -12,6 +12,9 @@ import { COUNTS_WHEN, TYPE_LABEL, daysAgo, daysLeft, meetingStatus, shortDate } 
 const secondaryButton = 'rounded-lg border border-[#b4c9c3] bg-white px-3 py-1.5 text-sm font-semibold text-[#2e4a44] hover:bg-[#f3f8f6] disabled:opacity-60';
 
 function StatusPill({ facility }) {
+  if (!facility.expected && !facility.met_this_period && !facility.incomplete_this_period) {
+    return <span className="rounded-full bg-[#eef2f1] px-2 py-0.5 text-xs font-semibold text-[#4a6660]">Not expected · no active plan</span>;
+  }
   if (facility.met_this_period) {
     return <span className="inline-flex items-center gap-1 rounded-full bg-[#d9efe9] px-2 py-0.5 text-xs font-semibold text-[#064b3e]"><CalendarCheck2 aria-hidden="true" className="h-3.5 w-3.5" /> Met</span>;
   }
@@ -265,6 +268,7 @@ export default function MeetingsPanel({ api, roles }) {
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [search, setSearch] = useState('');
+  const [stateName, setStateName] = useState('');
   const [lga, setLga] = useState('');
   const [status, setStatus] = useState('');
   const [all, setAll] = useState(false);
@@ -291,13 +295,18 @@ export default function MeetingsPanel({ api, roles }) {
     const rows = facilities || [];
     const inScope = all ? rows : rows.filter((f) => f.expected);
     const lgaKey = (f) => `${f.state_name} › ${f.lga_name}`;
-    const states = new Set(rows.map((f) => f.state_name));
-    const lgas = [...new Set(rows.map(lgaKey))];
+    const stateList = [...new Set(rows.map((f) => f.state_name))].sort();
+    // With more than one state, the state is chosen first; the LGA list and
+    // the counts follow it.
+    const inState = stateName ? inScope.filter((f) => f.state_name === stateName) : inScope;
+    const states = new Set(inState.map((f) => f.state_name));
+    const lgas = [...new Set(rows.filter((f) => !stateName || f.state_name === stateName).map(lgaKey))];
     const counts = { met: 0, incomplete: 0, none: 0 };
-    inScope.forEach((f) => { counts[meetingStatus(f)] += 1; });
+    // The tiles and "1 of 3 met" count only the facilities expected to meet.
+    inState.filter((f) => f.expected).forEach((f) => { counts[meetingStatus(f)] += 1; });
     const text = search.trim().toLowerCase();
-    const shown = inScope.filter((f) => (!lga || lgaKey(f) === lga)
-      && (!status || meetingStatus(f) === status)
+    const shown = inState.filter((f) => (!lga || lgaKey(f) === lga)
+      && (!status || (meetingStatus(f) === status && (f.expected || status !== 'none')))
       && (!text || f.name.toLowerCase().includes(text)));
     const groups = [];
     shown.forEach((f) => {
@@ -308,13 +317,17 @@ export default function MeetingsPanel({ api, roles }) {
     });
     // "1 of 3 met" counts every expected facility of the LGA, whatever the filters.
     groups.forEach((g) => {
-      const mine = inScope.filter((f) => lgaKey(f) === g.key);
+      const mine = inState.filter((f) => f.expected && lgaKey(f) === g.key);
       g.met = mine.filter((f) => f.met_this_period).length;
       g.total = mine.length;
     });
-    const periods = [...new Set(inScope.map((f) => `${f.period.label}|${f.meeting_frequency}|${f.period.end}`))];
-    return { inScope, counts, shown, groups, lgas, states, periods, expected: rows.filter((f) => f.expected).length };
-  }, [facilities, all, search, lga, status]);
+    const periods = [...new Set(inState.map((f) => `${f.period.label}|${f.meeting_frequency}|${f.period.end}`))];
+    const placeRows = rows.filter((f) => !stateName || f.state_name === stateName);
+    return {
+      inScope: inState, counts, shown, groups, lgas, states, stateList, periods,
+      expected: placeRows.filter((f) => f.expected).length, total: placeRows.length
+    };
+  }, [facilities, all, search, stateName, lga, status]);
 
   // A Focal Person or team member of one facility goes straight to it.
   const own = roles.filter((r) => (r.scopeType ?? r.scope_type) === 'facility').map((r) => String(r.facilityId ?? r.facility_id));
@@ -365,13 +378,27 @@ export default function MeetingsPanel({ api, roles }) {
         <CountTile tone="none" label="No meeting" note="nothing recorded" count={view.counts.none} active={status === 'none'} onClick={() => setStatus(status === 'none' ? '' : 'none')} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr]">
+      <div className={`grid gap-3 ${view.stateList.length > 1 ? 'sm:grid-cols-[1.4fr_1fr_1fr_1fr]' : 'sm:grid-cols-[1.4fr_1fr_1fr]'}`}>
         <label className="relative">
           <span className="sr-only">Search a facility</span>
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#6b8580]" />
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search a facility" className={`${control} w-full pl-9`} />
         </label>
-        {grouped ? (
+        {view.stateList.length > 1 && (
+          <label>
+            <span className="sr-only">State</span>
+            <select value={stateName} onChange={(e) => { setStateName(e.target.value); setLga(''); }} className={`${control} w-full`}>
+              <option value="">All states</option>
+              {view.stateList.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+        )}
+        {view.stateList.length > 1 && !stateName ? (
+          <label>
+            <span className="sr-only">LGA</span>
+            <select disabled className={`${control} w-full text-[#8aa39d]`}><option>Choose a state first</option></select>
+          </label>
+        ) : grouped ? (
           <label>
             <span className="sr-only">LGA</span>
             <select value={lga} onChange={(e) => setLga(e.target.value)} className={`${control} w-full`}>
@@ -391,7 +418,7 @@ export default function MeetingsPanel({ api, roles }) {
       <label className="flex items-center gap-2 text-sm text-[#2e4a44]">
         <input type="checkbox" checked={!all} onChange={(e) => setAll(!e.target.checked)} className="h-4 w-4 accent-[#087f73]" />
         Only facilities with an active CQI plan
-        <span className="text-xs text-[#4a6660]">({view.expected} of {facilities.length} {facilities.length === 1 ? "facility" : "facilities"})</span>
+        <span className="text-xs text-[#4a6660]">({view.expected} of {view.total} {view.total === 1 ? "facility" : "facilities"})</span>
       </label>
 
       {!view.inScope.length ? (
@@ -420,9 +447,9 @@ export default function MeetingsPanel({ api, roles }) {
                     <td colSpan={4} className="px-3 py-2">
                       <button type="button" aria-expanded={open} onClick={() => toggle(g.key)} className="inline-flex items-center gap-1.5 font-semibold text-[#17322d]">
                         <Icon aria-hidden="true" className="h-4 w-4" /> {g.label}
-                        <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${g.met === g.total ? 'bg-[#d9efe9] text-[#064b3e]' : g.met === 0 ? 'bg-[#fde8e4] text-[#8f2b1c]' : 'bg-[#fff1d6] text-[#8a4b08]'}`}>
+                        {g.total > 0 && <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${g.met === g.total ? 'bg-[#d9efe9] text-[#064b3e]' : g.met === 0 ? 'bg-[#fde8e4] text-[#8f2b1c]' : 'bg-[#fff1d6] text-[#8a4b08]'}`}>
                           {g.met} of {g.total} met
-                        </span>
+                        </span>}
                       </button>
                     </td>
                   </tr>
