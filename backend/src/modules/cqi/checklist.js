@@ -47,7 +47,9 @@ export const MIN_PROBLEM_STATEMENT = 20;
  * so "Objective 2" means the same thing on every screen; causes likewise, so
  * "RC3" matches the Root Causes tab. Actions carry root_cause_ids.
  */
-export function planChecklist(plan, objectives = [], actions = [], causes = []) {
+// beforePhotoSpots: the plan's photo spots that have a before photo (keys),
+// only looked at when the plan has photo spots (board 16).
+export function planChecklist(plan, objectives = [], actions = [], causes = [], beforePhotoSpots = []) {
   const labelFor = new Map(objectives.map((o, index) => [String(o.id), `Objective ${index + 1}`]));
 
   const smartIssues = objectives.flatMap((o) => {
@@ -84,7 +86,7 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
     .filter((c) => !addressed.has(String(c.id)))
     .map((c) => `${codes.get(String(c.id))} ${c.statement} has no activity`);
 
-  const checks = [
+  let checks = [
     {
       key: 'problem_statement',
       label: 'Problem statement written',
@@ -136,7 +138,17 @@ export function planChecklist(plan, objectives = [], actions = [], causes = []) 
       label: 'Every activity has a responsible person, due date and expected output',
       issues: actions.length ? activityIssues : ['Add an activity first']
     }
-  ].map((check) => ({ ...check, ok: check.issues.length === 0 }));
+  ];
+  const spots = Array.isArray(plan?.photo_spots) ? plan.photo_spots : [];
+  if (spots.length) {
+    const have = new Set(beforePhotoSpots.map(String));
+    checks.push({
+      key: 'before_photos',
+      label: 'A before photo of every photo spot',
+      issues: spots.filter((s) => !have.has(s.key)).map((s) => `Add a before photo: ${s.label}`)
+    });
+  }
+  checks = checks.map((check) => ({ ...check, ok: check.issues.length === 0 }));
 
   const passed = checks.filter((check) => check.ok).length;
   return { checks, passed, total: checks.length, ready: passed === checks.length };

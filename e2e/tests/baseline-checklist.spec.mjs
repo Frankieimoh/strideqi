@@ -72,11 +72,12 @@ test('baseline on the objective form, checked by M&E, and an honest checklist', 
   const changed = await baselineRow(ref);
   expect([changed.b, changed.v]).toEqual([65, 65]);
 
-  // The Results tab points back to the objective form while the plan is a draft.
+  // While the plan is a draft, the Focal Person has no Results or Progress tab: the baseline lives on the objective.
+  await expect(f.getByRole('link', { name: /^1 Root Causes/ })).toBeVisible();
+  await expect(f.getByRole('link', { name: /^Results/ })).toHaveCount(0);
+  await expect(f.getByRole('link', { name: /^Progress/ })).toHaveCount(0);
   await f.goto(`/plans/${ref}/results`);
-  await expect(f.getByText('130 of 200 (65%)')).toBeVisible();
-  await expect(f.getByRole('link', { name: 'Change it on the SMART Objectives tab' })).toBeVisible();
-  await expect(f.getByRole('button', { name: 'Record the baseline' })).toHaveCount(0);
+  await expect(f.getByText('Results open once the plan is submitted.', { exact: false })).toBeVisible();
 
   // M&E returns it; the comment shows on the objective form; the correction goes back to M&E.
   const meCtx = await browser.newContext();

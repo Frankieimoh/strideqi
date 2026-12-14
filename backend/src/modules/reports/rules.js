@@ -36,7 +36,7 @@ export const REPORTS = {
       ['objective', 'Objective'], ['unit', 'Unit'], ['baseline', 'Baseline'], ['baseline_check', 'Baseline checked'],
       ['latest_month', 'Latest month'], ['latest', 'Latest result'], ['latest_check', 'Latest checked'],
       ['endline', 'Endline'], ['endline_check', 'Endline checked'], ['target', 'Target'], ['target_date', 'Target date'],
-      ['towards_target', 'Towards target (%)']
+      ['towards_target', 'Towards target (%)'], ['median', 'Median of verified'], ['run_chart', 'Run chart']
     ]
   },
   activities: {

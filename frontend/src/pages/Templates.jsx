@@ -30,8 +30,18 @@ const emptyContent = () => ({
   duration_weeks: null,
   pdsa_ideas: [],
   balancing_measures: '',
-  safeguards: ''
+  safeguards: '',
+  evidence: 'numbers',
+  photo_spots: []
 });
+
+// A photo spot's key from its words: "Waste bins at OPD" -> "waste_bins_at_opd".
+const spotKey = (label, taken) => {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50) || 'spot';
+  let key = base;
+  for (let n = 2; taken.includes(key); n += 1) key = `${base}_${n}`;
+  return key;
+};
 
 // Number boxes: empty means "not set" (null).
 const numberOrNull = (value) => (value === '' ? null : Number(value));
@@ -354,6 +364,45 @@ function Editor({ api, template, onSaved, onCancel }) {
       <label className={label}>Safeguards
         <textarea rows={3} maxLength={2000} value={content.safeguards || ''} onChange={(e) => set('safeguards', e.target.value)} className={field} />
       </label>
+
+      <fieldset className="space-y-2 rounded-xl border border-[#cddcd7] p-4">
+        <legend className="px-1 text-sm font-semibold text-[#2e4a44]">Evidence</legend>
+        <div role="radiogroup" aria-label="Evidence" className="flex flex-wrap gap-2">
+          {[['numbers', 'Numbers only'], ['numbers_and_photos', 'Numbers and photos']].map(([value, text]) => (
+            <label key={value} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${(content.evidence || 'numbers') === value ? 'border-[#087f73] bg-[#e6f4f0] font-semibold text-[#064b3e]' : 'border-[#cddcd7] text-[#2e4a44]'}`}>
+              <input type="radio" name="template-evidence" checked={(content.evidence || 'numbers') === value}
+                onChange={() => set('evidence', value)} className="accent-[#087f73]" />
+              {text}
+            </label>
+          ))}
+        </div>
+        {content.evidence === 'numbers_and_photos' && (
+          <div className="space-y-2">
+            <p className="text-xs text-[#4a6660]">
+              Name each place to photograph. Plans from this template need a before photo of each to be submitted, and an after photo of
+              each to be completed. For example waste bins at the clinic, or the hand-washing point.
+            </p>
+            {(content.photo_spots || []).map((spot, i) => (
+              <div key={spot.key} className="flex gap-2">
+                <input value={spot.label} maxLength={120} aria-label={`Photo spot ${i + 1}`}
+                  onChange={(e) => set('photo_spots', content.photo_spots.map((x, xi) => (xi === i ? { ...x, label: e.target.value } : x)))}
+                  className={field} />
+                <button type="button" onClick={() => set('photo_spots', content.photo_spots.filter((_, xi) => xi !== i))}
+                  aria-label={`Remove photo spot ${i + 1}`} className={secondaryButton}>Remove</button>
+              </div>
+            ))}
+            {(content.photo_spots || []).length < 8 && (
+              <button type="button" onClick={() => {
+                const spots = content.photo_spots || [];
+                const label = `Place ${spots.length + 1}`;
+                set('photo_spots', [...spots, { key: spotKey(label, spots.map((x) => x.key)), label }]);
+              }} className={`${secondaryButton} inline-flex items-center gap-1.5`}>
+                <Plus aria-hidden="true" className="h-4 w-4" /> Add a place to photograph
+              </button>
+            )}
+          </div>
+        )}
+      </fieldset>
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex gap-2">

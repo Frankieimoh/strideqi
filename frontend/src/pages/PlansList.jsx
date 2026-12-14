@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Search } from 'lucide-react';
 import { useApi } from '../lib/api.js';
 import { STATUS, reviewerName, statusLabel } from '../lib/planStatus.js';
 import { reviewStep } from '../lib/planGuide.js';
+import MeetingsPanel from '../components/meetings/MeetingsPanel.jsx';
 
 const GUIDE_KEY = 'ecews_bridge_cqi_hide_plan_guide';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -128,8 +129,34 @@ function describe(plan, assignments) {
   }
 }
 
+// Board 16: the CQI Plans page has two tabs, the plans and the CQI meetings.
 export default function PlansList({ token, roles = [], onSessionExpired }) {
   const api = useApi(token, onSessionExpired);
+  const [params] = useSearchParams();
+  const view = params.get('view') === 'meetings' ? 'meetings' : 'plans';
+  const tab = (id, text, to) => (
+    <Link
+      to={to}
+      aria-current={view === id ? 'page' : undefined}
+      className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${view === id ? 'border-[#087f73] text-[#064b3e]' : 'border-transparent text-[#4a6660] hover:text-[#17322d]'}`}
+    >
+      {text}
+    </Link>
+  );
+  return (
+    <div className="space-y-5">
+      <nav aria-label="Plans and meetings" className="flex gap-1 border-b border-[#cddcd7]">
+        {tab('plans', 'Plans', '/plans')}
+        {tab('meetings', 'CQI meetings', '/plans?view=meetings')}
+      </nav>
+      {view === 'meetings'
+        ? <MeetingsPanel api={api} roles={roles} />
+        : <PlansView api={api} roles={roles} />}
+    </div>
+  );
+}
+
+function PlansView({ api, roles }) {
   const [plans, setPlans] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');

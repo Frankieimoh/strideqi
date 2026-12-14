@@ -2,7 +2,8 @@
 // migration, then adds the test places and accounts. Runs before each test run
 // (npm test). Your normal database is never touched.
 import { spawnSync } from 'node:child_process';
-import { BACKEND_DIR, MAIN_DB_NAME, TEST_DB, TEST_DB_URL, databaseUrl, pg } from '../lib/env.mjs';
+import { rmSync } from 'node:fs';
+import { BACKEND_DIR, MAIN_DB_NAME, TEST_DB, TEST_DB_URL, UPLOAD_DIR, databaseUrl, pg } from '../lib/env.mjs';
 import { PEOPLE, PLACES } from '../lib/people.mjs';
 
 const admin = new pg.Client({ connectionString: databaseUrl('postgres') });
@@ -11,6 +12,7 @@ await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE 
 await admin.query(`DROP DATABASE IF EXISTS ${TEST_DB}`);
 await admin.query(`CREATE DATABASE ${TEST_DB}`);
 await admin.end();
+rmSync(UPLOAD_DIR, { recursive: true, force: true });
 console.log(`Test database ${TEST_DB} created (your database ${MAIN_DB_NAME} is not touched).`);
 
 const migrate = spawnSync(process.execPath, ['src/database/migrate.js'], {

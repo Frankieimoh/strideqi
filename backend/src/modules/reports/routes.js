@@ -8,7 +8,7 @@ import { GON_SEEN_SQL, PLAN_VIEW_SQL, coversSql } from '../shared/permissions.js
 import { VISIBLE_SQL } from '../recommendations/rules.js';
 import { filterOptions, periodOf } from '../dashboard/service.js';
 import { causeCodes } from '../cqi/rootCauses.js';
-import { towardsTarget } from '../cqi/resultsRules.js';
+import { runSignal, towardsTarget } from '../cqi/resultsRules.js';
 import {
   ACTIVITY_STATUS_LABELS, FREQUENCY_LABELS, GAP_SOURCE_LABELS, LEVEL_LABELS, REC_STATUS_LABELS, REPORTS,
   RESULT_CHECK_LABELS, ROLE_LABELS, approvalLabel, canUseReport, progressStatus, quarterOf, reportsFor
@@ -189,7 +189,9 @@ async function results(userId, q) {
             to_char(o.target_date, 'YYYY-MM-DD') AS target_date,
             b.value AS baseline, b.status AS baseline_status,
             m.value AS latest, m.status AS latest_status, m.month AS latest_month,
-            e.value AS endline, e.status AS endline_status
+            e.value AS endline, e.status AS endline_status,
+            (SELECT array_agg(x.value::float8 ORDER BY CASE x.kind WHEN 'baseline' THEN 0 WHEN 'monthly' THEN 1 ELSE 2 END, x.period_start)
+             FROM objective_results x WHERE x.objective_id = o.id AND x.status = 'verified') AS verified_values
      FROM cqi_objectives o
      JOIN cqi_plans p ON p.id = o.plan_id
      JOIN facilities f ON f.id = p.facility_id
@@ -222,7 +224,11 @@ async function results(userId, q) {
     endline_check: r.endline == null ? '' : RESULT_CHECK_LABELS[r.endline_status],
     target: num(r.target),
     target_date: r.target_date || '',
-    towards_target: num(towardsTarget(r.baseline ?? r.planned_baseline, r.endline ?? r.latest, r.target))
+    towards_target: num(towardsTarget(r.baseline ?? r.planned_baseline, r.endline ?? r.latest, r.target)),
+    ...(() => {
+      const signal = runSignal((r.verified_values || []).map(Number));
+      return { median: num(signal.median), run_chart: signal.text };
+    })()
   }));
 }
 

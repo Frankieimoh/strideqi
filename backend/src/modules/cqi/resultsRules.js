@@ -164,3 +164,25 @@ export const VERIFY_LIST_SQL = `(
     WHERE sa.user_id = $1 AND sr.code = 'super_admin' AND sa.scope_type = 'national'
   )
 )`;
+
+// Run chart signal (board 16), the same rule as the page's run chart
+// (frontend lib/runChart.js): the median of the verified numbers in time
+// order (baseline, months, endline), and a shift when 6 or more verified
+// points in a row sit on one side of it. Needs 3 verified numbers.
+export const SHIFT_RUN = 6;
+export function runSignal(values) {
+  const v = values.filter((x) => Number.isFinite(x));
+  if (v.length < 3) return { median: null, shift: null, text: v.length ? 'Too few verified numbers' : '' };
+  const sorted = [...v].sort((a, b) => a - b);
+  const mid = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+  let best = null;
+  let run = null;
+  for (const x of v) {
+    if (x === mid) continue;
+    const side = x > mid ? 'above' : 'below';
+    run = run && run.side === side ? { side, count: run.count + 1 } : { side, count: 1 };
+    if (!best || run.count >= best.count) best = { ...run }; // an equal later run wins: it is the latest news
+  }
+  const shift = best && best.count >= SHIFT_RUN ? best : null;
+  return { median: mid, shift, text: shift ? `Shift: ${shift.count} points ${shift.side} the median` : 'No shift yet' };
+}

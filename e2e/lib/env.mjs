@@ -19,6 +19,8 @@ export const API_URL = `http://localhost:${API_PORT}/api`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
 export const TEST_DB = 'cqi_test';
+// Photos and attendance sheets saved during the tests (emptied by reset-db).
+export const UPLOAD_DIR = path.join(E2E_DIR, 'test-uploads');
 
 // Reads backend/.env (KEY=value lines). Nothing here is printed.
 function readEnvFile(file) {

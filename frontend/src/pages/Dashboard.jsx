@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   ChevronRight,
   CornerUpLeft,
+  CalendarX2,
   Lightbulb,
   ShieldCheck,
   Building2,
@@ -502,6 +503,19 @@ export default function Dashboard({
   const isMe = roleCodes.includes('me_officer');
   const isGon = roleCodes.includes('gon_administrator');
   const isOversight = roleCodes.some((code) => ['super_admin', 'national_admin', 'state_admin'].includes(code));
+  // Board 16: LGA Supervisors and State CQI Coordinators see which facilities
+  // have had no CQI meeting that counts this period (each state's own choice).
+  const watchesMeetings = roleCodes.some((code) => ['lga_supervisor', 'state_coordinator'].includes(code))
+    && roles.some((role) => role.scopeType !== 'facility');
+  const [meetingState, setMeetingState] = useState(null);
+  useEffect(() => {
+    if (!watchesMeetings) return undefined;
+    let active = true;
+    request('/meetings/facilities')
+      .then((rows) => { if (active) setMeetingState(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (active) setMeetingState(null); });
+    return () => { active = false; };
+  }, [request, watchesMeetings, reloads]);
 
   const stateOptions = options?.states ?? [];
   const lgaOptions = (options?.lgas ?? []).filter((lga) => !filters.state || lga.state_id === filters.state);
@@ -599,6 +613,19 @@ export default function Dashboard({
       label: 'Your recommendations still open',
       note: 'Not yet marked addressed',
       to: '/recommendations?view=mine'
+    });
+  }
+  if (watchesMeetings && meetingState) {
+    const missing = meetingState.filter((f) => !f.met_this_period);
+    const kinds = new Set(meetingState.map((f) => f.meeting_frequency));
+    const period = kinds.size === 1 && kinds.has('monthly') ? 'this month' : kinds.size === 1 ? 'this quarter' : 'this period';
+    cards.push({
+      icon: CalendarX2,
+      count: missing.length,
+      label: `Facilities with no CQI meeting ${period}`,
+      note: missing.length ? `${missing.slice(0, 2).map((f) => f.name).join(', ')}${missing.length > 2 ? ` and ${missing.length - 2} more` : ''}` : '',
+      to: '/plans?view=meetings',
+      tone: 'urgent'
     });
   }
   cards.push({ icon: AlertTriangle, count: attention.overdue_actions, label: 'Overdue activities', note: 'Past their due date and not completed', to: '/plans', tone: 'urgent' });

@@ -81,8 +81,21 @@ export async function completionChecks(client, plan) {
       label: 'No progress report is waiting for validation',
       issues: waiting ? [`${waiting} progress ${waiting === 1 ? 'report is' : 'reports are'} waiting on the Progress tab`] : []
     }
-  ].map((c) => ({ ...c, ok: c.issues.length === 0 }));
-  return { checks, ready: checks.every((c) => c.ok) };
+  ];
+  // Board 16: a plan with photo spots needs an after photo of each spot.
+  const spots = Array.isArray(plan.photo_spots) ? plan.photo_spots : [];
+  if (spots.length) {
+    const have = new Set((await client.query(
+      `SELECT DISTINCT spot_key FROM cqi_attachments WHERE plan_id = $1 AND purpose = 'after'`, [plan.id]
+    )).rows.map((r) => r.spot_key));
+    checks.push({
+      key: 'after_photos',
+      label: 'An after photo of every photo spot',
+      issues: spots.filter((s) => !have.has(s.key)).map((s) => `Add an after photo on the Results tab: ${s.label}`)
+    });
+  }
+  const marked = checks.map((c) => ({ ...c, ok: c.issues.length === 0 }));
+  return { checks: marked, ready: marked.every((c) => c.ok) };
 }
 
 async function isFocalFor(userId, facilityId) {

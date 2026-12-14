@@ -1,7 +1,7 @@
 // Playwright settings for the ECEWS Bridge CQI tests.
 // Run with:  npm test   (makes a fresh test database first, then runs the tests)
 import { defineConfig, devices } from '@playwright/test';
-import { API_PORT, API_URL, BACKEND_DIR, FRONTEND_DIR, TEST_DB_URL, WEB_PORT, WEB_URL } from './lib/env.mjs';
+import { API_PORT, API_URL, BACKEND_DIR, FRONTEND_DIR, TEST_DB_URL, UPLOAD_DIR, WEB_PORT, WEB_URL } from './lib/env.mjs';
 
 const watching = process.argv.includes('--headed');
 
@@ -43,6 +43,8 @@ export default defineConfig({
         FRONTEND_ORIGIN: WEB_URL,
         NODE_ENV: 'test',
         COOKIE_SECURE: 'false',
+        // Test photos and attendance sheets go to a folder of their own.
+        UPLOAD_DIR: UPLOAD_DIR,
         // The tests never call an AI service.
         AI_PROVIDER: '',
         AI_API_KEY: ''

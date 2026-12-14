@@ -72,7 +72,7 @@ export default function TemplateView({ api, template, onClose, footer }) {
     ['objectives', `Objectives and measures (${objectives.length})`],
     ['activities', `Activities and timeline (${activities.length})`],
     ...(pdsa.length ? [['pdsa', `PDSA ideas (${pdsa.length})`]] : []),
-    ...(c.safeguards || c.balancing_measures ? [['safeguards', 'Safeguards']] : [])
+    ...(c.safeguards || c.balancing_measures || c.evidence === 'numbers_and_photos' ? [['safeguards', c.evidence === 'numbers_and_photos' ? 'Evidence and safeguards' : 'Safeguards']] : [])
   ];
 
   return (
@@ -210,6 +210,12 @@ export default function TemplateView({ api, template, onClose, footer }) {
             <div className="space-y-3">
               {c.safeguards && <p className="rounded-lg border border-[#f1d9ad] bg-[#fff8ec] p-3 text-[#3d2a00]">{c.safeguards}</p>}
               {c.balancing_measures && <p><span className="font-semibold text-[#17322d]">Balancing measures:</span> {c.balancing_measures}</p>}
+              {c.evidence === 'numbers_and_photos' && (
+                <div>
+                  <p className="font-semibold text-[#17322d]">Evidence: numbers and before and after photos of</p>
+                  <ul className="mt-1 list-disc pl-5">{(c.photo_spots || []).map((s) => <li key={s.key}>{s.label}</li>)}</ul>
+                </div>
+              )}
             </div>
           )}
         </div>

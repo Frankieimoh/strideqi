@@ -443,6 +443,14 @@ for (const [action, status] of [['verify', 'verified'], ['return', 'returned']])
       );
       await audit(c, req.user.id, `cqi.result.${status}`, 'objective_result', current.id,
         { plan_id: current.plan_id, kind: current.kind });
+      // Board 16: verifying the endline also verifies the plan's after photos.
+      if (action === 'verify' && current.kind === 'endline') {
+        await c.query(
+          `UPDATE cqi_attachments SET verified_by = $2, verified_at = now()
+           WHERE plan_id = $1 AND purpose = 'after' AND verified_at IS NULL`,
+          [current.plan_id, req.user.id]
+        );
+      }
 
       if (action === 'return') {
         const focals = (await c.query(
@@ -507,6 +515,16 @@ router.post('/results/:id/unverify', asyncRoute(async (req, res) => {
     );
     await audit(c, req.user.id, 'cqi.result.unverified', 'objective_result', current.id,
       { plan_id: current.plan_id, kind: current.kind, reason });
+    if (current.kind === 'endline') {
+      // The after photos wait again too, unless another endline of the plan is still verified.
+      await c.query(
+        `UPDATE cqi_attachments SET verified_by = NULL, verified_at = NULL
+         WHERE plan_id = $1 AND purpose = 'after'
+           AND NOT EXISTS (SELECT 1 FROM objective_results r JOIN cqi_objectives o ON o.id = r.objective_id
+                           WHERE o.plan_id = $1 AND r.kind = 'endline' AND r.status = 'verified' AND r.id <> $2)`,
+        [current.plan_id, current.id]
+      );
+    }
     const focals = (await c.query(
       `SELECT DISTINCT a.user_id FROM user_role_assignments a JOIN roles r ON r.id = a.role_id
        WHERE r.code = 'facility_focal' AND a.facility_id = $1`,

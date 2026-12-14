@@ -16,3 +16,7 @@ coverage/
 !backend/aks_facilities_import.sql
 !backend/crs_facilities_import.sql
 !backend/facility_coordinates_import.sql
+
+# Photos and attendance sheets saved by the app (board 16) and by the tests
+backend/uploads/
+e2e/test-uploads/

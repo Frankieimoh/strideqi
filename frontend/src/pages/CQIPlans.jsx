@@ -12,6 +12,7 @@ import ResultsTab from '../components/plan/ResultsTab.jsx';
 import CompletionPanel from '../components/plan/CompletionPanel.jsx';
 import PlanRecommendations from '../components/plan/PlanRecommendations.jsx';
 import PrintPlanButton from '../components/plan/PrintPlanButton.jsx';
+import PlanEvidence from '../components/plan/PlanEvidence.jsx';
 import ActionsTab from '../components/plan/ActionsTab.jsx';
 import { usePlanPdsa } from '../lib/pdsa.js';
 import RootCausesTab from '../components/plan/RootCausesTab.jsx';
@@ -173,15 +174,30 @@ export default function CQIPlans({
     : null;
   const planRecs = recs.planId === selectedPlan?.id ? recs.data : null;
   const waitingRecs = (planRecs?.recommendations || []).filter((r) => r.can_acknowledge).length;
+  // Board 15 (14 December 2026): until a plan is approved, Progress is hidden,
+  // and Results until it is submitted (nothing can be done there yet); the three working
+  // tabs are numbered in the order to fill them.
+  const planApproved = selectedPlan?.approval_status === 'approved';
+  const step = (n, label) => (planApproved ? label : `${n} ${label}`);
+  // The people writing a draft enter the baseline with each objective, so they
+  // see Results once the plan is submitted. Others (M&E checking a baseline) always see it.
+  const showResults = Boolean(selectedPlan)
+    && (!['draft', 'revision_required'].includes(selectedPlan.approval_status) || !canEditPlan(selectedPlan));
   const planTabs = [
     { path: `${planBase}/overview`, label: 'Overview', count: waitingRecs || null, alert: waitingRecs > 0, countLabel: 'waiting for your reply' },
-    { path: `${planBase}/causes`, label: 'Root Causes', count: causes.length ? `${priorityCauses} priority` : null },
-    { path: `${planBase}/objectives`, label: 'SMART Objectives', count: savedObjectives.length },
-    { path: `${planBase}/actions`, label: 'Action Plans', count: actions.length },
-    { path: `${planBase}/progress`, label: 'Progress' },
-    { path: `${planBase}/results`, label: 'Results' },
+    { path: `${planBase}/causes`, label: step(1, 'Root Causes'), count: causes.length ? `${priorityCauses} priority` : null },
+    { path: `${planBase}/objectives`, label: step(2, 'SMART Objectives'), count: savedObjectives.length },
+    { path: `${planBase}/actions`, label: step(3, 'Action Plans'), count: actions.length },
+    ...(planApproved ? [{ path: `${planBase}/progress`, label: 'Progress' }] : []),
+    ...(showResults ? [{ path: `${planBase}/results`, label: 'Results' }] : []),
     { path: `${planBase}/review`, label: 'Review & Approval', count: commentCount || null }
   ];
+  // The Next button under each working tab of a plan being written.
+  const nextStep = {
+    causes: { to: `${planBase}/objectives`, text: 'Next: SMART Objectives' },
+    objectives: { to: `${planBase}/actions`, text: 'Next: Action Plans' },
+    actions: { to: `${planBase}/overview`, text: 'Back to Overview to submit' }
+  }[tab];
 
 
   useEffect(() => {
@@ -378,6 +394,10 @@ export default function CQIPlans({
         />
       )}
 
+      {selectedPlan && tab === 'overview' && (
+        <PlanEvidence api={api} plan={selectedPlan} resultsPath={`${planBase}/results`} onChanged={reloadApproval} />
+      )}
+
       {selectedPlan && tab === 'overview' && selectedPlan.approval_status === 'approved' && !selectedPlan.is_example && (
         <CompletionPanel api={api} plan={selectedPlan} planBase={planBase} onChanged={refreshSelectedPlan} />
       )}
@@ -417,7 +437,13 @@ export default function CQIPlans({
         />
       )}
 
-      {selectedPlan && tab === 'progress' && (
+      {selectedPlan && ((tab === 'progress' && !planApproved) || (tab === 'results' && !showResults)) && (
+        <p role="note" className="rounded-lg bg-[#f2f7fd] p-4 text-sm text-[#1d4f91]">
+          {tab === 'progress' ? 'Progress is reported once the plan is approved.' : 'Results open once the plan is submitted. The baseline is entered with each SMART objective.'}
+        </p>
+      )}
+
+      {selectedPlan && tab === 'progress' && planApproved && (
         <ProgressTab
           api={api}
           plan={selectedPlan}
@@ -434,7 +460,7 @@ export default function CQIPlans({
         />
       )}
 
-      {selectedPlan && tab === 'results' && (
+      {selectedPlan && tab === 'results' && showResults && (
         <ResultsTab
           api={api}
           plan={selectedPlan}
@@ -468,6 +494,14 @@ export default function CQIPlans({
             }
           } : null}
         />
+      )}
+
+      {selectedPlan && nextStep && canEditPlan(selectedPlan) && (
+        <div className="flex justify-end border-t border-[#e3ece9] pt-4">
+          <Link to={nextStep.to} className="inline-flex items-center gap-1.5 rounded-lg bg-[#087f73] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066a60]">
+            {nextStep.text} →
+          </Link>
+        </div>
       )}
 
     </div>

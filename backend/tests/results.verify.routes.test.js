@@ -37,6 +37,7 @@ async function review(action, implementationStatus, comments = '') {
       if (sql.includes('AS ok FROM facilities f')) return { rowCount: 1, rows: [{ ok: true }] };
       if (sql.includes('UPDATE objective_results')) { updates.push(params); return { rowCount: 1, rows: [] }; }
       if (sql.includes('INSERT INTO audit_logs') || sql.includes('INSERT INTO notifications')) return { rowCount: 1, rows: [] };
+      if (sql.includes('UPDATE cqi_attachments')) return { rowCount: 0, rows: [] }; // after photos follow the endline
       if (sql.includes("r.code = 'facility_focal'")) return { rowCount: 0, rows: [] };
       throw new Error(`Unexpected transaction query: ${sql}`);
     },

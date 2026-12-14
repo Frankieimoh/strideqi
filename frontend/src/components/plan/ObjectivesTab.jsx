@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Circle, Lightbulb, Plus, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { SMART_CRITERIA, smartCheck, formatValue, formatLongDate } from '../../lib/smart.js';
 import { coachObjective } from '../../lib/smartCoach.js';
+import PopUp, { CloseButton } from '../layout/PopUp.jsx';
 
 const UNITS = [
   ['Percent', 'Percent (%)'],
@@ -41,7 +42,7 @@ const toForm = (item) => ({
   bl_end: item?.baseline_record?.period_end || '',
   bl_count: text(item?.baseline_record?.numerator),
   bl_total: text(item?.baseline_record?.denominator),
-  bl_source: item?.baseline_record?.source_note || '',
+  bl_source: item?.baseline_record?.source_note || item?.data_source || '',
   bl_note: item?.baseline_record?.note || '',
   baseline: item?.baseline == null ? '' : String(Number(item.baseline)),
   target: item?.target == null ? '' : String(Number(item.target)),
@@ -203,6 +204,8 @@ const BASELINE_STATUS = {
 
 /** The baseline: the starting number, the period and count it came from, and the source. */
 function BaselineFields({ form, set, record, legacy }) {
+  // Board 15: how the number is measured sits with the baseline, under Count
+  // and Total, instead of a separate "How it is measured" box.
   const percent = isPercent(form.unit);
   const locked = record?.status === 'verified';
   const worked = percentFrom(form.bl_count, form.bl_total);
@@ -235,15 +238,24 @@ function BaselineFields({ form, set, record, legacy }) {
         </label>
       </div>
       {percent ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <label className={label}>Count
-            <input type="number" min="0" inputMode="numeric" disabled={locked} value={form.bl_count} onChange={set('bl_count')} className={`${field} w-32`} />
-          </label>
-          <span className="pb-2 text-sm text-[#4a6660]">of</span>
-          <label className={label}>Total
-            <input type="number" min="1" inputMode="numeric" disabled={locked} value={form.bl_total} onChange={set('bl_total')} className={`${field} w-32`} />
-          </label>
-          <p aria-live="polite" className="rounded-lg bg-[#e3f2ed] px-3 py-2 text-sm font-semibold text-[#06695f]">
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className={label}>Count (numerator)
+                <input type="number" min="0" inputMode="numeric" disabled={locked} value={form.bl_count} onChange={set('bl_count')} className={field} />
+              </label>
+              <input aria-label="Numerator definition" maxLength={300} value={form.numerator_definition} onChange={set('numerator_definition')}
+                className={`${field} text-xs`} placeholder="What is counted, e.g. clients with a sample taken" />
+            </div>
+            <div className="space-y-1">
+              <label className={label}>Total (denominator)
+                <input type="number" min="1" inputMode="numeric" disabled={locked} value={form.bl_total} onChange={set('bl_total')} className={field} />
+              </label>
+              <input aria-label="Denominator definition" maxLength={300} value={form.denominator_definition} onChange={set('denominator_definition')}
+                className={`${field} text-xs`} placeholder="Out of whom, e.g. clients due a viral load test" />
+            </div>
+          </div>
+          <p aria-live="polite" className="inline-block rounded-lg bg-[#e3f2ed] px-3 py-2 text-sm font-semibold text-[#06695f]">
             {worked == null ? 'Baseline: enter both numbers' : `Baseline = ${worked}%`}
           </p>
         </div>
@@ -292,7 +304,7 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
           // How it is measured: saved, but not sent to the AI check.
           numerator_definition: form.numerator_definition.trim() || null,
           denominator_definition: form.denominator_definition.trim() || null,
-          data_source: form.data_source.trim() || null,
+          data_source: form.data_source.trim() || form.bl_source.trim() || null,
           baseline_record: record?.status !== 'verified' && hasBaselineEntry(form) ? {
             period_start: form.bl_start || null,
             period_end: form.bl_end || null,
@@ -322,8 +334,12 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
   }
 
   return (
-    <form noValidate onSubmit={save} aria-label={item ? 'Edit objective' : 'New objective'} className="rounded-xl border-2 border-[#087f73] bg-white p-5">
-      <h4 className="font-semibold text-[#17322d]">{item ? 'Edit objective' : 'New objective'}</h4>
+    <PopUp onClose={onCancel} labelledBy="objective-editor-title" className="w-[min(1120px,96vw)]">
+    <form noValidate onSubmit={save} aria-label={item ? 'Edit objective' : 'New objective'} className="bg-white p-5">
+      <div className="flex items-start justify-between gap-3">
+        <h4 id="objective-editor-title" className="text-lg font-semibold text-[#17322d]">{item ? 'Edit objective' : 'New objective'}</h4>
+        <CloseButton onClick={onCancel} />
+      </div>
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
           <label className={label}>
@@ -350,30 +366,18 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
             </label>
           </div>
           <BaselineFields form={form} set={set} record={record} legacy={legacy} />
-          <fieldset className="rounded-lg border border-[#e0e9e6] p-3">
-            <legend className="px-1 text-sm font-semibold text-[#2e4a44]">How it is measured <span className="font-normal text-[#4a6660]">(optional)</span></legend>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className={label}>Numerator (what is measured)
-                <input maxLength={300} value={form.numerator_definition} onChange={set('numerator_definition')} className={field} />
-              </label>
-              <label className={label}>Denominator (the whole group)
-                <input maxLength={300} value={form.denominator_definition} onChange={set('denominator_definition')} className={field} />
-              </label>
-              <label className={label}>Data source
-                <input maxLength={300} value={form.data_source} onChange={set('data_source')} className={field} />
-              </label>
-            </div>
-          </fieldset>
-          <label className={label}>
-            Why it is achievable
-            <span className="block text-xs font-normal text-[#4a6660]">Resources, staff or past results that make this target realistic.</span>
-            <textarea rows={2} value={form.feasibility_evidence} onChange={set('feasibility_evidence')} className={field} />
-          </label>
-          <label className={label}>
-            Why it matters
-            <span className="block text-xs font-normal text-[#4a6660]">The effect on clients or the programme.</span>
-            <textarea rows={2} value={form.relevance_rationale} onChange={set('relevance_rationale')} className={field} />
-          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={label}>
+              Why it is achievable
+              <textarea rows={2} value={form.feasibility_evidence} onChange={set('feasibility_evidence')} className={field}
+                placeholder="One sentence: staff, tools or past results" />
+            </label>
+            <label className={label}>
+              Why it matters
+              <textarea rows={2} value={form.relevance_rationale} onChange={set('relevance_rationale')} className={field}
+                placeholder="One sentence: the effect on clients" />
+            </label>
+          </div>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex gap-2">
             <button type="submit" disabled={busy || !form.statement.trim()} className={primaryButton}>
@@ -394,6 +398,7 @@ function Editor({ api, plan, item, aiEnabled, onCancel, onSaved }) {
         </div>
       </div>
     </form>
+    </PopUp>
   );
 }
 
@@ -557,9 +562,11 @@ export default function ObjectivesTab({ api, plan, objectives, loading, error, a
         </div>
       )}
 
-      {objectives.map((item, index) => (editing === item.id ? (
+      {objectives.filter((item) => editing === item.id).map((item) => (
         <Editor key={item.id} api={api} plan={plan} item={item} aiEnabled={aiEnabled} onCancel={() => setEditing(null)} onSaved={saved} />
-      ) : (
+      ))}
+
+      {objectives.map((item, index) => (
         <ObjectiveCard
           key={item.id}
           item={item}
@@ -572,7 +579,7 @@ export default function ObjectivesTab({ api, plan, objectives, loading, error, a
           api={api}
           planTitle={plan.title}
         />
-      )))}
+      ))}
     </div>
   );
 }

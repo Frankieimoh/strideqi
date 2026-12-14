@@ -5,11 +5,13 @@ import {
   KIND_LABEL,
   RESULT_STATUS,
   lastMonth,
-  monthName,
   periodText,
   resultText,
   valueText
 } from '../../lib/results.js';
+import PopUp, { CloseButton } from '../layout/PopUp.jsx';
+import RunChart from './RunChart.jsx';
+import PlanPhotos from './PlanPhotos.jsx';
 
 // The plan's Results tab (requirements section 13). Each SMART objective is
 // measured with numbers: the baseline (needed before the plan is submitted),
@@ -40,60 +42,6 @@ export function StatusBadge({ status }) {
   );
 }
 
-// ------------------------------------------------------------- trend
-
-/** Baseline, monthly results and endline against the target. Filled dots are verified. */
-function TrendChart({ objective }) {
-  const points = objective.results.map((r) => ({
-    label: r.kind === 'monthly' ? monthName(r.period_start.slice(0, 7)) : KIND_LABEL[r.kind],
-    value: Number(r.value),
-    verified: r.status === 'verified'
-  }));
-  if (points.length < 2) return null;
-  const target = objective.target == null ? null : Number(objective.target);
-  const values = [...points.map((p) => p.value), ...(target == null ? [] : [target])];
-  let lo = Math.min(...values);
-  let hi = Math.max(...values);
-  const pad = Math.max((hi - lo) * 0.15, 1);
-  lo -= pad;
-  hi += pad;
-  const W = 640;
-  const H = 150;
-  const left = 48;
-  const right = 48;
-  const top = 14;
-  const bottom = 30;
-  const x = (i) => left + (points.length === 1 ? 0 : (i * (W - left - right)) / (points.length - 1));
-  const y = (v) => top + ((hi - v) * (H - top - bottom)) / (hi - lo);
-  const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
-  const summary = `${points.map((p) => `${p.label} ${valueText(p.value, objective.unit)}`).join(', ')}${target == null ? '' : `; target ${valueText(target, objective.unit)}`}`;
-
-  return (
-    <figure className="max-w-3xl rounded-lg border border-[#e3ece9] bg-[#fbfdfc] p-2">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Results so far: ${summary}`} className="h-auto w-full">
-        {target != null && (
-          <g>
-            <line x1={left} x2={W - right} y1={y(target)} y2={y(target)} stroke="#087f73" strokeWidth="1.5" strokeDasharray="5 4" />
-            <text x={W - 4} y={y(target) - 5} textAnchor="end" fontSize="11" fill="#064b3e">Target {valueText(target, objective.unit)}</text>
-          </g>
-        )}
-        <line x1={left} x2={W - right} y1={H - bottom} y2={H - bottom} stroke="#dfe7e4" />
-        <path d={path} fill="none" stroke="#2e6b60" strokeWidth="2" />
-        {points.map((p, i) => (
-          <g key={i}>
-            <circle cx={x(i)} cy={y(p.value)} r="5" fill={p.verified ? '#064b3e' : '#ffffff'} stroke="#064b3e" strokeWidth="2" />
-            <text x={x(i)} y={y(p.value) - 9} textAnchor="middle" fontSize="11" fill="#17322d">{valueText(p.value, objective.unit)}</text>
-            <text x={x(i)} y={H - 10} textAnchor="middle" fontSize="11" fill="#4d6660">{p.label}</text>
-          </g>
-        ))}
-      </svg>
-      <figcaption className="px-1 text-xs text-[#4a6660]">
-        Filled dots are verified by M&E; open dots are not verified yet.
-      </figcaption>
-    </figure>
-  );
-}
-
 // ------------------------------------------------------------- form
 
 function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
@@ -105,7 +53,8 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
     numerator: result?.numerator ?? '',
     denominator: result?.denominator ?? '',
     value: result?.value ?? '',
-    source_note: result?.source_note || '',
+    // A new result starts with the source used last time for this objective.
+    source_note: result ? result.source_note || '' : [...objective.results].reverse().find((r) => r.source_note)?.source_note || '',
     note: result?.note || ''
   }));
   const [busy, setBusy] = useState(false);
@@ -143,8 +92,15 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
 
   const title = `${result ? 'Correct' : 'Record'} the ${kind === 'monthly' ? 'monthly result' : kind}`;
   return (
-    <form onSubmit={submit} aria-label={title} className="space-y-3 rounded-xl border border-[#b4c9c3] bg-white p-4">
-      <h5 className="font-semibold text-[#17322d]">{title}</h5>
+    <PopUp onClose={onCancel} labelledBy={`${id}-title`} className="w-[min(720px,95vw)]">
+    <div className="flex items-start justify-between gap-3 border-b border-[#e0e9e6] px-5 py-4">
+      <div className="min-w-0">
+        <h5 id={`${id}-title`} className="text-lg font-semibold text-[#17322d]">{title}</h5>
+        <p className="text-sm text-[#4a6660]">{objective.statement}</p>
+      </div>
+      <CloseButton onClick={onCancel} />
+    </div>
+    <form onSubmit={submit} aria-label={title} className="space-y-3 px-5 py-4">
       {result?.status === 'returned' && result.review_comment && (
         <p className="rounded-lg bg-[#fde8e4] p-3 text-sm text-[#8f2b1c]"><strong>M&E comment:</strong> {result.review_comment}</p>
       )}
@@ -210,6 +166,7 @@ function ResultForm({ api, objective, kind, result, today, onDone, onCancel }) {
         <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : result?.status === 'returned' ? 'Save and send back to M&E' : 'Save'}</button>
       </div>
     </form>
+    </PopUp>
   );
 }
 
@@ -367,7 +324,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
         </p>
       )}
 
-      <TrendChart objective={objective} />
+      <RunChart objective={objective} />
 
       {objective.results.length > 0 && (
         <div className="overflow-x-auto">
@@ -425,7 +382,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
 
       {message && <p role="status" className="rounded-lg bg-[#e6f4f0] p-3 text-sm text-[#064b3e]">{message}</p>}
 
-      {editing ? (
+      {editing && (
         <ResultForm
           key={`${editing.kind}-${editing.result?.id || 'new'}`}
           api={api}
@@ -436,8 +393,8 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
           onDone={done}
           onCancel={() => setEditing(null)}
         />
-      ) : (
-        <div className="flex flex-wrap gap-2">
+      )}
+      <div className="flex flex-wrap gap-2">
           {canRecord('baseline') && !baselineOnObjective && !baseline && (
             <button type="button" onClick={() => { setMessage(''); setEditing({ kind: 'baseline' }); }} className={primaryButton}>Record the baseline</button>
           )}
@@ -447,8 +404,7 @@ function ObjectiveResults({ api, objective, index, kinds, canVerify, planApprove
           {canRecord('endline') && !endline && (
             <button type="button" onClick={() => { setMessage(''); setEditing({ kind: 'endline' }); }} className={secondaryButton}>Record the endline</button>
           )}
-        </div>
-      )}
+      </div>
     </article>
   );
 }
@@ -498,6 +454,7 @@ export default function ResultsTab({ api, plan, onChanged }) {
       {body && plan.approval_status === 'under_review' && body.recordable_kinds.length === 0 && (
         <p className="text-sm text-[#4a6660]">The plan is being reviewed. Results can be added again once it is returned or approved.</p>
       )}
+      {body && <PlanPhotos api={api} plan={plan} where="results" onChanged={onChanged} />}
       {body?.objectives.map((o, i) => (
         <ObjectiveResults
           key={o.id}

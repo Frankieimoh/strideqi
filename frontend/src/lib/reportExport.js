@@ -4,6 +4,7 @@
 
 import { CAUSE_CATEGORIES } from './rootCauses.js';
 import { BRAND } from './brand.js';
+import { runChartData, runChartSvg, shiftText } from './runChart.js';
 
 const safe = (text) => String(text).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 const stamp = () => new Date().toISOString().slice(0, 10);
@@ -149,6 +150,18 @@ export async function downloadPlanPdf(data) {
     ];
   });
 
+  // Board 16: a run chart for each objective with two or more results.
+  const charts = objectives.map((o, i) => ({ o, i, data: runChartData(o) })).filter((c) => c.data.points.length >= 2);
+  const runCharts = charts.length ? [
+    { text: 'Run charts', style: 'h2' },
+    { text: 'Solid dots are verified by M&E; hollow dots are waiting. The median uses verified numbers only.', fontSize: 8, color: muted },
+    ...charts.flatMap(({ o, i, data }) => [
+      { text: `Objective ${i + 1}: ${o.statement}`, fontSize: 9, bold: true, margin: [0, 8, 0, 2] },
+      { svg: runChartSvg(data, { width: 640, height: 190 }), width: 500 },
+      ...(shiftText(data) ? [{ text: shiftText(data), fontSize: 8.5, color: '#064b3e' }] : [])
+    ])
+  ] : [];
+
   const objectiveNo = new Map(objectives.map((o, i) => [String(o.id), i + 1]));
   const actionRows = actions.map((a, i) => [
     cell(a.reference_no || i + 1), cell(a.title), cell(objectiveNo.get(String(a.objective_id)) || ''), cell(a.causes),
@@ -200,6 +213,7 @@ export async function downloadPlanPdf(data) {
       objectiveRows.length
         ? { table: { headerRows: 1, widths: [14, '*', 70, 80, 70, 62], body: [[head('#'), head('Objective'), head('Baseline'), head('Latest month'), head('Endline'), head('Target')], ...objectiveRows] } }
         : { text: 'No objectives recorded.', fontSize: 9, color: muted },
+      ...runCharts,
       { text: 'Activities (change ideas)', style: 'h2' },
       actionRows.length
         ? {

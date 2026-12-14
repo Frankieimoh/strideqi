@@ -47,7 +47,8 @@ async function planContent(client, planId) {
   // Same order as GET /cqi/plans/:id/root-causes, so "RC3" matches the screen.
   const causes=await client.query(`SELECT id,category,statement,gap_note,is_priority
     FROM cqi_root_causes WHERE plan_id=$1 ORDER BY position,created_at,id`,[planId]);
-  return {objectives:objectives.rows,actions:actions.rows,root_causes:causes.rows};
+  const photos=await client.query(`SELECT DISTINCT spot_key FROM cqi_attachments WHERE plan_id=$1 AND purpose='before'`,[planId]);
+  return {objectives:objectives.rows,actions:actions.rows,root_causes:causes.rows,before_photo_spots:photos.rows.map(r=>r.spot_key)};
 }
 // People who review a plan at a step (chains.js): the step's role at the
 // step's level over the plan's facility, else the Super Administrator.
@@ -120,7 +121,7 @@ router.get('/plans/:id/approval',asyncRoute(async(req,res)=>{
     const latest=versions.at(-1);
     const changes=versions.length>1?compareVersions(versions.at(-2).snapshot,latest.snapshot):[];
     const content=await planContent(c,plan.id);
-    const checklist=planChecklist(plan,content.objectives,content.actions,content.root_causes);
+    const checklist=planChecklist(plan,content.objectives,content.actions,content.root_causes,content.before_photo_spots);
     await c.query('COMMIT');
     let fallback=false;
     if(stage) fallback=(await stepReviewers(c,current,plan)).fallback;
@@ -155,8 +156,8 @@ router.post('/plans/:id/submit',asyncRoute(async(req,res)=>{
       await c.query('ROLLBACK');
       return res.status(409).json({error:`Nobody at this facility holds ${forFacility.skipped.map(s=>s.role_name||s.role_code).join(', ')}, and your state's approval chain has no other step. Ask the Super Administrator or your State CQI Coordinator.`});
     }
-    const {objectives,actions,root_causes}=await planContent(c,plan.id);
-    const checklist=planChecklist(plan,objectives,actions,root_causes);
+    const {objectives,actions,root_causes,before_photo_spots}=await planContent(c,plan.id);
+    const checklist=planChecklist(plan,objectives,actions,root_causes,before_photo_spots);
     if(!checklist.ready){
       await c.query('ROLLBACK');
       return res.status(400).json({error:'This plan is not ready to submit. Fix the items on the checklist first.',checklist});

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react';
 import { CATEGORY_LABEL, FREQUENCIES, FREQUENCY_LABEL } from '../../lib/rootCauses.js';
 import { cyclesByAction } from '../../lib/pdsa.js';
 import PdsaLog from './PdsaLog.jsx';
+import PopUp, { CloseButton } from '../layout/PopUp.jsx';
 
 const STATUSES = [
   ['pending', 'Not started'],
@@ -76,18 +77,22 @@ function CausePicker({ causes, picked, onToggle, causesPath }) {
   );
 }
 
-function Editor({ api, plan, item, objectives, causes, causesPath, defaultObjectiveId, assignees, assigneesError, onCancel, onSaved }) {
+function Editor({ api, plan, item, objectives, causes, causesPath, defaultObjectiveId, suggestedCauseIds = [], assignees, assigneesError, onCancel, onSaved }) {
+  // A new activity starts with the only objective chosen, the priority causes
+  // that have no activity yet ticked, and "Once". The status starts as Not started.
+  const firstObjective = defaultObjectiveId || (objectives.length === 1 ? objectives[0].id : '');
   const [form, setForm] = useState({
     title: item?.title || '',
-    objective_id: item ? item.objective_id || '' : defaultObjectiveId || '',
+    objective_id: item ? item.objective_id || '' : firstObjective,
     description: item?.description || '',
     assigned_to: item?.assigned_to || '',
     due_date: item?.due_date ? String(item.due_date).slice(0, 10) : '',
     status: item?.status || 'pending',
     expected_output: item?.expected_output || '',
-    frequency: item?.frequency || '',
-    root_cause_ids: (item?.root_cause_ids || []).map(String)
+    frequency: item ? item.frequency || '' : 'once',
+    root_cause_ids: item ? (item.root_cause_ids || []).map(String) : suggestedCauseIds.map(String)
   });
+  const [showDetails, setShowDetails] = useState(Boolean(item?.description));
   const toggleCause = (id) => setForm((prev) => ({
     ...prev,
     root_cause_ids: prev.root_cause_ids.includes(id) ? prev.root_cause_ids.filter((x) => x !== id) : [...prev.root_cause_ids, id]
@@ -123,9 +128,13 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
   }
 
   return (
-    <form onSubmit={save} aria-label={item ? 'Edit activity' : 'New activity'} className="rounded-xl border-2 border-[#087f73] bg-white p-5">
-      <h4 className="font-semibold text-[#17322d]">{item ? `Edit ${item.reference_no}` : 'New activity'}</h4>
-      <div className="mt-4 space-y-4">
+    <PopUp onClose={onCancel} labelledBy="activity-editor-title" className="w-[min(860px,96vw)]">
+    <form onSubmit={save} aria-label={item ? 'Edit activity' : 'New activity'}>
+      <div className="flex items-start justify-between gap-3 border-b border-[#e0e9e6] px-5 py-4">
+        <h4 id="activity-editor-title" className="text-lg font-semibold text-[#17322d]">{item ? `Edit ${item.reference_no}` : 'New activity'}</h4>
+        <CloseButton onClick={onCancel} />
+      </div>
+      <div className="space-y-4 px-5 py-4">
         <label className={label}>
           Activity
           <input required minLength={3} maxLength={250} value={form.title} onChange={set('title')} className={field}
@@ -146,11 +155,17 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
           <span className="block text-xs font-normal text-[#4a6660]">What will show it is done, for example &ldquo;Validated contact line list&rdquo;.</span>
           <input maxLength={500} value={form.expected_output} onChange={set('expected_output')} className={field} />
         </label>
-        <label className={label}>
-          Details <span className="font-normal text-[#4a6660]">(optional)</span>
-          <textarea rows={2} value={form.description} onChange={set('description')} className={field} />
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {showDetails ? (
+          <label className={label}>
+            Details <span className="font-normal text-[#4a6660]">(optional)</span>
+            <textarea rows={2} value={form.description} onChange={set('description')} className={field} />
+          </label>
+        ) : (
+          <button type="button" onClick={() => setShowDetails(true)} className="text-sm font-semibold text-[#087f73] hover:underline">
+            + Add details
+          </button>
+        )}
+        <div className={`grid gap-4 sm:grid-cols-2 ${item ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
           <label className={label}>
             Responsible person
             <select value={form.assigned_to} onChange={set('assigned_to')} className={field}>
@@ -176,12 +191,14 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
             Due date
             <input type="date" value={form.due_date} onChange={set('due_date')} className={field} />
           </label>
-          <label className={label}>
-            Status
-            <select value={form.status} onChange={set('status')} className={field}>
-              {STATUSES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-            </select>
-          </label>
+          {item && (
+            <label className={label}>
+              Status
+              <select value={form.status} onChange={set('status')} className={field}>
+                {STATUSES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+              </select>
+            </label>
+          )}
         </div>
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <div className="flex gap-2">
@@ -192,6 +209,7 @@ function Editor({ api, plan, item, objectives, causes, causesPath, defaultObject
         </div>
       </div>
     </form>
+    </PopUp>
   );
 }
 
@@ -200,6 +218,9 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pdsaOpen, setPdsaOpen] = useState(false);
+  const closed = ['completed', 'cancelled'].includes(item.status);
+  const pdsaButton = pdsa && (pdsa.cycles.length > 0 || (pdsa.canWrite && !closed));
 
   async function remove() {
     setBusy(true);
@@ -276,8 +297,32 @@ function ActivityCard({ api, item, causes, example, canEdit, showProgress, onEdi
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      {pdsa && (
-        <PdsaLog api={api} item={item} cycles={pdsa.cycles} canWrite={pdsa.canWrite} isFocal={pdsa.isFocal} onChanged={pdsa.onChanged} />
+      {pdsaButton && (
+        <div className="mt-3 border-t border-[#e0e9e6] pt-3">
+          <button type="button" onClick={() => setPdsaOpen(true)} aria-label={`PDSA for ${item.title}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#9fd0c5] bg-[#e6f4f0] px-3 py-1.5 text-sm font-semibold text-[#064b3e] hover:bg-[#d9efe9]">
+            <FlaskConical aria-hidden="true" className="h-4 w-4" />
+            {pdsa.cycles.length ? `PDSA log · ${pdsa.cycles.length} ${pdsa.cycles.length === 1 ? 'cycle' : 'cycles'}` : 'Test with PDSA'}
+          </button>
+        </div>
+      )}
+      {pdsaOpen && (
+        <PopUp onClose={() => setPdsaOpen(false)} labelledBy={`pdsa-title-${item.id}`} className="w-[min(900px,96vw)]">
+          <div className="flex items-start justify-between gap-3 border-b border-[#e0e9e6] px-5 py-4">
+            <div className="min-w-0">
+              <h4 id={`pdsa-title-${item.id}`} className="text-lg font-semibold text-[#17322d]">Test with PDSA</h4>
+              <p className="text-sm text-[#4a6660]">{item.reference_no} · {item.title}</p>
+            </div>
+            <CloseButton onClick={() => setPdsaOpen(false)} />
+          </div>
+          <div className="px-5 pb-5">
+            <p className="mt-3 text-sm text-[#4d6660]">
+              Plan what you will try, Do it on a few clients, Study the numbers, then Act: keep it, change it or drop it.
+              PDSA is optional and does not change the activity's progress by itself.
+            </p>
+            <PdsaLog api={api} item={item} cycles={pdsa.cycles} canWrite={pdsa.canWrite} isFocal={pdsa.isFocal} onChanged={pdsa.onChanged} />
+          </div>
+        </PopUp>
       )}
     </article>
   );
@@ -333,9 +378,10 @@ export default function ActionsTab({
       objectiveId: '',
       items: actions.filter((a) => !a.objective_id || !objectives.some((o) => String(o.id) === String(a.objective_id)))
     }
-  ].filter((g) => g.key !== 'unlinked' || g.items.length || editing?.objectiveId === '');
+  ].filter((g) => g.key !== 'unlinked' || g.items.length);
 
   const editorProps = { api, plan, objectives, causes, causesPath, assignees, assigneesError, onCancel: () => setEditing(null), onSaved: done };
+  const editingItem = editing?.id ? actions.find((a) => a.id === editing.id) : null;
 
   return (
     <div className="space-y-5">
@@ -346,16 +392,9 @@ export default function ActionsTab({
             Each activity is a change idea: it serves one SMART objective and fixes one or more root causes. Every activity needs a
             responsible person, a due date and an expected output before the plan is submitted.
           </p>
-          {pdsa && (
-            <p className="mt-1.5 max-w-4xl text-sm text-[#4d6660]">
-              A change you are not sure about can be tested in small steps first. Each test is a PDSA cycle: <strong>Plan</strong> what
-              you will try, <strong>Do</strong> it on a few clients, <strong>Study</strong> the numbers, then <strong>Act</strong>: keep it,
-              change it, or drop it. PDSA is optional and does not change the activity's progress or status by itself.
-            </p>
-          )}
         </div>
         {canEdit && editing === null && (
-          <button type="button" onClick={() => open({ objectiveId: objectives[0]?.id ?? '' })} className={`${primaryButton} inline-flex items-center gap-1.5`}>
+          <button type="button" onClick={() => open({ objectiveId: objectives.length === 1 ? objectives[0].id : '' })} className={`${primaryButton} inline-flex items-center gap-1.5`}>
             <Plus aria-hidden="true" className="h-4 w-4" /> Add activity
           </button>
         )}
@@ -385,8 +424,12 @@ export default function ActionsTab({
         </p>
       )}
 
+      {editing && !editing.id && (
+        <Editor {...editorProps} defaultObjectiveId={editing.objectiveId} suggestedCauseIds={unaddressed.map((c) => c.id)} />
+      )}
+      {editingItem && <Editor key={editingItem.id} {...editorProps} item={editingItem} />}
+
       {groups.map((group) => {
-        const addingHere = editing && !editing.id && String(editing.objectiveId) === String(group.objectiveId);
         return (
           <section key={group.key} aria-label={group.title} className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e0e9e6] pb-2">
@@ -405,15 +448,12 @@ export default function ActionsTab({
                 </button>
               )}
             </div>
-            {addingHere && <Editor {...editorProps} defaultObjectiveId={group.objectiveId} />}
-            {!group.items.length && !addingHere && (
+            {!group.items.length && (
               <p className="rounded-lg border border-dashed border-[#f1d6a4] bg-[#fffaf1] p-3 text-sm text-[#8a4b08]">
                 No activities for this objective yet. The plan cannot be submitted until each objective has at least one.
               </p>
             )}
-            {group.items.map((item) => (editing?.id === item.id ? (
-              <Editor key={item.id} {...editorProps} item={item} />
-            ) : (
+            {group.items.map((item) => (
               <ActivityCard
                 key={item.id}
                 api={api}
@@ -426,7 +466,7 @@ export default function ActionsTab({
                 onDeleted={done}
                 pdsa={pdsaFor(item)}
               />
-            )))}
+            ))}
           </section>
         );
       })}

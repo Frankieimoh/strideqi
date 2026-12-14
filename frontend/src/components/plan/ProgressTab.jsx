@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, History, RotateCcw } from 'lucide-react';
 import PdsaSummary from './PdsaSummary.jsx';
+import PopUp, { CloseButton } from '../layout/PopUp.jsx';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -170,6 +171,7 @@ function percentProblem(value, floor) {
 
 // A new report, or (with report) a change to the person's own waiting report.
 function UpdateForm({ api, item, isFocal, report, onSaved, onCancel }) {
+  const CHIPS = [25, 50, 75, 100];
   const floor = item.validated_progress_percent == null ? null : Number(item.validated_progress_percent);
   const start = report ? report.progress_percent : floor;
   const [percent, setPercent] = useState(start == null ? '' : String(start));
@@ -202,8 +204,22 @@ function UpdateForm({ api, item, isFocal, report, onSaved, onCancel }) {
   }
 
   return (
-    <form noValidate onSubmit={save} aria-label={`${report ? 'Change my report' : 'Update progress'}: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
-      <label className="block max-w-[180px] text-sm font-semibold text-[#2e4a44]">
+    <form noValidate onSubmit={save} aria-label={`${report ? 'Change my report' : 'Update progress'}: ${item.title}`}>
+      <div role="group" aria-label="Quick choice" className="flex flex-wrap gap-2">
+        {CHIPS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            disabled={floor != null && value < floor}
+            aria-pressed={percent === String(value)}
+            onClick={() => { setPercent(String(value)); setError(''); }}
+            className={`rounded-full px-4 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${percent === String(value) ? 'bg-[#087f73] text-white' : 'border border-[#b4c9c3] bg-white text-[#2e4a44] hover:bg-[#f3f8f6]'}`}
+          >
+            {value === 100 ? '100% done' : `${value}%`}
+          </button>
+        ))}
+      </div>
+      <label className="mt-3 block max-w-[180px] text-sm font-semibold text-[#2e4a44]">
         Progress (%)
         <input type="number" min={Math.max(1, floor ?? 1)} max="100" step="1" value={percent} onChange={(e) => setPercent(e.target.value)} className={field} />
       </label>
@@ -243,7 +259,7 @@ function StatusForm({ api, item, onSaved, onCancel }) {
     }
   }
   return (
-    <form onSubmit={save} aria-label={`Change status: ${item.title}`} className="mt-3 rounded-lg border border-[#cddcd7] bg-[#f7faf9] p-4">
+    <form onSubmit={save} aria-label={`Change status: ${item.title}`}>
       <label className="block max-w-xs text-sm font-semibold text-[#2e4a44]">
         Activity status
         <select value={status} onChange={(e) => setStatus(e.target.value)} className={field}>
@@ -338,7 +354,7 @@ function UpdateHistory({ api, item }) {
 }
 
 function ActivityRow({ api, item, objectiveLabel, now, isFocal, currentUserId, canReport, canChangeStatus, onSaved }) {
-  const [open, setOpen] = useState(null); // 'update' | 'edit' | 'status' | 'history' | null
+  const [open, setOpen] = useState(null); // 'update' | 'edit' | 'history' | null
   const myWaiting = Boolean(item.pending_update_id) && String(item.pending_reported_by) === String(currentUserId);
   const done = (message) => { setOpen(null); onSaved(message); };
   const late = overdueDays(item, now);
@@ -365,11 +381,6 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, currentUserId, c
               Update progress
             </button>
           )}
-          {canChangeStatus && (
-            <button type="button" aria-label={`Change status: ${item.title}`} onClick={() => setOpen(open === 'status' ? null : 'status')} className={secondaryButton}>
-              Change status
-            </button>
-          )}
           <button
             type="button"
             aria-label={`History: ${item.title}`}
@@ -387,20 +398,35 @@ function ActivityRow({ api, item, objectiveLabel, now, isFocal, currentUserId, c
       {canReport && myWaiting && open !== 'edit' && (
         <MyWaitingReport api={api} item={item} onEdit={() => setOpen('edit')} onSaved={done} />
       )}
-      {open === 'update' && (
-        <UpdateForm api={api} item={item} isFocal={isFocal} onCancel={() => setOpen(null)} onSaved={done} />
+      {(open === 'update' || open === 'edit') && (
+        <PopUp onClose={() => setOpen(null)} labelledBy={`progress-title-${item.id}`} className="w-[min(640px,95vw)]">
+          <div className="flex items-start justify-between gap-3 border-b border-[#e0e9e6] px-5 py-4">
+            <div className="min-w-0">
+              <h4 id={`progress-title-${item.id}`} className="text-lg font-semibold text-[#17322d]">
+                {open === 'edit' ? 'Change my report' : 'Update progress'}
+              </h4>
+              <p className="text-sm text-[#4a6660]">{item.reference_no} · {item.title}</p>
+            </div>
+            <CloseButton onClick={() => setOpen(null)} />
+          </div>
+          <div className="px-5 py-4">
+            <UpdateForm
+              api={api}
+              item={item}
+              isFocal={isFocal}
+              report={open === 'edit' ? { id: item.pending_update_id, progress_percent: item.pending_progress_percent, notes: item.pending_notes } : undefined}
+              onCancel={() => setOpen(null)}
+              onSaved={done}
+            />
+            {canChangeStatus && open === 'update' && (
+              <details className="mt-5 border-t border-[#e0e9e6] pt-4">
+                <summary className="cursor-pointer text-sm font-semibold text-[#087f73]">Put on hold, block or cancel instead</summary>
+                <div className="mt-3"><StatusForm api={api} item={item} onCancel={() => setOpen(null)} onSaved={done} /></div>
+              </details>
+            )}
+          </div>
+        </PopUp>
       )}
-      {open === 'edit' && (
-        <UpdateForm
-          api={api}
-          item={item}
-          isFocal={isFocal}
-          report={{ id: item.pending_update_id, progress_percent: item.pending_progress_percent, notes: item.pending_notes }}
-          onCancel={() => setOpen(null)}
-          onSaved={done}
-        />
-      )}
-      {open === 'status' && <StatusForm api={api} item={item} onCancel={() => setOpen(null)} onSaved={done} />}
       {open === 'history' && <UpdateHistory api={api} item={item} />}
     </li>
   );

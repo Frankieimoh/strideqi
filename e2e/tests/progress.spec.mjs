@@ -70,7 +70,8 @@ test('team member reports, changes and withdraws; validation moves the status', 
   expect([a.status, a.reports]).toEqual(['in_progress', 1]);
 
   // Change status saves no progress report.
-  await row(f, F).getByRole('button', { name: `Change status: ${F}` }).click();
+  await row(f, F).getByRole('button', { name: 'Update progress' }).click();
+  await f.getByText('Put on hold, block or cancel instead').click();
   const sf = f.getByRole('form', { name: `Change status: ${F}` });
   await sf.getByLabel('Activity status').selectOption('blocked');
   await sf.getByRole('button', { name: 'Save status' }).click();

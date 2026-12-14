@@ -87,10 +87,11 @@ export function refreshAccessToken() {
  *   token: access token to send as a Bearer header;
  *   onUnauthorized: called when an authenticated request gets 401.
  *   A plain object body is sent as JSON.
+ *   as: 'blob' to get a file back instead of JSON.
  * @returns {Promise<any>} Parsed JSON, text, or null for empty responses.
  */
 export async function apiRequest(path, options = {}) {
-  const { token, onUnauthorized, body, headers, retried, ...init } = options;
+  const { token, onUnauthorized, body, headers, retried, as, ...init } = options;
   const hasBody = body !== undefined && body !== null;
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -113,6 +114,9 @@ export async function apiRequest(path, options = {}) {
     onUnauthorized?.();
     throw new ApiError('Your session has expired. Please sign in again.', 401);
   }
+
+  // as: 'blob' returns a file (a photo or PDF) to show with URL.createObjectURL.
+  if (as === 'blob' && response.ok) return response.blob();
 
   const contentType = response.headers.get('content-type') ?? '';
   const data = contentType.includes('application/json')

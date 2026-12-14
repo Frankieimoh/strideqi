@@ -14,7 +14,7 @@ import { STEP_LEVEL_SQL } from '../approvals/chains.js';
 import { smartReview } from './smart.js';
 import { reviewStoredObjective } from './checklist.js';
 import { aiConfig, aiSmartReview, AiUnavailableError, takeAiQuota } from './smartAi.js';
-import { planRowsFromTemplate } from './templates.js';
+import { photoSpotsFromTemplate, planRowsFromTemplate } from './templates.js';
 import { linkPlanToRecommendation } from '../recommendations/routes.js';
 import { audit, notify } from '../shared/admin.js';
 import { progressProblem, statusAfterProgress } from './progressRules.js';
@@ -600,6 +600,7 @@ router.post('/plans', asyncRoute(async (req, res) => {
       }
 
       template = planRowsFromTemplate(t.rows[0].content, { startDate: p.data.start_date ?? null });
+      template.photo_spots = photoSpotsFromTemplate(t.rows[0].content);
     }
 
     const r = await c.query(
@@ -612,9 +613,10 @@ router.post('/plans', asyncRoute(async (req, res) => {
          description,
          created_by,
          gap_source,
-         gap_source_note
+         gap_source_note,
+         photo_spots
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
        RETURNING *`,
       [
         p.data.facility_id,
@@ -624,7 +626,8 @@ router.post('/plans', asyncRoute(async (req, res) => {
         p.data.description ?? null,
         req.user.id,
         p.data.recommendation_id ? 'recommendation' : p.data.gap_source ?? null,
-        !p.data.recommendation_id && p.data.gap_source === 'other' ? (p.data.gap_source_note || null) : null
+        !p.data.recommendation_id && p.data.gap_source === 'other' ? (p.data.gap_source_note || null) : null,
+        template?.photo_spots ? JSON.stringify(template.photo_spots) : null
       ]
     );
 

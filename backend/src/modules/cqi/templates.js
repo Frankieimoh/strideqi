@@ -54,6 +54,20 @@ export const templatePdsaSchema = z.object({
   act: text(600).optional().default('')
 });
 
+export const EVIDENCE_RULES = ['numbers', 'numbers_and_photos'];
+export const MAX_PHOTO_SPOTS = 8;
+export const photoSpotSchema = z.object({
+  key: z.string().trim().regex(/^[a-z0-9_]{1,60}$/, 'A photo spot key uses small letters, numbers and _ only.'),
+  label: z.string().trim().min(3, 'Name each photo spot in a few words.').max(120)
+});
+
+/** Photo spots a new plan gets from its template, or null when the template asks for numbers only. */
+export function photoSpotsFromTemplate(content) {
+  const parsed = templateContentSchema.safeParse(content);
+  if (!parsed.success || parsed.data.evidence !== 'numbers_and_photos') return null;
+  return parsed.data.photo_spots.map((s) => ({ key: s.key, label: s.label }));
+}
+
 export const templateContentSchema = z.object({
   summary: text(600).optional().default(''),
   suggested_title: text(250).optional().default(''),
@@ -64,8 +78,21 @@ export const templateContentSchema = z.object({
   duration_weeks: z.number().int().min(1).max(MAX_WEEKS).nullable().optional().default(null),
   pdsa_ideas: z.array(templatePdsaSchema).max(10).optional().default([]),
   balancing_measures: text(1000).optional().default(''),
-  safeguards: text(2000).optional().default('')
+  safeguards: text(2000).optional().default(''),
+  // Board 16: "numbers" (the default) or "numbers_and_photos". With photos,
+  // each spot is a place to photograph before the work and again after it.
+  evidence: z.enum(EVIDENCE_RULES).optional().default('numbers'),
+  photo_spots: z.array(photoSpotSchema).max(MAX_PHOTO_SPOTS).optional().default([])
 }).superRefine((content, ctx) => {
+  if (content.evidence === 'numbers_and_photos' && !content.photo_spots.length) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['photo_spots'], message: 'Name at least one place to photograph, or choose "Numbers only".' });
+  }
+  const spotKeys = content.photo_spots.map((s) => s.key);
+  spotKeys.forEach((key, index) => {
+    if (spotKeys.indexOf(key) !== index) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['photo_spots', index, 'key'], message: `Photo spot key "${key}" is used twice.` });
+    }
+  });
   content.activities.forEach((activity, index) => {
     if (content.duration_weeks && activity.week_to && activity.week_to > content.duration_weeks) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['activities', index, 'week_to'], message: `Activity "${activity.title}" ends after the plan's ${content.duration_weeks} weeks.` });

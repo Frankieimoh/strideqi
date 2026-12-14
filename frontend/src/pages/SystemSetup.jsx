@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../lib/api.js';
 import ChainsTab from '../components/setup/ChainsTab.jsx';
 import RolesTab from '../components/setup/RolesTab.jsx';
+import MeetingsTab from '../components/setup/MeetingsTab.jsx';
 import { ui } from '../components/locations/shared.js';
 
-const TABS = [['chains', 'Approval chains'], ['roles', 'Roles']];
+const TABS = [['chains', 'Approval chains'], ['roles', 'Roles'], ['meetings', 'CQI meetings']];
 
 // System setup: who reviews plans, in which order, and the roles people can
 // be given. The Super Administrator manages everything; a State CQI
@@ -44,6 +45,7 @@ export default function SystemSetup({ token, onSessionExpired, isSuperAdmin = fa
         </div>
         {tab === 'chains' && <ChainsTab api={api} onDone={setMessage} />}
         {tab === 'roles' && <RolesTab api={api} onDone={setMessage} canManage={isSuperAdmin} />}
+        {tab === 'meetings' && <MeetingsTab api={api} onDone={setMessage} />}
       </div>
     </div>
   );

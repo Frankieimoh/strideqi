@@ -74,6 +74,12 @@ function TemplatePreview({ template }) {
           </li>
         ))}
       </ol>
+      {template.content?.evidence === 'numbers_and_photos' && (
+        <p className="mt-3 rounded-lg bg-[#f2f7fd] p-3 text-[#1d4f91]">
+          This template asks for before and after photos of: {(template.content.photo_spots || []).map((sp) => sp.label).join('; ')}.
+          Take the before photos before you submit the plan.
+        </p>
+      )}
       <p className="mt-3 text-xs text-[#4a6660]">
         {template.content?.duration_weeks
           ? `Everything is copied as a draft you can change. Suggested targets and due dates over ${template.content.duration_weeks} weeks come ready; you add the baselines from your own records and pick the real person for each activity.`
@@ -233,7 +239,19 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
           </p>
         )}
         {templates !== null && (
-          <div role="radiogroup" aria-label="How to start" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div role="radiogroup" aria-label="How to start" className="space-y-4">
+            {templates.length > 0 && (
+              <div>
+                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#17322d]">
+                  Ready-made templates
+                  <span className="rounded-full bg-[#087f73] px-2 py-0.5 text-xs font-semibold text-white">Recommended</span>
+                </p>
+                <p className="mt-0.5 text-xs text-[#4a6660]">
+                  Most of the plan comes filled in. You add your baselines from your own records and choose the people.
+                </p>
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {templates.map((t) => (
               <ChoiceCard
                 key={t.version_id}
@@ -245,6 +263,9 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
                 text={t.content?.summary || `${plural(t.counts?.objectives ?? 0, 'suggested objective', 'suggested objectives')} · ${plural(t.counts?.activities ?? 0, 'suggested activity', 'suggested activities')}`}
               />
             ))}
+            </div>
+            {templates.length > 0 && <p className="text-sm font-semibold text-[#17322d]">No template fits your problem?</p>}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <ChoiceCard
               icon={FilePlus2}
               selected={choice === 'custom'}
@@ -253,6 +274,7 @@ export default function NewPlan({ token, roles = [], onSessionExpired }) {
               title="Start from a blank plan"
               text="For a problem no template covers. You write the problem statement, objectives and activities yourself."
             />
+            </div>
           </div>
         )}
         {template && <TemplatePreview template={template} />}
